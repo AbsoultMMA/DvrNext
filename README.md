@@ -17,7 +17,7 @@
 - **Persistência**: SQLite no mesmo esquema v4 do SIMNeo (migrações v1→v4, WAL, chave `preferences`). No Windows a senha usa DPAPI; fora dele, AES-256-GCM com arquivo de chave local `credential.key` com permissão `600` (reforçada na leitura).
 - **Inicialização automática**: Registro no Windows, `~/.config/autostart/dvrnext.desktop` no Linux (respeitando `XDG_CONFIG_HOME`) e LaunchAgent no macOS.
 - **Linux/macOS**: compila, testa e empacota em Linux (`scripts/fetch-ffmpeg.sh`, `scripts/publish.sh`); CI em `ubuntu-latest` e `windows-latest`.
-- **50 testes automatizados** passando, build com zero avisos e cenários de QA visual (`--scenario`, `--screenshot`, `--smoke-test`).
+- **52 testes automatizados** passando, build com zero avisos e cenários de QA visual (`--scenario`, `--screenshot`, `--smoke-test`).
 
 ## Executar no Linux
 
@@ -100,8 +100,8 @@ dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj -c Release
 - **Cloud/P2P por serial não implementado**: o upstream usa a DLL proprietária `libt2u.dll`, que não é redistribuída aqui. Os campos Serial e a importação de dispositivos Cloud são aceitos, mas conectar por serial mostra uma mensagem pedindo IP/domínio.
 - **Vídeo apenas para Intelbras/Dahua**, como no upstream; Jufeng/Xiongmai tem login, consulta de canais e keep-alive.
 - Pipeline com processos filhos `ffmpeg`/`ffprobe` (LGPL, build BtbN compartilhada no Windows e estática no Linux) em vez de FFmpeg em processo.
-- **Não foi testado com DVR/câmeras reais**; a validação usa DVR sintético (login binário legado, canais, keep-alive, buscas de gravação), amostras H.264 sintéticas, remux real e capturas do app.
-- **Validado em Windows x64 e Linux x64** (build, 50 testes e capturas via Xvfb/X11). Ainda faltam: QA manual da interface em Wayland nativo e escalas DPI 125/150%, teste interativo de seleção de arquivos (`StorageProvider`) em X11/Wayland/Flatpak, validação em DVR real e instaladores MSIX/Inno/.deb/AppImage assinados.
+- **Validação com DVR real é parcial**: login legado, descoberta de canais/keep-alive e RTSP ao vivo HD/SD (CPU e VAAPI) foram confirmados em um DVR Dahua; o DVR sintético cobre o restante (buscas de gravação, fluxos), mas ainda faltam DHIP, playback/exportação/reconexão em DVR real e câmeras Jufeng.
+- **Validado em Windows x64 e Linux x64** (build, 52 testes e capturas via Xvfb/X11). Ainda faltam: QA manual da interface em Wayland nativo e escalas DPI 125/150%, teste interativo de seleção de arquivos (`StorageProvider`) em X11/Wayland/Flatpak, validação completa em DVR real e instaladores MSIX/Inno/.deb/AppImage assinados.
 - **Credenciais fora do Windows**: usam AES-256-GCM com chave local em `credential.key` (`chmod 600`), sem Secret Service/libsecret nem Keychain do macOS.
 
 ## Arquitetura
@@ -120,7 +120,7 @@ Fluxo de reprodução: `ArchiveGateway` consulta `mediaFileFind` no DVR → `Pla
 
 ## Testes e QA
 
-- `tests/DvrNext.Tests`: 50 testes (domínio, storage, importação, protocolos com servidores TCP sintéticos, mídia com amostras H.264 geradas via FFmpeg local — incluindo fallback GPU→CPU —, fluxos de ViewModel, DVR sintético e plataforma: autostart XDG, permissões da chave AES e caminhos XDG).
+- `tests/DvrNext.Tests`: 52 testes (domínio, storage, importação, protocolos com servidores TCP sintéticos, mídia com amostras H.264 geradas via FFmpeg local — incluindo fallback GPU→CPU e aceitação das opções de linha de comando pelo FFmpeg —, fluxos de ViewModel, DVR sintético e plataforma: autostart XDG, permissões da chave AES e caminhos XDG).
 - Cenários de QA: `--scenario <nome> --screenshot <arquivo.png> --smoke-test`.
 - Para o cenário `connect` (DVR sintético), no Windows:
 

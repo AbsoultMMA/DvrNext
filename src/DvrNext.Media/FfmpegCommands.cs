@@ -30,7 +30,9 @@ public static class FfmpegCommands
     {
         if (rtspInput)
         {
-            args.AddRange(new[] { "-rtsp_transport", "tcp", "-allowed_media_types", "video", "-rw_timeout", "8000000", "-timeout", "8000000", "-analyzeduration", "2000000", "-probesize", "1000000" });
+            // -timeout é a opção do demuxer RTSP (microssegundos). -rw_timeout foi removida no FFmpeg 8
+            // e provocava "Option rw_timeout not found" antes mesmo de conectar ao DVR.
+            args.AddRange(new[] { "-rtsp_transport", "tcp", "-allowed_media_types", "video", "-timeout", "8000000", "-analyzeduration", "2000000", "-probesize", "1000000" });
         }
         args.AddRange(new[] { "-threads", "2" });
         if (hardwareDecode)

@@ -4,7 +4,7 @@ Atualizado em 2026-12-22 (continuação Linux). Legenda: `[x]` concluído, `[ ]`
 
 ## 1. Linux (próximo passo)
 
-- [x] Compilar e executar em Linux x64: `dotnet build DvrNext.slnx -c Release` (0 avisos) e 50 testes passando. Validação feita com .NET SDK 11.0.101 e alvo `net10.0`; como havia só o runtime 11, a execução usou `DOTNET_ROLL_FORWARD=Major`.
+- [x] Compilar e executar em Linux x64: `dotnet build DvrNext.slnx -c Release` (0 avisos) e 52 testes passando. Validação feita com .NET SDK 11.0.101 e alvo `net10.0`; como havia só o runtime 11, a execução usou `DOTNET_ROLL_FORWARD=Major`.
 - [x] Fonte com fallback multiplataforma (`Inter`, `Noto Sans`, `DejaVu Sans`) e captura validada em X11/Xvfb.
 - [ ] Validar a interface FluentAvaloniaUI em Wayland nativo e escalas DPI 100/125/150%, janela mínima 1000×660 e tela 1366×768 (a captura padrão 1240×740 foi conferida em Xvfb).
 - [x] FFmpeg no Linux: `FfmpegLocator` testa `PATH` e `DVRNEXT_FFMPEG`/`DVRNEXT_FFPROBE`; `scripts/fetch-ffmpeg.sh` baixa o build BtbN 8.1 LGPL estático para `third_party/ffmpeg/linux-x64` (validado, com `LICENSE.txt`); `DvrNext.App.csproj` copia `ffmpeg/` para a saída; mesmos argumentos (`rawvideo bgra`, `-progress`, `h264_metadata`/`hevc_metadata`) cobertos pelos testes.
@@ -32,7 +32,7 @@ Atualizado em 2026-12-22 (continuação Linux). Legenda: `[x]` concluído, `[ ]`
 ## 3. Núcleo e funcionalidades
 
 - [ ] **Cloud/P2P por serial**: não implementado (o upstream usa a DLL proprietária `libt2u.dll`). Avaliar implementação legal/alternativa ou remover os campos de serial da interface e documentar claramente.
-- [ ] Validar com DVRs reais Intelbras/Dahua (legado e DHIP): canais, keep-alive, busca/gravação, playback, exportação, SD/HD, aceleração GPU e reconexão.
+- [ ] Validar com DVRs reais Intelbras/Dahua (legado e DHIP): canais, keep-alive, busca/gravação, playback, exportação, SD/HD, aceleração GPU e reconexão. **Parcial:** em DVR Dahua real foram confirmados login legado, 32 canais, keep-alive e RTSP ao vivo HD/SD com CPU e VAAPI; corrigido `-rw_timeout` (opção removida no FFmpeg 8 que fazia o app reportar "Stream não encontrado"); faltam DHIP, busca/gravação, playback, exportação e reconexão.
 - [ ] Vídeo Jufeng/Xiongmai: hoje só login/canais/keep-alive (como no upstream). Avaliar suporte a RTSP/reprodução.
 - [ ] Exportação MP4: validar DAR 16:9 (VUI/SAR) em VLC/players, H.264 e H.265; áudio não faz parte do escopo atual; testar arquivos >4 GB e caminhos UNC.
 - [ ] Reprodução: validar troca de canal, fim do trecho, pausa/seek e velocidades 1×–16× em DVR real; revisar sincronização da linha do tempo e eventos de erro.
@@ -44,11 +44,11 @@ Atualizado em 2026-12-22 (continuação Linux). Legenda: `[x]` concluído, `[ ]`
 ## 4. Qualidade, CI e entrega
 
 - [x] Rebrand completo para DvrNext: solução, projetos, namespaces, `DvrNext.exe`, caminhos, chave de inicialização, novo ícone/logo e banco padrão.
-- [x] Build Release com zero avisos; 50 testes passando; smoke test do ZIP win-x64 publicado.
+- [x] Build Release com zero avisos; 52 testes passando; smoke test do ZIP win-x64 publicado.
 - [x] QA visual por cenários e capturas em `docs/screenshots` (atualizadas com o build Linux).
 - [x] Repositório privado `AbsoultMMA/DvrNext` criado e código enviado.
 - [x] CI GitHub Actions (`.github/workflows/ci.yml`): `ubuntu-latest` e `windows-latest` com cache NuGet, `dotnet build`/`dotnet test` e publicação de artefatos `linux-x64`/`win-x64`. Primeira execução no GitHub ainda a conferir.
-- [x] Revisão de cobertura: testes adicionados para autostart Linux/macOS, permissões `credential.key`, caminhos XDG, aceleração por GPU e fallback CPU (50 no total).
+- [x] Revisão de cobertura: testes adicionados para autostart Linux/macOS, permissões `credential.key`, caminhos XDG, aceleração por GPU, fallback CPU e opções do FFmpeg (52 no total).
 - [ ] Análise de segurança: revisar logs sem credenciais, timeout de rede, validação XML/ZIP, permissões de `credential.key`, DPAPI vs AES.
 - [ ] Instaladores: MSIX/Inno Setup no Windows; `.deb`/AppImage no Linux; assinatura de código.
 - [x] README/TODO/NOTICE/THIRD-PARTY mantidos a cada mudança; política de releases e licenças (AGPL-3.0 do upstream, MIT de Avalonia/FluentAvaloniaUI, LGPL do FFmpeg).

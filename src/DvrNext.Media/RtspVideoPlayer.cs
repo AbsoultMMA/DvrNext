@@ -235,6 +235,10 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     private VideoPipelineException MapFailure(int exitCode)
     {
         var text = string.Join("\n", _recentLines);
+        // Algumas versões do FFmpeg rejeitam opções antes de abrir o RTSP ("Option ... not found").
+        // Classificar isso como 404 do DVR confundia o usuário; trate primeiro como falha de configuração.
+        if (Regex.IsMatch(text, @"Option .* not found|Option not found|Unrecognized option", RegexOptions.IgnoreCase))
+            return new VideoPipelineException(VideoFailureKind.Other, $"O FFmpeg rejeitou uma opção de linha de comando (código {exitCode}).", exitCode);
         if (Regex.IsMatch(text, @"\b401\b|Unauthorized", RegexOptions.IgnoreCase))
             return new VideoPipelineException(VideoFailureKind.Authentication, "Autenticação recusada pelo servidor RTSP.", exitCode);
         if (Regex.IsMatch(text, @"\b404\b|Not Found", RegexOptions.IgnoreCase))

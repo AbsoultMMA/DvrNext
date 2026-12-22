@@ -75,6 +75,7 @@ public class MediaTests
     {
         var args = FfmpegCommands.Video("rtsp://example/stream", false, playback: true);
         Assert.Contains("-rtsp_transport", args); Assert.Contains("tcp", args); Assert.Contains("-allowed_media_types", args);
+        Assert.Contains("-timeout", args); Assert.DoesNotContain("-rw_timeout", args);
         Assert.Contains("-progress", args); Assert.Equal("pipe:2", args[args.IndexOf("-progress") + 1]);
         Assert.Contains(args, a => a.StartsWith("scale=w='min(1280,iw)'", StringComparison.Ordinal));
         Assert.Contains("bgra", args); Assert.Contains("rawvideo", args); Assert.Equal("pipe:1", args[^1]);
@@ -263,6 +264,40 @@ public class MediaTests
         Assert.NotNull(started);
         Assert.Equal("CPU", started!.Backend);
         Assert.True(player.Frames.Peek()?.Version >= 1);
+    }
+
+    [Fact]
+    public async Task Video_command_options_are_accepted_by_installed_ffmpeg()
+    {
+        Assert.True(File.Exists(Ffmpeg), "FFmpeg local não encontrado para o teste.");
+        var startInfo = new ProcessStartInfo { FileName = Ffmpeg, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+        foreach (var argument in FfmpegCommands.Video("rtsp://127.0.0.1:1/cam/realmonitor?channel=1&subtype=1", hardwareDecode: false, playback: false)) startInfo.ArgumentList.Add(argument);
+        using var process = Process.Start(startInfo)!;
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await process.WaitForExitAsync(cts.Token);
+        var stderr = await stderrTask;
+        _ = await stdoutTask;
+        Assert.False(stderr.Contains("Option not found", StringComparison.OrdinalIgnoreCase), stderr);
+        Assert.False(stderr.Contains("Unrecognized option", StringComparison.OrdinalIgnoreCase), stderr);
+        Assert.False(stderr.Contains("Option rw_timeout", StringComparison.OrdinalIgnoreCase), stderr);
+    }
+
+    [Fact]
+    public async Task Player_reports_ffmpeg_option_error_instead_of_not_found()
+    {
+        if (OperatingSystem.IsWindows()) return; // invólucro shell específico de Unix
+        var directory = Path.Combine(Path.GetTempPath(), "simneo-option-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var wrapper = Path.Combine(directory, "ffmpeg-bad-option");
+        await File.WriteAllTextAsync(wrapper, "#!/bin/sh\necho 'Option rw_timeout not found.' >&2\nexit 8\n");
+        File.SetUnixFileMode(wrapper, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        await using var player = new RtspVideoPlayer(wrapper, "rtsp://127.0.0.1:1/x", hardwareDecode: false, playback: false, generation: 1);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var error = await Assert.ThrowsAsync<VideoPipelineException>(() => player.RunAsync(cts.Token));
+        Assert.NotEqual(VideoFailureKind.NotFound, error.Kind);
+        Assert.DoesNotContain("Stream não encontrado", error.Message);
     }
 
     [Fact]
