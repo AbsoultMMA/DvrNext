@@ -89,7 +89,6 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
         var fallback = false;
         uint failures = 0;
         var gpu = _context.GpuEnabled();
-        var gpuAttempts = 0;
         try
         {
             while (!ct.IsCancellationRequested)
@@ -116,12 +115,11 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                 var ip = await DeviceEndpoints.ResolveAsync(device.Config, ct).ConfigureAwait(false);
                 var url = RtspUrls.Live(new System.Net.IPEndPoint(ip, 554), device.Config.Username, password, channel, quality == QualityMode.Hd);
                 var frames = new VideoFrameBuffer();
-                var useGpu = gpu && OperatingSystem.IsWindows();
-                var started = false;
+                // O RtspVideoPlayer resolve o método (D3D11VA/VAAPI/CUDA/QSV) e tenta CPU de novo em caso de falha.
+                var useGpu = gpu;
                 await using var player = new RtspVideoPlayer(_context.FfmpegPath(), url, useGpu, playback: false, generation: generation);
                 player.Started += info =>
                 {
-                    started = true;
                     PostIfCurrent(cts, () =>
                     {
                         var qualityText = quality.Label();
@@ -147,11 +145,6 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                 catch (VideoPipelineException ex)
                 {
                     if (ct.IsCancellationRequested) break;
-                    if (useGpu && !started && gpuAttempts++ == 0 && ex.Kind is VideoFailureKind.Other or VideoFailureKind.Unsupported)
-                    {
-                        PostIfCurrent(cts, () => { Status = "GPU indisponível; abrindo com CPU…"; IsPlaying = false; Bitmap = null; });
-                        continue;
-                    }
                     if (quality == QualityMode.Hd && !fallback && ex.SubstreamFallback)
                     {
                         quality = QualityMode.Sd; fallback = true;

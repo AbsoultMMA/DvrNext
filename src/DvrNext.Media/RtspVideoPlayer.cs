@@ -19,10 +19,11 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     private readonly string _ffmpegPath;
     private readonly string _url;
     private readonly bool _hardwareDecode;
+    private readonly string? _hardwareAccelOverride;
     private readonly bool _playback;
     private readonly bool _rtspInput;
     private readonly long _generation;
-    private readonly TaskCompletionSource<(int Width, int Height)> _outputReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource<(int Width, int Height)> _outputReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<string> _recentLines = [];
     private Process? _process;
     private int _killRequested;
@@ -36,6 +37,7 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     private string _codec = "";
     private int _sourceWidth;
     private int _sourceHeight;
+    private string _backend = "CPU";
 
     public VideoFrameBuffer Frames { get; } = new();
 
@@ -44,11 +46,12 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     public long FrameCount => Volatile.Read(ref _frameCount);
     public event Action<PlayerStartedInfo>? Started;
 
-    public RtspVideoPlayer(string ffmpegPath, string url, bool hardwareDecode, bool playback, long generation, bool rtspInput = true)
+    public RtspVideoPlayer(string ffmpegPath, string url, bool hardwareDecode, bool playback, long generation, bool rtspInput = true, string? hardwareAccelOverride = null)
     {
         _ffmpegPath = ffmpegPath;
         _url = url;
         _hardwareDecode = hardwareDecode;
+        _hardwareAccelOverride = hardwareAccelOverride;
         _playback = playback;
         _rtspInput = rtspInput;
         _generation = generation;
@@ -60,6 +63,26 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     public async Task RunAsync(CancellationToken ct)
     {
         if (_disposed) throw new ObjectDisposedException(nameof(RtspVideoPlayer));
+        var hwaccel = HardwareAcceleration.Resolve(_ffmpegPath, _hardwareDecode, _hardwareAccelOverride);
+        try
+        {
+            await RunProcessAsync(hwaccel, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (VideoPipelineException) when (hwaccel is not null && !_started && !ct.IsCancellationRequested && !_disposed)
+        {
+            // A aceleração por GPU pode falhar antes do primeiro quadro (drive ausente, perfil não suportado).
+            await RunProcessAsync(null, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RunProcessAsync(string? hwaccel, CancellationToken ct)
+    {
+        _outputReady = new TaskCompletionSource<(int Width, int Height)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _recentLines.Clear();
+        _outputSection = false; _unsupportedCodec = false; _started = false;
+        _codec = ""; _sourceWidth = 0; _sourceHeight = 0; _positionMs = 0; _frameCount = 0;
+        _backend = HardwareAcceleration.BackendLabel(hwaccel);
         var startInfo = new ProcessStartInfo
         {
             FileName = _ffmpegPath,
@@ -69,7 +92,7 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
             RedirectStandardInput = false,
             CreateNoWindow = true,
         };
-        foreach (var argument in FfmpegCommands.Video(_url, _hardwareDecode, _playback, _rtspInput)) startInfo.ArgumentList.Add(argument);
+        foreach (var argument in FfmpegCommands.Video(_url, _hardwareDecode, _playback, _rtspInput, hwaccel)) startInfo.ArgumentList.Add(argument);
         var process = new Process { StartInfo = startInfo };
         try
         {
@@ -203,7 +226,7 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
                     string.IsNullOrEmpty(_codec) ? "VÍDEO" : _codec.ToUpperInvariant(),
                     _sourceWidth > 0 ? _sourceWidth : width,
                     _sourceHeight > 0 ? _sourceHeight : height,
-                    _hardwareDecode && OperatingSystem.IsWindows() ? "GPU D3D11VA" : "CPU");
+                    _backend);
                 try { Started?.Invoke(info); } catch { }
             }
         }

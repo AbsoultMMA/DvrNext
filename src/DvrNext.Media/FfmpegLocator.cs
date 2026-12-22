@@ -2,8 +2,8 @@ namespace DvrNext.Media;
 
 public static class FfmpegLocator
 {
-    public static string FindFfmpeg() => Find("ffmpeg", "FFmpeg não encontrado. Coloque ffmpeg.exe na pasta ffmpeg ao lado do aplicativo ou defina DVRNEXT_FFMPEG.");
-    public static string FindFfprobe() => Find("ffprobe", "ffprobe não encontrado. Coloque ffprobe.exe na pasta ffmpeg ao lado do aplicativo ou defina DVRNEXT_FFPROBE.");
+    public static string FindFfmpeg() => Find("ffmpeg", "FFmpeg não encontrado. Defina DVRNEXT_FFMPEG, instale o ffmpeg no PATH ou coloque o executável na pasta ffmpeg ao lado do aplicativo.");
+    public static string FindFfprobe() => Find("ffprobe", "ffprobe não encontrado. Defina DVRNEXT_FFPROBE, instale o ffmpeg no PATH ou coloque o executável na pasta ffmpeg ao lado do aplicativo.");
 
     private static string Find(string name, string error)
     {

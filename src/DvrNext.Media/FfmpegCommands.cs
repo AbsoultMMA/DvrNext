@@ -4,10 +4,10 @@ public static class FfmpegCommands
 {
     private const string ScaleFilter = "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
 
-    public static List<string> Video(string url, bool hardwareDecode, bool playback, bool rtspInput = true)
+    public static List<string> Video(string url, bool hardwareDecode, bool playback, bool rtspInput = true, string? hardwareAccel = null)
     {
         var args = new List<string> { "-hide_banner", "-nostdin", "-loglevel", "info", "-nostats" };
-        AddInputOptions(args, hardwareDecode, rtspInput);
+        AddInputOptions(args, hardwareDecode, rtspInput, hardwareAccel);
         args.Add("-i"); args.Add(url);
         args.AddRange(new[] { "-an", "-sn", "-dn", "-vf", ScaleFilter, "-pix_fmt", "bgra", "-f", "rawvideo" });
         if (playback) args.AddRange(new[] { "-progress", "pipe:2", "-stats_period", "0.1" });
@@ -26,14 +26,20 @@ public static class FfmpegCommands
         return args;
     }
 
-    private static void AddInputOptions(List<string> args, bool hardwareDecode, bool rtspInput)
+    private static void AddInputOptions(List<string> args, bool hardwareDecode, bool rtspInput, string? hardwareAccel = null)
     {
         if (rtspInput)
         {
             args.AddRange(new[] { "-rtsp_transport", "tcp", "-allowed_media_types", "video", "-rw_timeout", "8000000", "-timeout", "8000000", "-analyzeduration", "2000000", "-probesize", "1000000" });
         }
         args.AddRange(new[] { "-threads", "2" });
-        if (hardwareDecode && OperatingSystem.IsWindows()) args.AddRange(new[] { "-hwaccel", "d3d11va" });
+        if (hardwareDecode)
+        {
+            // Windows mantém o D3D11VA implícito; nas demais plataformas o chamador resolve o método
+            // (HardwareAcceleration.Resolve) e o fallback para CPU é feito pelo RtspVideoPlayer.
+            var method = hardwareAccel ?? (OperatingSystem.IsWindows() ? "d3d11va" : null);
+            if (!string.IsNullOrWhiteSpace(method)) args.AddRange(new[] { "-hwaccel", method });
+        }
     }
 
     /// <summary>Normaliza a proporção exibida para 16:9 sem recodificar, como o filtro aspect.rs do SIMNeo.</summary>

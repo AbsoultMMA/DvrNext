@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using DvrNext.Core;
 using DvrNext.Media;
 
@@ -17,8 +19,44 @@ public class MediaTests
         return directory?.FullName ?? throw new InvalidOperationException("Raiz do repositório não encontrada.");
     }
 
-    private static string Ffmpeg => Path.Combine(Root(), "third_party", "ffmpeg", "win-x64", "bin", OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
-    private static string Ffprobe => Path.Combine(Root(), "third_party", "ffmpeg", "win-x64", "bin", OperatingSystem.IsWindows() ? "ffprobe.exe" : "ffprobe");
+    private static string Rid => OperatingSystem.IsWindows() ? "win-x64"
+        : OperatingSystem.IsMacOS() ? (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "osx-arm64" : "osx-x64")
+        : (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "linux-arm64" : "linux-x64");
+
+    private static string FindTool(string name)
+    {
+        var env = Environment.GetEnvironmentVariable(name == "ffmpeg" ? "DVRNEXT_FFMPEG" : "DVRNEXT_FFPROBE");
+        if (!string.IsNullOrWhiteSpace(env) && File.Exists(env)) return Path.GetFullPath(env);
+        var file = OperatingSystem.IsWindows() ? name + ".exe" : name;
+        var local = Path.Combine(Root(), "third_party", "ffmpeg", Rid, "bin", file);
+        if (File.Exists(local)) return local;
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            try
+            {
+                var candidate = Path.Combine(directory.Trim('"'), file);
+                if (File.Exists(candidate)) return candidate;
+            }
+            catch (ArgumentException) { }
+        }
+        return local;
+    }
+
+    private static string Ffmpeg => FindTool("ffmpeg");
+    private static string Ffprobe => FindTool("ffprobe");
+
+    private static string SampleEncoder()
+    {
+        var info = new ProcessStartInfo { FileName = Ffmpeg, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+        info.ArgumentList.Add("-hide_banner"); info.ArgumentList.Add("-encoders");
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("Não foi possível executar o FFmpeg.");
+        var output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        if (Regex.IsMatch(output, @"\blibx264\b")) return "libx264";
+        if (Regex.IsMatch(output, @"\blibopenh264\b")) return "libopenh264";
+        throw new InvalidOperationException("Nenhum encoder H.264 (libx264/libopenh264) encontrado no FFmpeg usado nos testes.");
+    }
 
     [Fact]
     public void RtspUrls_match_the_upstream_contract()
@@ -42,6 +80,18 @@ public class MediaTests
         Assert.Contains("bgra", args); Assert.Contains("rawvideo", args); Assert.Equal("pipe:1", args[^1]);
         Assert.DoesNotContain("-hwaccel", args);
         if (OperatingSystem.IsWindows()) Assert.Contains("-hwaccel", FfmpegCommands.Video("rtsp://x", true, playback: false));
+        var vaapi = FfmpegCommands.Video("rtsp://x", true, playback: false, hardwareAccel: "vaapi");
+        Assert.Contains("-hwaccel", vaapi);
+        Assert.Equal("vaapi", vaapi[vaapi.IndexOf("-hwaccel") + 1]);
+        Assert.DoesNotContain("-hwaccel", FfmpegCommands.Video("rtsp://x", false, playback: false, hardwareAccel: "vaapi"));
+        Assert.Contains("vaapi", HardwareAcceleration.ParseHwaccels("Hardware acceleration methods:\nvdpau\nvaapi\nqsv\n"));
+        Assert.Empty(HardwareAcceleration.ParseHwaccels("sem secao"));
+        Assert.Equal("CPU", HardwareAcceleration.BackendLabel(null));
+        Assert.Equal("GPU VAAPI", HardwareAcceleration.BackendLabel("vaapi"));
+        Assert.Equal("GPU NVDEC", HardwareAcceleration.BackendLabel("cuda"));
+        Assert.Null(HardwareAcceleration.Resolve(Ffmpeg, requested: false));
+        Assert.Null(HardwareAcceleration.Resolve(Ffmpeg, requested: true, configured: "none"));
+        Assert.Equal("vaapi", HardwareAcceleration.Resolve(Ffmpeg, requested: true, configured: "vaapi"));
         var export = FfmpegCommands.ExportRemux("rtsp://x", "out.partial", 13, "h264_metadata=sample_aspect_ratio=16/11", "16:9");
         Assert.Contains("copy", export); Assert.Contains("+faststart", export); Assert.Contains("-aspect", export);
         var (filter, aspect, rational) = FfmpegCommands.AspectMetadata("h264", 704, 576);
@@ -136,7 +186,7 @@ public class MediaTests
     private static async Task CreateSampleAsync(string path, int width, int height, int seconds = 2)
     {
         var startInfo = new ProcessStartInfo { FileName = Ffmpeg, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, CreateNoWindow = true };
-        foreach (var argument in new[] { "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", $"testsrc=size={width}x{height}:rate=25", "-t", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture), "-c:v", "libopenh264", "-pix_fmt", "yuv420p", "-b:v", "600k", path }) startInfo.ArgumentList.Add(argument);
+        foreach (var argument in new[] { "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", $"testsrc=size={width}x{height}:rate=25", "-t", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture), "-c:v", SampleEncoder(), "-pix_fmt", "yuv420p", "-b:v", "600k", path }) startInfo.ArgumentList.Add(argument);
         using var process = Process.Start(startInfo)!;
         var stderrTask = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
@@ -189,6 +239,30 @@ public class MediaTests
             var pixels = new byte[latest.ByteCount]; Assert.True(player.Frames.CopyLatest(pixels, out _));
             Assert.Contains(pixels, b => b != 0);
         }
+    }
+
+    [Fact]
+    public async Task Player_falls_back_to_cpu_when_hardware_decode_fails_before_first_frame()
+    {
+        Assert.True(File.Exists(Ffmpeg), "FFmpeg local não encontrado para o teste.");
+        if (OperatingSystem.IsWindows()) return; // o invólucro shell abaixo é específico de Unix
+        var directory = Path.Combine(Path.GetTempPath(), "simneo-fallback-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var sample = Path.Combine(directory, "sample.mp4");
+        await CreateSampleAsync(sample, 320, 240, seconds: 1);
+        var wrapper = Path.Combine(directory, "ffmpeg-gpu-fail");
+        var script = $"#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = \"-hwaccel\" ]; then\n    echo \"Failed to initialise VAAPI\" >&2\n    exit 1\n  fi\ndone\nexec \"{Ffmpeg}\" \"$@\"\n";
+        await File.WriteAllTextAsync(wrapper, script);
+        File.SetUnixFileMode(wrapper, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        PlayerStartedInfo? started = null;
+        await using var player = new RtspVideoPlayer(wrapper, sample, hardwareDecode: true, playback: true, generation: 7, rtspInput: false, hardwareAccelOverride: "vaapi");
+        player.Started += info => started = info;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await player.RunAsync(cts.Token);
+        Assert.NotNull(started);
+        Assert.Equal("CPU", started!.Backend);
+        Assert.True(player.Frames.Peek()?.Version >= 1);
     }
 
     [Fact]
