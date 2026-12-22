@@ -11,9 +11,9 @@ public sealed class LayoutPreviewControl : Control
         AvaloniaProperty.Register<LayoutPreviewControl, IReadOnlyList<TileRect>?>(nameof(Cells));
     public IReadOnlyList<TileRect>? Cells { get => GetValue(CellsProperty); set => SetValue(CellsProperty, value); }
     static LayoutPreviewControl() { AffectsRender<LayoutPreviewControl>(CellsProperty); }
-    private static readonly IBrush BackgroundBrush = new SolidColorBrush(Color.Parse("#d4dae3"));
-    private static readonly IBrush CellBrush = new SolidColorBrush(Color.Parse("#8491a8"));
-    private static readonly IPen CellPen = new Pen(new SolidColorBrush(Color.Parse("#e8ebef")), 0.8);
+    private static readonly IBrush BackgroundBrush = new SolidColorBrush(Color.Parse("#E5E7EB"));
+    private static readonly IBrush CellBrush = new SolidColorBrush(Color.Parse("#64748B"));
+    private static readonly IPen CellPen = new Pen(new SolidColorBrush(Color.Parse("#F8FAFC")), 0.8);
 
     public override void Render(DrawingContext context)
     {

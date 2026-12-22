@@ -1,108 +1,114 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sty="using:FluentAvalonia.Styling"
              x:Class="DvrNext.App.App"
              RequestedThemeVariant="Light">
   <Application.Resources>
     <StreamGeometry x:Key="IconChevronDown">M4,7 L10,12 L16,7</StreamGeometry>
     <StreamGeometry x:Key="IconChevronRight">M7,4 L12,10 L7,16</StreamGeometry>
     <StreamGeometry x:Key="IconClose">M5,5 L15,15 M15,5 L5,15</StreamGeometry>
-    <SolidColorBrush x:Key="TextDark" Color="#263238" />
-    <SolidColorBrush x:Key="TextSlate" Color="#34454e" />
-    <SolidColorBrush x:Key="TextMuted" Color="#52616a" />
+    <SolidColorBrush x:Key="DvrAccentBrush" Color="#0E9F4D" />
+    <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#E6F4EA" />
+    <SolidColorBrush x:Key="DvrTextBrush" Color="#1F2328" />
+    <SolidColorBrush x:Key="DvrTextSecondaryBrush" Color="#59636E" />
+    <SolidColorBrush x:Key="DvrBorderBrush" Color="#E1E4E8" />
+    <SolidColorBrush x:Key="DvrSurfaceBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="DvrPaneBrush" Color="#F7F8FA" />
+    <SolidColorBrush x:Key="DvrBackgroundBrush" Color="#F3F4F6" />
+    <SolidColorBrush x:Key="DvrVideoBrush" Color="#202A36" />
   </Application.Resources>
   <Application.Styles>
-    <Fluent2Theme />
+    <sty:FluentAvaloniaTheme PreferSystemTheme="False" PreferUserAccentColor="False" CustomAccentColor="#0E9F4D" />
     <Style Selector="Window">
-      <Setter Property="FontFamily" Value="Segoe UI, Inter, DejaVu Sans" />
-      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Inter, DejaVu Sans" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Foreground" Value="{StaticResource DvrTextBrush}" />
     </Style>
     <Style Selector="TextBlock.label">
-      <Setter Property="Foreground" Value="#52616a" />
+      <Setter Property="Foreground" Value="{StaticResource DvrTextSecondaryBrush}" />
       <Setter Property="FontSize" Value="12" />
     </Style>
-    <Style Selector="TextBlock.heading">
-      <Setter Property="Foreground" Value="#34454e" />
+    <Style Selector="TextBlock.pageTitle">
+      <Setter Property="FontSize" Value="26" />
       <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{StaticResource DvrTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.sectionTitle">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{StaticResource DvrTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.panelTitle">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{StaticResource DvrTextBrush}" />
     </Style>
     <Style Selector="TextBox.field">
-      <Setter Property="Height" Value="34" />
-      <Setter Property="MinHeight" Value="34" />
-      <Setter Property="Padding" Value="8,4" />
-      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="FontSize" Value="14" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="CornerRadius" Value="3" />
     </Style>
     <Style Selector="Button.action">
-      <Setter Property="Height" Value="32" />
-      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="MinHeight" Value="34" />
       <Setter Property="Padding" Value="14,0" />
-      <Setter Property="CornerRadius" Value="3" />
-      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontSize" Value="14" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="ComboBox.combo">
-      <Setter Property="Height" Value="32" />
-      <Setter Property="MinHeight" Value="32" />
-      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="FontSize" Value="14" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Rectangle.divider">
       <Setter Property="Height" Value="1" />
-      <Setter Property="Fill" Value="#c5c9cd" />
+      <Setter Property="Fill" Value="{StaticResource DvrBorderBrush}" />
     </Style>
     <Style Selector="Ellipse.stateDot">
-      <Setter Property="Width" Value="7" />
-      <Setter Property="Height" Value="7" />
-      <Setter Property="Fill" Value="#808b91" />
+      <Setter Property="Width" Value="8" />
+      <Setter Property="Height" Value="8" />
+      <Setter Property="Fill" Value="#8A94A3" />
     </Style>
-    <Style Selector="Ellipse.stateDot.online"><Setter Property="Fill" Value="#168436" /></Style>
-    <Style Selector="Ellipse.stateDot.error"><Setter Property="Fill" Value="#b33c2e" /></Style>
-    <Style Selector="Button.nav">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="0" />
-      <Setter Property="Height" Value="43" />
-      <Setter Property="MinHeight" Value="43" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-      <Setter Property="VerticalContentAlignment" Value="Stretch" />
-      <Setter Property="FontSize" Value="14" />
-      <Setter Property="Foreground" Value="#263238" />
+    <Style Selector="Ellipse.stateDot.online">
+      <Setter Property="Fill" Value="#0E9F4D" />
     </Style>
-    <Style Selector="Button.nav /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="CornerRadius" Value="0" />
-      <Setter Property="Padding" Value="0" />
+    <Style Selector="Ellipse.stateDot.error">
+      <Setter Property="Fill" Value="#C42B1C" />
     </Style>
-    <Style Selector="Button.nav:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#e2e5e5" />
+    <Style Selector="Border.card">
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="{StaticResource DvrSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource DvrBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BoxShadow" Value="0 2 6 0 #14000000" />
     </Style>
-    <Style Selector="Button.nav.active /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#d9eadd" />
-    </Style>
-    <Style Selector="Button.nav.active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#d9eadd" />
+    <Style Selector="Border.dialog">
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="{StaticResource DvrSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource DvrBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BoxShadow" Value="0 16 40 0 #40000000" />
     </Style>
     <Style Selector="Button.layoutButton">
-      <Setter Property="Height" Value="42" />
-      <Setter Property="MinHeight" Value="42" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="MinHeight" Value="44" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-      <Setter Property="Padding" Value="10,0" />
-      <Setter Property="CornerRadius" Value="3" />
-      <Setter Property="Background" Value="#e3e5e7" />
-      <Setter Property="BorderBrush" Value="#aab1b8" />
-      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="CornerRadius" Value="6" />
     </Style>
     <Style Selector="Button.layoutOption">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="2" />
+      <Setter Property="CornerRadius" Value="6" />
       <Setter Property="Width" Value="51" />
       <Setter Property="Height" Value="62" />
       <Setter Property="MinHeight" Value="0" />
@@ -110,15 +116,16 @@
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.layoutOption.selected">
-      <Setter Property="Background" Value="#d9eadd" />
+      <Setter Property="Background" Value="{StaticResource DvrAccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource DvrAccentBrush}" />
     </Style>
     <Style Selector="Button.day">
-      <Setter Property="Width" Value="32" />
+      <Setter Property="Width" Value="30" />
       <Setter Property="Height" Value="28" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="Margin" Value="1" />
-      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="CornerRadius" Value="6" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="1" />
@@ -127,30 +134,18 @@
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.day.selected">
-      <Setter Property="Background" Value="#06b83a" />
+      <Setter Property="Background" Value="{StaticResource DvrAccentBrush}" />
       <Setter Property="Foreground" Value="White" />
     </Style>
     <Style Selector="Button.day.today">
-     <Setter Property="BorderBrush" Value="#06b83a" />
-   </Style>
-    <Style Selector="Button.day /template/ ContentPresenter">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="BorderBrush" Value="{StaticResource DvrAccentBrush}" />
     </Style>
-    <Style Selector="Button.day:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#dceaf2" />
-    </Style>
-    <Style Selector="Button.day.selected /template/ ContentPresenter">
-      <Setter Property="Background" Value="#06b83a" />
-    </Style>
-    <Style Selector="Button.day:disabled /template/ ContentPresenter">
-      <Setter Property="Background" Value="Transparent" />
+    <Style Selector="Button.day:disabled">
+      <Setter Property="Opacity" Value="0" />
     </Style>
     <Style Selector="Button.calendarNav">
-      <Setter Property="Width" Value="28" />
-      <Setter Property="Height" Value="26" />
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="28" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="Background" Value="Transparent" />

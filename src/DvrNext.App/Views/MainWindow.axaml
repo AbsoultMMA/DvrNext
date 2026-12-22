@@ -3,308 +3,317 @@
         xmlns:vm="using:DvrNext.App.ViewModels"
         xmlns:views="using:DvrNext.App.Views"
         xmlns:controls="using:DvrNext.App.Controls"
+        xmlns:ui="using:FluentAvalonia.UI.Controls"
         x:Class="DvrNext.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="DvrNext"
         Icon="avares://DvrNext/Assets/icon.ico"
-        Width="1180" Height="720" MinWidth="920" MinHeight="640"
+        Width="1240" Height="740" MinWidth="1000" MinHeight="660"
         WindowStartupLocation="CenterScreen"
-        Background="#d4d4d4">
-  <Grid ColumnDefinitions="264,1,*">
-    <!-- ===================== BARRA LATERAL ===================== -->
-    <DockPanel Grid.Column="0" Background="#eeeeee">
-      <Border DockPanel.Dock="Top" Height="70" Background="#333333">
-        <Grid>
-          <Image Source="avares://DvrNext/Assets/logo.png" Width="174" Height="35" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="17,0,0,0" Stretch="Uniform" />
-          <TextBlock Text="{Binding AppVersion}" Foreground="#c7cbd0" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0" />
-          <Border Height="2" Background="#06cb3f" VerticalAlignment="Bottom" />
-        </Grid>
-      </Border>
-      <Button DockPanel.Dock="Top" Classes="nav" Classes.active="{Binding IsViewPage}" Command="{Binding ShowViewCommand}">
-        <Grid ColumnDefinitions="18,21,*">
-          <Border Grid.Column="0" Width="3" HorizontalAlignment="Left" Background="#06b83a" IsVisible="{Binding IsViewPage}" />
-          <Path Grid.Column="1" Data="M1,3 H19 V14 H1 Z M7,17 H13 M10,14 V17" Stroke="#34454e" StrokeThickness="1.6" StrokeJoin="Round" StrokeLineCap="Round" Width="21" Height="21" Stretch="Uniform" VerticalAlignment="Center" />
-          <TextBlock Grid.Column="2" Text="Visualização" VerticalAlignment="Center" Margin="14,0,0,0" />
-        </Grid>
-      </Button>
-      <Button DockPanel.Dock="Top" Classes="nav" Classes.active="{Binding IsPlaybackPage}" Command="{Binding ShowPlaybackCommand}">
-        <Grid ColumnDefinitions="18,21,*">
-          <Border Grid.Column="0" Width="3" HorizontalAlignment="Left" Background="#06b83a" IsVisible="{Binding IsPlaybackPage}" />
-          <Grid Grid.Column="1" Width="21" Height="21" VerticalAlignment="Center">
-            <Ellipse Width="18" Height="18" Stroke="#34454e" StrokeThickness="1.6" HorizontalAlignment="Center" VerticalAlignment="Center" />
-            <Path Data="M8,6 L15,10.5 L8,15 Z" Fill="#34454e" HorizontalAlignment="Center" VerticalAlignment="Center" Width="10" Height="10" Stretch="Uniform" />
-          </Grid>
-          <TextBlock Grid.Column="2" Text="Reprodução" VerticalAlignment="Center" Margin="14,0,0,0" />
-        </Grid>
-      </Button>
-      <Button DockPanel.Dock="Top" Classes="nav" Classes.active="{Binding IsDevicesPage}" Command="{Binding ShowDevicesCommand}">
-        <Grid ColumnDefinitions="18,21,*">
-          <Border Grid.Column="0" Width="3" HorizontalAlignment="Left" Background="#06b83a" IsVisible="{Binding IsDevicesPage}" />
-          <Path Grid.Column="1" Data="M2,4 H20 V16 H2 Z M7,20 H15 M12,16 V20 M7,10 H11 M15,10 H16 M7,13 H11" Stroke="#34454e" StrokeThickness="1.6" StrokeJoin="Round" StrokeLineCap="Round" Width="21" Height="21" Stretch="Uniform" VerticalAlignment="Center" />
-          <TextBlock Grid.Column="2" Text="Dispositivos" VerticalAlignment="Center" Margin="14,0,0,0" />
-        </Grid>
-      </Button>
-      <Button DockPanel.Dock="Top" Classes="nav" Classes.active="{Binding IsOptionsPage}" Command="{Binding ShowOptionsCommand}">
-        <Grid ColumnDefinitions="18,21,*">
-          <Border Grid.Column="0" Width="3" HorizontalAlignment="Left" Background="#06b83a" IsVisible="{Binding IsOptionsPage}" />
-          <Path Grid.Column="1" Data="M2,5 H20 M2,12 H20 M2,19 H20 M8,3 V7 M15,10 V14 M10,17 V21" Stroke="#34454e" StrokeThickness="1.6" StrokeJoin="Round" StrokeLineCap="Round" Width="21" Height="21" Stretch="Uniform" VerticalAlignment="Center" />
-          <TextBlock Grid.Column="2" Text="Opções" VerticalAlignment="Center" Margin="14,0,0,0" />
-        </Grid>
-      </Button>
-      <Rectangle DockPanel.Dock="Top" Classes="divider" />
-      <!-- Painel contextual: Visualização -->
-      <Grid IsVisible="{Binding IsViewPage}" RowDefinitions="Auto,Auto,*,Auto" Margin="12,10,12,12">
-        <TextBlock Grid.Row="0" Text="Dispositivos" FontWeight="SemiBold" Foreground="#263238" />
-        <TextBox Grid.Row="1" Classes="field" Margin="0,8,0,0" PlaceholderText="Buscar nome ou endereço" Text="{Binding Search, Mode=TwoWay}" />
-        <Grid Grid.Row="2" Margin="0,8,0,0">
-          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <ItemsControl ItemsSource="{Binding Devices}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:DeviceRowViewModel">
-                  <StackPanel>
-                    <Border Height="43" Background="{Binding SidebarBackground}" Cursor="Hand" PointerPressed="OnSidebarDevicePressed">
-                      <Grid ColumnDefinitions="22,22,*,Auto">
-                        <Border Grid.Column="0" Background="Transparent" Cursor="Hand" PointerPressed="OnSidebarChevronPressed">
-                          <Grid Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <Path Data="{StaticResource IconChevronDown}" Stroke="#52616a" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsExpanded}" />
-                            <Path Data="{StaticResource IconChevronRight}" Stroke="#52616a" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsExpanded}" />
+        Background="{StaticResource DvrBackgroundBrush}">
+  <Grid>
+    <ui:FANavigationView x:Name="Navigation"
+        PaneDisplayMode="Left" IsPaneOpen="True" OpenPaneLength="200" CompactPaneLength="48"
+        IsSettingsVisible="False" IsPaneToggleButtonVisible="False" AlwaysShowHeader="False"
+        SelectionFollowsFocus="False" ExpandedModeThresholdWidth="100000"
+        SelectionChanged="OnNavigationSelectionChanged"
+        Background="{StaticResource DvrBackgroundBrush}">
+      <ui:FANavigationView.PaneHeader>
+        <Border Padding="18,20,12,14">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Image Source="avares://DvrNext/Assets/logo.png" Width="32" Height="32" VerticalAlignment="Center" />
+            <StackPanel VerticalAlignment="Center" Spacing="0">
+              <TextBlock FontSize="21" FontWeight="SemiBold" Foreground="{StaticResource DvrTextBrush}"><Run Text="Dvr" /><Run Text="Next" Foreground="{StaticResource DvrAccentBrush}" /></TextBlock>
+              <TextBlock Text="{Binding AppVersion}" FontSize="11" Foreground="{StaticResource DvrTextSecondaryBrush}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </ui:FANavigationView.PaneHeader>
+      <ui:FANavigationView.MenuItems>
+        <ui:FANavigationViewItem x:Name="NavView" Content="Visualização" IconSource="Video" Tag="view" />
+        <ui:FANavigationViewItem x:Name="NavPlayback" Content="Reprodução" IconSource="Play" Tag="playback" />
+        <ui:FANavigationViewItem x:Name="NavDevices" Content="Dispositivos" IconSource="MapDrive" Tag="devices" />
+        <ui:FANavigationViewItem x:Name="NavOptions" Content="Opções" IconSource="Setting" Tag="options" />
+      </ui:FANavigationView.MenuItems>
+      <Grid ColumnDefinitions="252,*">
+        <!-- ===================== PAINEL CONTEXTUAL ===================== -->
+        <Border Grid.Column="0" Background="{StaticResource DvrPaneBrush}" BorderBrush="{StaticResource DvrBorderBrush}" BorderThickness="0,1,1,0">
+            <Grid>
+          <!-- Visualização -->
+          <Grid IsVisible="{Binding IsViewPage}" RowDefinitions="Auto,Auto,*,Auto" Margin="14,16,14,14">
+            <StackPanel Grid.Row="0" Spacing="2">
+              <TextBlock Classes="sectionTitle" Text="Dispositivos" />
+              <TextBlock Classes="label" Text="Clique para conectar ou escolher um canal." TextWrapping="Wrap" />
+            </StackPanel>
+            <TextBox Grid.Row="1" Classes="field" Margin="0,10,0,0" PlaceholderText="Buscar nome ou endereço" Text="{Binding Search, Mode=TwoWay}" />
+            <Grid Grid.Row="2" Margin="0,10,0,0">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Devices}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:DeviceRowViewModel">
+                      <StackPanel>
+                        <Border Height="46" CornerRadius="5" Background="{Binding SidebarBackground}" Cursor="Hand" PointerPressed="OnSidebarDevicePressed">
+                          <Grid ColumnDefinitions="22,22,*,Auto">
+                            <Border Grid.Column="0" Background="Transparent" Cursor="Hand" PointerPressed="OnSidebarChevronPressed">
+                              <Grid Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Path Data="{StaticResource IconChevronDown}" Stroke="#59636E" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsExpanded}" />
+                                <Path Data="{StaticResource IconChevronRight}" Stroke="#59636E" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsExpanded}" />
+                              </Grid>
+                            </Border>
+                            <Path Grid.Column="1" Data="M2,6 H7 L9,4 H15 L17,6 H22 V19 H2 Z M12,16 A3.5,3.5 0 1 0 12.01,16" Fill="Transparent" Stroke="#4B5563" StrokeThickness="1.5" StrokeJoin="Round" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="0" Margin="3,0,0,0">
+                              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{StaticResource DvrTextBrush}" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding StateText}" FontSize="11" Foreground="{StaticResource DvrTextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <Ellipse Grid.Column="3" Classes="stateDot" Classes.online="{Binding IsOnline}" Classes.error="{Binding IsError}" VerticalAlignment="Center" Margin="0,0,8,0" />
                           </Grid>
                         </Border>
-                        <Path Grid.Column="1" Data="M2,6 H7 L9,4 H15 L17,6 H22 V19 H2 Z M12,16 A3.5,3.5 0 1 0 12.01,16" Fill="Transparent" Stroke="#34454e" StrokeThickness="1.5" StrokeJoin="Round" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1" Margin="3,0,0,0">
-                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="#263238" TextTrimming="CharacterEllipsis" />
-                          <TextBlock Text="{Binding StateText}" FontSize="12" Foreground="#52616a" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                        <Ellipse Grid.Column="3" Classes="stateDot" Classes.online="{Binding IsOnline}" Classes.error="{Binding IsError}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                      </Grid>
-                    </Border>
-                    <ItemsControl ItemsSource="{Binding Channels}" IsVisible="{Binding IsExpanded}">
+                        <ItemsControl ItemsSource="{Binding Channels}" IsVisible="{Binding IsExpanded}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SidebarChannelViewModel">
+                              <Border Height="30" Background="Transparent" Margin="22,0,0,0" CornerRadius="5" Cursor="Hand" PointerPressed="OnSidebarChannelPressed">
+                                <Grid ColumnDefinitions="18,*,Auto">
+                                  <Path Grid.Column="0" Data="M2,6 H7 L9,4 H15 L17,6 H22 V19 H2 Z M12,16 A3.5,3.5 0 1 0 12.01,16" Fill="Transparent" Stroke="#6B7280" StrokeThickness="1.5" StrokeJoin="Round" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" />
+                                  <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" Foreground="#374151" VerticalAlignment="Center" Margin="8,0,4,0" TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+              <TextBlock Text="Nenhum dispositivo encontrado." Classes="label" TextWrapping="Wrap" IsVisible="{Binding HasNoDevices}" VerticalAlignment="Top" />
+            </Grid>
+            <StackPanel Grid.Row="3" Spacing="8" Margin="0,10,0,0">
+              <Rectangle Classes="divider" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Path Data="M2,2 H8 V8 H2 Z M12,2 H18 V8 H12 Z M2,12 H8 V18 H2 Z M12,12 H18 V18 H12 Z" Fill="#4B5563" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" />
+                <TextBlock Text="Layout de visualização" Foreground="{StaticResource DvrTextBrush}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+              </StackPanel>
+              <Button Classes="layoutButton" Command="{Binding OpenLayoutChooserCommand}">
+                <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                  <controls:LayoutPreviewControl Cells="{Binding CurrentLayout.Cells}" Width="38" Height="28" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding LayoutSize}" Foreground="{StaticResource DvrTextBrush}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="16,0,0,0" />
+                  <Path Grid.Column="3" Data="{StaticResource IconChevronDown}" Stroke="#59636E" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+            </StackPanel>
+          </Grid>
+          <!-- Reprodução -->
+          <Grid IsVisible="{Binding IsPlaybackPage}" Margin="14,16,14,14">
+            <StackPanel Spacing="6">
+              <StackPanel Spacing="2">
+                <TextBlock Classes="sectionTitle" Text="Buscar gravações" />
+                <TextBlock Classes="label" Text="Escolha a câmera, o dia e o período." />
+              </StackPanel>
+              <StackPanel Spacing="4" Margin="0,4,0,0">
+                <TextBlock Text="Dispositivo" Classes="label" />
+                <ComboBox Classes="combo" ItemsSource="{Binding Playback.DeviceNames}" SelectedIndex="{Binding Playback.SelectedDeviceIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" />
+              </StackPanel>
+              <ScrollViewer MaxHeight="124" VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding Playback.Channels}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ChannelOption">
+                      <CheckBox Content="{Binding Name}" IsChecked="{Binding IsChecked, Mode=TwoWay}" Height="30" MinHeight="30" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+              <StackPanel Spacing="4">
+                <TextBlock Text="Data" Classes="label" />
+                <Grid>
+                  <Button Height="36" MinHeight="36" Padding="10,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Command="{Binding Playback.OpenCalendarCommand}">
+                    <TextBlock Text="{Binding Playback.DateLabel}" />
+                  </Button>
+                  <Path Data="{StaticResource IconChevronDown}" Stroke="#59636E" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Width="12" Height="12" Stretch="Uniform" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" IsHitTestVisible="False" />
+                </Grid>
+              </StackPanel>
+              <Grid ColumnDefinitions="*,*">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="Início" Classes="label" />
+                  <TextBox Classes="field" Text="{Binding Playback.SearchFrom, Mode=TwoWay}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4" Margin="8,0,0,0">
+                  <TextBlock Text="Fim" Classes="label" />
+                  <TextBox Classes="field" Text="{Binding Playback.SearchTo, Mode=TwoWay}" />
+                </StackPanel>
+              </Grid>
+              <Button Classes="action accent" Margin="0,6,0,0" HorizontalAlignment="Stretch" Content="{Binding Playback.SearchButtonText}" Command="{Binding Playback.SearchCommand}" IsEnabled="{Binding !Playback.IsBusy}" />
+            </StackPanel>
+            <Border IsVisible="{Binding Playback.Calendar.IsOpen}" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="-10,0,0,-6" ZIndex="20">
+              <views:CalendarView DataContext="{Binding Playback.Calendar}" />
+            </Border>
+          </Grid>
+          <!-- Dispositivos -->
+          <StackPanel IsVisible="{Binding IsDevicesPage}" Margin="14,16,14,14" Spacing="10">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="sectionTitle" Text="Cadastro de dispositivos" />
+              <TextBlock Text="Adicione um DVR por endereço de rede ou importe um ZIP do SIM Next." Classes="label" TextWrapping="Wrap" />
+            </StackPanel>
+            <Button Classes="action accent" Content="Novo dispositivo" Command="{Binding NewDeviceCommand}" IsEnabled="{Binding !Busy}" HorizontalAlignment="Stretch" Margin="0,4,0,0" />
+            <Button Classes="action" Content="Importar ZIP…" Command="{Binding BrowseZipCommand}" IsEnabled="{Binding !Busy}" HorizontalAlignment="Stretch" />
+            <Rectangle Classes="divider" Margin="0,4" />
+            <TextBlock Classes="label" Text="O cadastro fica salvo localmente em SQLite; as senhas usam proteção do Windows." TextWrapping="Wrap" />
+          </StackPanel>
+          <!-- Opções -->
+          <StackPanel IsVisible="{Binding IsOptionsPage}" Margin="14,16,14,14" Spacing="8">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="sectionTitle" Text="Preferências" />
+              <TextBlock Text="Inicialização e desempenho do vídeo." Classes="label" TextWrapping="Wrap" />
+            </StackPanel>
+            <Rectangle Classes="divider" Margin="0,4" />
+            <TextBlock Classes="label" TextWrapping="Wrap" Text="As alterações só são aplicadas depois de clicar em Salvar opções." />
+          </StackPanel>
+            </Grid>
+        </Border>
+        <!-- ===================== CONTEÚDO ===================== -->
+        <Grid Grid.Column="1">
+          <Grid RowDefinitions="Auto,*" IsVisible="{Binding IsViewPage}">
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" Margin="24,18,20,12">
+              <StackPanel Grid.Column="0" Spacing="1">
+                <TextBlock Classes="pageTitle" Text="Visualização" />
+                <TextBlock Classes="label" Text="Ao vivo · mosaico de câmeras" />
+              </StackPanel>
+              <TextBlock Grid.Column="2" Text="Qualidade" Classes="label" VerticalAlignment="Center" Margin="0,0,8,0" />
+              <ComboBox Grid.Column="3" Classes="combo" ItemsSource="{Binding QualityOptions}" SelectedIndex="{Binding GlobalQualityIndex, Mode=TwoWay}" Width="88" />
+              <Button Grid.Column="4" Classes="action" Content="{Binding ExpandButtonText}" Command="{Binding ToggleExpandCommand}" Margin="12,0,0,0" />
+              <Button Grid.Column="5" Classes="action" Content="Fechar canal" Command="{Binding CloseSelectedCommand}" IsEnabled="{Binding CanCloseSelected}" Margin="8,0,0,0" />
+              <Button Grid.Column="6" Classes="action" Content="Parar todos" Command="{Binding StopAllSlotsCommand}" IsEnabled="{Binding CanStopAll}" Margin="8,0,0,0" />
+            </Grid>
+            <Border Grid.Row="1" Classes="card" Margin="20,0,20,20" ClipToBounds="True" Background="{StaticResource DvrVideoBrush}" BorderBrush="#2B3948">
+              <controls:MosaicPanel x:Name="Mosaic" PresetIndex="{Binding LayoutIndex}" IsExpanded="{Binding TileExpanded}" />
+            </Border>
+          </Grid>
+          <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" IsVisible="{Binding IsPlaybackPage}">
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="24,18,20,12">
+              <StackPanel Grid.Column="0" Spacing="1">
+                <TextBlock Classes="pageTitle" Text="Reprodução" />
+                <TextBlock Classes="label" Text="Consulte gravações do DVR e exporte o trecho em MP4" />
+              </StackPanel>
+              <Button Grid.Column="2" Classes="action" Content="Exportar Video…" Command="{Binding Playback.PrepareExportCommand}" IsEnabled="{Binding Playback.CanExport}" />
+            </Grid>
+            <Border Grid.Row="1" Classes="card" Margin="20,0,20,10" Background="{StaticResource DvrVideoBrush}" BorderBrush="#2B3948" ClipToBounds="True">
+              <Grid>
+                <controls:VideoSurface Source="{Binding Playback.Bitmap}" IsVisible="{Binding Playback.IsPlaying}" Margin="1" IsHitTestVisible="False" />
+                <TextBlock Text="{Binding Playback.TileText}" Foreground="#E5E7EB" FontSize="14" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" />
+              </Grid>
+            </Border>
+            <Border Grid.Row="2" Background="Transparent" Margin="24,0,20,4">
+              <TextBlock Text="{Binding Playback.BufferingLabel}" Classes="label" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </Border>
+            <Border Grid.Row="3" Classes="card" Margin="20,0,20,10" Padding="8,8,8,4">
+              <Grid RowDefinitions="24,Auto">
+                <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,*,Auto" Margin="126,0,8,0">
+                  <TextBlock Grid.Column="0" Text="{Binding Playback.RangeStart}" Classes="label" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding Playback.Clock}" Classes="label" Foreground="{StaticResource DvrAccentBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="4" Text="{Binding Playback.RangeEnd}" Classes="label" VerticalAlignment="Center" />
+                </Grid>
+                <controls:TimelineControl Grid.Row="1" Margin="0,0,0,4"
+                                          ChannelNames="{Binding Playback.Names}"
+                                          Segments="{Binding Playback.Segments}"
+                                          Playhead="{Binding Playback.Cursor}"
+                                          SelectedSlot="0"
+                                          IsReady="{Binding Playback.IsReady}"
+                                          SeekRequested="OnTimelineSeek"
+                                          SlotSelected="OnTimelineSlotSelected" />
+              </Grid>
+            </Border>
+            <Grid Grid.Row="4" Margin="20,0,20,16" ColumnDefinitions="*,Auto,*">
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                <Button Classes="action accent" Content="{Binding Playback.PlayPauseLabel}" Command="{Binding Playback.TogglePlayPauseCommand}" IsEnabled="{Binding Playback.CanPlayPause}" MinWidth="96" />
+                <Button Classes="action" Content="Parar" Command="{Binding Playback.StopCommand}" IsEnabled="{Binding Playback.CanStop}" MinWidth="76" />
+                <ComboBox Classes="combo" ItemsSource="{Binding Playback.SpeedOptions}" SelectedIndex="{Binding Playback.SpeedIndex, Mode=TwoWay}" Width="88" />
+              </StackPanel>
+            </Grid>
+          </Grid>
+          <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Margin="24,18,24,18" IsVisible="{Binding IsDevicesPage}">
+            <StackPanel Grid.Row="0" Spacing="1">
+              <TextBlock Classes="pageTitle" Text="Dispositivos" />
+              <TextBlock Classes="label" Text="DVRs e câmeras cadastrados neste computador" />
+            </StackPanel>
+            <TextBox Grid.Row="1" Classes="field" PlaceholderText="Buscar nome ou endereço" Text="{Binding Search, Mode=TwoWay}" Margin="0,12,0,0" />
+            <TextBlock Grid.Row="2" Text="{Binding Total}" Classes="label" Margin="0,10,0,8" />
+            <Border Grid.Row="3" Classes="card" ClipToBounds="True">
+              <Grid RowDefinitions="38,*">
+                <Border Grid.Row="0" Background="{StaticResource DvrPaneBrush}" BorderBrush="{StaticResource DvrBorderBrush}" BorderThickness="0,0,0,1">
+                  <Grid ColumnDefinitions="*,100,120" Margin="14,0">
+                    <TextBlock Grid.Column="0" Text="Nome / Conexão" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource DvrTextSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="Canais" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource DvrTextSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="Status" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource DvrTextSecondaryBrush}" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+                <Grid Grid.Row="1">
+                  <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding Devices}">
                       <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:SidebarChannelViewModel">
-                          <Border Height="29" Background="Transparent" Cursor="Hand" PointerPressed="OnSidebarChannelPressed">
-                            <Grid ColumnDefinitions="22,15,*">
-                              <Path Grid.Column="1" Data="M2,6 H7 L9,4 H15 L17,6 H22 V19 H2 Z M12,16 A3.5,3.5 0 1 0 12.01,16" Fill="Transparent" Stroke="#34454e" StrokeThickness="1.5" StrokeJoin="Round" Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" />
-                              <TextBlock Grid.Column="2" Text="{Binding Text}" FontSize="12" Foreground="#34454e" VerticalAlignment="Center" Margin="12,0,4,0" TextTrimming="CharacterEllipsis" />
+                        <DataTemplate x:DataType="vm:DeviceRowViewModel">
+                          <Border Height="64" Background="{Binding RowBackground}" Cursor="Hand" PointerPressed="OnDeviceRowPressed">
+                            <Grid ColumnDefinitions="*,100,120" Margin="14,0">
+                              <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource DvrTextBrush}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Endpoint}" Classes="label" TextTrimming="CharacterEllipsis" />
+                              </StackPanel>
+                              <TextBlock Grid.Column="1" Text="{Binding Summary}" Classes="label" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="2" Text="{Binding StateText}" Classes="label" VerticalAlignment="Center" />
                             </Grid>
                           </Border>
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                  </StackPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
-          <TextBlock Text="Nenhum dispositivo encontrado." Classes="label" TextWrapping="Wrap" IsVisible="{Binding HasNoDevices}" VerticalAlignment="Top" />
-        </Grid>
-        <StackPanel Grid.Row="3" Spacing="8" Margin="0,8,0,0">
-          <Rectangle Classes="divider" />
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Path Data="M2,2 H8 V8 H2 Z M12,2 H18 V8 H12 Z M2,12 H8 V18 H2 Z M12,12 H18 V18 H12 Z" Fill="#34454e" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" />
-            <TextBlock Text="Layout de visualização" Foreground="#34454e" FontWeight="SemiBold" VerticalAlignment="Center" />
-          </StackPanel>
-          <Button Classes="layoutButton" Command="{Binding OpenLayoutChooserCommand}">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto">
-              <controls:LayoutPreviewControl Cells="{Binding CurrentLayout.Cells}" Width="38" Height="28" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="1" Text="{Binding LayoutSize}" Foreground="#263238" FontWeight="SemiBold" VerticalAlignment="Center" Margin="18,0,0,0" />
-              <Path Grid.Column="3" Data="{StaticResource IconChevronDown}" Stroke="#34454e" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" />
-            </Grid>
-          </Button>
-        </StackPanel>
-      </Grid>
-      <!-- Painel contextual: Reprodução -->
-      <Grid IsVisible="{Binding IsPlaybackPage}" Margin="12,10,12,12">
-        <StackPanel Spacing="6">
-          <TextBlock Text="Buscar gravações" FontWeight="SemiBold" Foreground="#263238" />
-          <StackPanel Spacing="4" Margin="0,2,0,0">
-            <TextBlock Text="Dispositivo" Classes="label" />
-            <ComboBox Classes="combo" ItemsSource="{Binding Playback.DeviceNames}" SelectedIndex="{Binding Playback.SelectedDeviceIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" />
-          </StackPanel>
-          <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
-            <ItemsControl ItemsSource="{Binding Playback.Channels}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:ChannelOption">
-                  <CheckBox Content="{Binding Name}" IsChecked="{Binding IsChecked, Mode=TwoWay}" Height="30" MinHeight="30" />
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
-          <TextBlock Text="Selecione uma câmera · gravações do DVR" Classes="label" TextWrapping="Wrap" />
-          <StackPanel Spacing="4">
-            <TextBlock Text="Data" Classes="label" />
-            <Grid>
-              <Button Height="34" MinHeight="34" Padding="10,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Command="{Binding Playback.OpenCalendarCommand}">
-                <TextBlock Text="{Binding Playback.DateLabel}" />
-              </Button>
-              <Path Data="{StaticResource IconChevronDown}" Stroke="#34454e" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Width="12" Height="12" Stretch="Uniform" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" IsHitTestVisible="False" />
-            </Grid>
-          </StackPanel>
-          <Grid ColumnDefinitions="*,*">
-            <StackPanel Spacing="4">
-              <TextBlock Text="Início" Classes="label" />
-              <TextBox Classes="field" Text="{Binding Playback.SearchFrom, Mode=TwoWay}" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Spacing="4" Margin="8,0,0,0">
-              <TextBlock Text="Fim" Classes="label" />
-              <TextBox Classes="field" Text="{Binding Playback.SearchTo, Mode=TwoWay}" />
-            </StackPanel>
-          </Grid>
-          <Button Classes="action" Margin="0,4,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="{Binding Playback.SearchButtonText}" Command="{Binding Playback.SearchCommand}" IsEnabled="{Binding !Playback.IsBusy}" />
-        </StackPanel>
-        <Border IsVisible="{Binding Playback.Calendar.IsOpen}" VerticalAlignment="Bottom" HorizontalAlignment="Left" ZIndex="20">
-          <views:CalendarView DataContext="{Binding Playback.Calendar}" />
-        </Border>
-      </Grid>
-      <!-- Painel contextual: Dispositivos -->
-      <StackPanel IsVisible="{Binding IsDevicesPage}" Margin="16" Spacing="10">
-        <TextBlock Text="Cadastro de dispositivos" FontWeight="SemiBold" Foreground="#34454e" />
-        <TextBlock Text="Adicione um DVR por serial Cloud/P2P ou endereço de rede." Classes="label" TextWrapping="Wrap" />
-        <Button Classes="action" Content="Novo dispositivo" Command="{Binding NewDeviceCommand}" IsEnabled="{Binding !Busy}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-        <Button Classes="action" Content="Importar ZIP…" Command="{Binding BrowseZipCommand}" IsEnabled="{Binding !Busy}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-        <Rectangle Classes="divider" />
-      </StackPanel>
-      <!-- Painel contextual: Opções -->
-      <StackPanel IsVisible="{Binding IsOptionsPage}" Margin="16" Spacing="10">
-        <TextBlock Text="Preferências" FontWeight="SemiBold" Foreground="#34454e" />
-        <TextBlock Text="Inicialização e desempenho do vídeo." Classes="label" TextWrapping="Wrap" />
-      </StackPanel>
-    </DockPanel>
-    <Rectangle Grid.Column="1" Fill="#b9bfc5" />
-    <!-- ===================== CONTEÚDO ===================== -->
-    <Grid Grid.Column="2">
-      <!-- Página Visualização -->
-      <Grid RowDefinitions="48,*" IsVisible="{Binding IsViewPage}">
-        <Border Grid.Row="0" Background="#eeeeee">
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" Margin="18,8,14,8">
-            <TextBlock Grid.Column="0" Text="Visualização" FontSize="17" FontWeight="SemiBold" Foreground="#34454e" VerticalAlignment="Center" />
-            <TextBlock Grid.Column="2" Text="Qualidade" Classes="label" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="3" Classes="combo" ItemsSource="{Binding QualityOptions}" SelectedIndex="{Binding GlobalQualityIndex, Mode=TwoWay}" Width="85" Margin="10,0,0,0" />
-            <Button Grid.Column="4" Classes="action" Content="{Binding ExpandButtonText}" Command="{Binding ToggleExpandCommand}" Margin="12,0,0,0" />
-            <Button Grid.Column="5" Classes="action" Content="Fechar canal" Command="{Binding CloseSelectedCommand}" IsEnabled="{Binding CanCloseSelected}" Margin="8,0,0,0" />
-            <Button Grid.Column="6" Classes="action" Content="Parar todos" Command="{Binding StopAllSlotsCommand}" IsEnabled="{Binding CanStopAll}" Margin="8,0,0,0" />
-          </Grid>
-        </Border>
-        <Border Grid.Row="1" Background="#d4d4d4" Padding="8">
-          <controls:MosaicPanel x:Name="Mosaic" PresetIndex="{Binding LayoutIndex}" IsExpanded="{Binding TileExpanded}" />
-        </Border>
-      </Grid>
-      <!-- Página Reprodução -->
-      <Grid RowDefinitions="48,*,35,Auto,50" IsVisible="{Binding IsPlaybackPage}">
-        <Border Grid.Row="0" Background="#eeeeee">
-          <Grid ColumnDefinitions="Auto,*,Auto" Margin="18,8,14,8">
-            <TextBlock Grid.Column="0" Text="Reprodução" FontSize="17" FontWeight="SemiBold" Foreground="#34454e" VerticalAlignment="Center" />
-            <Button Grid.Column="2" Classes="action" Content="Exportar Video…" Command="{Binding Playback.PrepareExportCommand}" IsEnabled="{Binding Playback.CanExport}" />
-          </Grid>
-        </Border>
-        <Border Grid.Row="1" Margin="8" Background="#5c6677" ClipToBounds="True" BorderBrush="#adb3bd" BorderThickness="1">
-          <Grid>
-            <controls:VideoSurface Source="{Binding Playback.Bitmap}" IsVisible="{Binding Playback.IsPlaying}" Margin="1" IsHitTestVisible="False" />
-            <TextBlock Text="{Binding Playback.TileText}" Foreground="#e0e4e9" FontSize="13" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" />
-          </Grid>
-        </Border>
-        <Border Grid.Row="2" Background="#eeeeee">
-          <TextBlock Text="{Binding Playback.BufferingLabel}" Classes="label" Margin="12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-        </Border>
-        <Border Grid.Row="3" Background="#eeeeee">
-          <Grid RowDefinitions="25,Auto">
-            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,*,Auto" Margin="126,0,8,0">
-              <TextBlock Grid.Column="0" Text="{Binding Playback.RangeStart}" Classes="label" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="2" Text="{Binding Playback.Clock}" Classes="label" Foreground="#168436" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="4" Text="{Binding Playback.RangeEnd}" Classes="label" VerticalAlignment="Center" />
-            </Grid>
-            <controls:TimelineControl Grid.Row="1" Margin="8,0,8,8"
-                                      ChannelNames="{Binding Playback.Names}"
-                                      Segments="{Binding Playback.Segments}"
-                                      Playhead="{Binding Playback.Cursor}"
-                                      SelectedSlot="0"
-                                      IsReady="{Binding Playback.IsReady}"
-                                      SeekRequested="OnTimelineSeek"
-                                      SlotSelected="OnTimelineSlotSelected" />
-          </Grid>
-        </Border>
-        <Border Grid.Row="4" Background="#eeeeee">
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
-            <Button Classes="action" Content="{Binding Playback.PlayPauseLabel}" Command="{Binding Playback.TogglePlayPauseCommand}" IsEnabled="{Binding Playback.CanPlayPause}" MinWidth="86" />
-            <Button Classes="action" Content="Parar" Command="{Binding Playback.StopCommand}" IsEnabled="{Binding Playback.CanStop}" MinWidth="70" />
-            <ComboBox Classes="combo" ItemsSource="{Binding Playback.SpeedOptions}" SelectedIndex="{Binding Playback.SpeedIndex, Mode=TwoWay}" Width="88" />
-          </StackPanel>
-        </Border>
-      </Grid>
-      <!-- Página Dispositivos -->
-      <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Margin="16" IsVisible="{Binding IsDevicesPage}">
-        <TextBlock Grid.Row="0" Text="Dispositivos" FontSize="20" FontWeight="SemiBold" Foreground="#34454e" />
-        <TextBox Grid.Row="1" Classes="field" PlaceholderText="Buscar nome ou endereço" Text="{Binding Search, Mode=TwoWay}" Margin="0,10,0,0" />
-        <TextBlock Grid.Row="2" Text="{Binding Total}" Classes="label" Margin="0,8,0,8" />
-        <Border Grid.Row="3" Background="#eeeeee" BorderBrush="#b9bfc5" BorderThickness="1">
-          <Grid RowDefinitions="34,*">
-            <Border Grid.Row="0" Background="#bfc3c7">
-              <Grid ColumnDefinitions="*,100,100" Margin="12,0">
-                <TextBlock Grid.Column="0" Text="Nome / Conexão" VerticalAlignment="Center" />
-                <TextBlock Grid.Column="1" Text="Canais" VerticalAlignment="Center" />
-                <TextBlock Grid.Column="2" Text="Status" VerticalAlignment="Center" />
+                  </ScrollViewer>
+                  <TextBlock Text="Nenhum dispositivo cadastrado. Use Novo dispositivo ou Importar ZIP." Classes="label" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20" IsVisible="{Binding HasNoDevices}" />
+                </Grid>
               </Grid>
             </Border>
-            <Grid Grid.Row="1">
-              <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <ItemsControl ItemsSource="{Binding Devices}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:DeviceRowViewModel">
-                      <Border Height="62" Background="{Binding RowBackground}" Cursor="Hand" PointerPressed="OnDeviceRowPressed">
-                        <Grid ColumnDefinitions="*,100,100" Margin="12,0">
-                          <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="3">
-                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="#263238" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="{Binding Endpoint}" Classes="label" TextTrimming="CharacterEllipsis" />
-                          </StackPanel>
-                          <TextBlock Grid.Column="1" Text="{Binding Summary}" Classes="label" VerticalAlignment="Center" />
-                          <TextBlock Grid.Column="2" Text="{Binding StateText}" Classes="label" VerticalAlignment="Center" />
-                        </Grid>
-                      </Border>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
-              <TextBlock Text="Nenhum dispositivo cadastrado. Use Novo ou Importar ZIP." Classes="label" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20" IsVisible="{Binding HasNoDevices}" />
+            <Grid Grid.Row="4" Margin="0,12,0,0">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="action" Content="Editar" Command="{Binding EditSelectedCommand}" IsEnabled="{Binding CanEditSelected}" MinWidth="80" />
+                <Button Classes="action" Content="Excluir" Command="{Binding RequestDeleteCommand}" IsEnabled="{Binding CanEditSelected}" MinWidth="80" />
+              </StackPanel>
+              <TextBlock Text="{Binding SelectedManufacturer}" Classes="label" VerticalAlignment="Center" HorizontalAlignment="Right" />
             </Grid>
+            <TextBlock Grid.Row="5" Text="{Binding Status}" Classes="label" TextWrapping="Wrap" Margin="0,10,0,0" />
           </Grid>
-        </Border>
-        <Grid Grid.Row="4" Margin="0,10,0,0">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Classes="action" Content="Editar" Command="{Binding EditSelectedCommand}" IsEnabled="{Binding CanEditSelected}" MinWidth="76" />
-            <Button Classes="action" Content="Excluir" Command="{Binding RequestDeleteCommand}" IsEnabled="{Binding CanEditSelected}" MinWidth="76" />
-          </StackPanel>
-          <TextBlock Text="{Binding SelectedManufacturer}" Classes="label" VerticalAlignment="Center" HorizontalAlignment="Right" />
+          <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="24,18,24,18" IsVisible="{Binding IsOptionsPage}">
+            <StackPanel Grid.Row="0" Spacing="1">
+              <TextBlock Classes="pageTitle" Text="Opções" />
+              <TextBlock Classes="label" Text="Inicialização e desempenho do vídeo" />
+            </StackPanel>
+            <Border Grid.Row="1" Classes="card" Margin="0,16,0,0" Padding="22,18">
+              <StackPanel Spacing="8">
+                <TextBlock Text="Inicialização" Classes="sectionTitle" />
+                <CheckBox Content="Iniciar com a última visualização usada" IsChecked="{Binding OptionRestore, Mode=TwoWay}" />
+                <TextBlock Text="Reabre o layout e as câmeras ao iniciar o DvrNext." Classes="label" TextWrapping="Wrap" Margin="28,0,0,0" />
+                <CheckBox Content="Iniciar com o Windows" IsChecked="{Binding OptionStartup, Mode=TwoWay}" IsVisible="{Binding StartupSupported}" />
+                <TextBlock Text="Abre o DvrNext ao entrar neste usuário do Windows." Classes="label" TextWrapping="Wrap" Margin="28,0,0,0" IsVisible="{Binding StartupSupported}" />
+                <Rectangle Classes="divider" Margin="0,8" />
+                <TextBlock Text="Vídeo" Classes="sectionTitle" />
+                <CheckBox Content="Ativar aceleração por GPU" IsChecked="{Binding OptionGpu, Mode=TwoWay}" />
+                <TextBlock Text="Usa D3D11VA no FFmpeg para decodificar H.264/H.265. Se indisponível, usa CPU." Classes="label" TextWrapping="Wrap" Margin="28,0,0,0" />
+                <Rectangle Classes="divider" Margin="0,8" />
+                <TextBlock Text="{Binding VersionNote}" Classes="label" TextWrapping="Wrap" />
+                <Border Background="{StaticResource DvrPaneBrush}" CornerRadius="6" Padding="12,8">
+                  <TextBlock Classes="label" Text="Interface com FluentAvaloniaUI 3.1 · Avalonia 12 · .NET 10" />
+                </Border>
+              </StackPanel>
+            </Border>
+            <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,16,0,0">
+              <Button Classes="action accent" Content="Salvar opções" Command="{Binding SaveOptionsCommand}" IsEnabled="{Binding !Busy}" />
+            </StackPanel>
+            <TextBlock Grid.Row="4" Text="{Binding OptionsMessage}" Classes="label" TextWrapping="Wrap" Margin="0,10,0,0" />
+          </Grid>
         </Grid>
-        <TextBlock Grid.Row="5" Text="{Binding Status}" Classes="label" TextWrapping="Wrap" Margin="0,8,0,0" />
       </Grid>
-      <!-- Página Opções -->
-      <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="24" IsVisible="{Binding IsOptionsPage}">
-        <TextBlock Grid.Row="0" Text="Opções" FontSize="20" FontWeight="SemiBold" Foreground="#34454e" />
-        <Border Grid.Row="1" Background="#eeeeee" BorderBrush="#b9bfc5" BorderThickness="1" Margin="0,16,0,0">
-          <StackPanel Margin="20" Spacing="10">
-            <TextBlock Text="Inicialização" FontWeight="SemiBold" Foreground="#34454e" />
-            <CheckBox Content="Iniciar com a última visualização usada" IsChecked="{Binding OptionRestore, Mode=TwoWay}" />
-            <TextBlock Text="Reabre o layout e as câmeras ao iniciar o DvrNext." Classes="label" TextWrapping="Wrap" Margin="26,0,0,0" />
-            <CheckBox Content="Iniciar com o Windows" IsChecked="{Binding OptionStartup, Mode=TwoWay}" IsVisible="{Binding StartupSupported}" />
-            <TextBlock Text="Abre o DvrNext ao entrar neste usuário do Windows." Classes="label" TextWrapping="Wrap" Margin="26,0,0,0" IsVisible="{Binding StartupSupported}" />
-            <Rectangle Classes="divider" Margin="0,6" />
-            <TextBlock Text="Vídeo" FontWeight="SemiBold" Foreground="#34454e" />
-            <CheckBox Content="Ativar aceleração por GPU" IsChecked="{Binding OptionGpu, Mode=TwoWay}" />
-            <TextBlock Text="Usa D3D11VA no FFmpeg para decodificar H.264/H.265. Se indisponível, usa CPU." Classes="label" TextWrapping="Wrap" Margin="26,0,0,0" />
-            <TextBlock Text="{Binding VersionNote}" Classes="label" TextWrapping="Wrap" />
-          </StackPanel>
-        </Border>
-        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,16,0,0">
-          <Button Classes="action" Content="Salvar opções" Command="{Binding SaveOptionsCommand}" IsEnabled="{Binding !Busy}" />
-        </StackPanel>
-        <TextBlock Grid.Row="4" Text="{Binding OptionsMessage}" Classes="label" TextWrapping="Wrap" Margin="0,8,0,0" />
-      </Grid>
-    </Grid>
-    <!-- ===================== SOBREPOSIÇÕES ===================== -->
-    <Grid Grid.ColumnSpan="3" IsVisible="{Binding IsLayoutChooserOpen}">
-      <Border Background="#01000000" PointerPressed="OnLayoutBackdropPressed" />
-      <Border Width="478" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6,0,0,84" Background="#eeeeee" BorderBrush="#aab1b8" BorderThickness="1">
-        <StackPanel Margin="9,8,0,6" Spacing="4">
-          <TextBlock Text="Padrões" FontSize="13" Foreground="#263238" />
+    </ui:FANavigationView>
+    <!-- Seletor de layouts -->
+    <Grid IsVisible="{Binding IsLayoutChooserOpen}">
+      <Border Background="#66000000" PointerPressed="OnLayoutBackdropPressed" />
+      <Border Classes="dialog" Width="486" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="210,0,0,92" Padding="10,10,10,8">
+        <StackPanel Spacing="4">
+          <TextBlock Text="Padrões" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource DvrTextBrush}" />
           <ItemsControl ItemsSource="{Binding LayoutPresets}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
@@ -316,7 +325,7 @@
                 <Button Classes="layoutOption" Classes.selected="{Binding IsSelected}" Command="{Binding SelectCommand}" ToolTip.Tip="{Binding Label}">
                   <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <controls:LayoutPreviewControl Cells="{Binding Cells}" Width="36" Height="28" />
-                    <TextBlock Text="{Binding CountText}" FontSize="12" Foreground="#263238" HorizontalAlignment="Center" />
+                    <TextBlock Text="{Binding CountText}" FontSize="12" Foreground="{StaticResource DvrTextBrush}" HorizontalAlignment="Center" />
                   </StackPanel>
                 </Button>
               </DataTemplate>
@@ -325,19 +334,20 @@
         </StackPanel>
       </Border>
     </Grid>
-    <views:ExportDialog Grid.ColumnSpan="3" DataContext="{Binding Playback.Export}" />
-    <views:DeviceDialog Grid.ColumnSpan="3" DataContext="{Binding DeviceDialog}" />
-    <views:ImportDialog Grid.ColumnSpan="3" DataContext="{Binding ImportDialog}" />
-    <Grid Grid.ColumnSpan="3" IsVisible="{Binding DeleteDialogOpen}" Background="#66000000">
-      <Border Width="510" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#eeeeee" BorderBrush="#aeb4ba" BorderThickness="1">
-        <StackPanel Margin="20" Spacing="10">
-          <TextBlock Text="Excluir dispositivo" FontSize="18" FontWeight="SemiBold" Foreground="#34454e" />
+    <!-- Diálogos -->
+    <views:ExportDialog DataContext="{Binding Playback.Export}" />
+    <views:DeviceDialog DataContext="{Binding DeviceDialog}" />
+    <views:ImportDialog DataContext="{Binding ImportDialog}" />
+    <Grid IsVisible="{Binding DeleteDialogOpen}" Background="#66000000">
+      <Border Classes="dialog" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Excluir dispositivo" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource DvrTextBrush}" />
           <Rectangle Classes="divider" />
           <TextBlock Text="{Binding DeleteConfirmationText}" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Status}" Classes="label" TextWrapping="Wrap" />
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
             <Button Classes="action" Content="Cancelar" Command="{Binding CancelDeleteCommand}" />
-            <Button Classes="action" Content="Excluir" Command="{Binding ConfirmDeleteCommand}" MinWidth="86" />
+            <Button Classes="action accent" Content="Excluir" Command="{Binding ConfirmDeleteCommand}" MinWidth="86" />
           </StackPanel>
         </StackPanel>
       </Border>

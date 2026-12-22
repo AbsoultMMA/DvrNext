@@ -13,15 +13,15 @@ public sealed class TimelineControl : Control
     private const double NameWidth = 110;
     private const double TrackLeft = 118;
     private const double RowHeight = 28;
-    private static readonly IBrush NameBackground = new SolidColorBrush(Color.Parse("#e1e4e6"));
-    private static readonly IBrush NameSelectedBackground = new SolidColorBrush(Color.Parse("#d9eadd"));
-    private static readonly IBrush NameForeground = new SolidColorBrush(Color.Parse("#34454e"));
-    private static readonly IBrush TrackBackground = new SolidColorBrush(Color.Parse("#37424e"));
-    private static readonly IBrush TickBrush = new SolidColorBrush(Color.Parse("#69737f"));
+    private static readonly IBrush NameBackground = new SolidColorBrush(Color.Parse("#F3F4F6"));
+    private static readonly IBrush NameSelectedBackground = new SolidColorBrush(Color.Parse("#E6F4EA"));
+    private static readonly IBrush NameForeground = new SolidColorBrush(Color.Parse("#1F2328"));
+    private static readonly IBrush TrackBackground = new SolidColorBrush(Color.Parse("#1F2937"));
+    private static readonly IBrush TickBrush = new SolidColorBrush(Color.Parse("#4B5563"));
     private static readonly IBrush CursorBrush = Brushes.White;
-    private static readonly IBrush NormalBrush = new SolidColorBrush(Color.Parse("#0dbd45"));
-    private static readonly IBrush AlarmBrush = new SolidColorBrush(Color.Parse("#db3c45"));
-    private static readonly IBrush MotionBrush = new SolidColorBrush(Color.Parse("#edbf2f"));
+    private static readonly IBrush NormalBrush = new SolidColorBrush(Color.Parse("#0E9F4D"));
+    private static readonly IBrush AlarmBrush = new SolidColorBrush(Color.Parse("#E5484D"));
+    private static readonly IBrush MotionBrush = new SolidColorBrush(Color.Parse("#EAB308"));
     private static readonly Typeface Typeface = new("Segoe UI");
 
     public static readonly StyledProperty<IReadOnlyList<TimelineSegment>?> SegmentsProperty =

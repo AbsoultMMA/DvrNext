@@ -10,10 +10,10 @@ public sealed record SidebarChannelViewModel(ushort Number, string Text);
 
 public sealed partial class DeviceRowViewModel : ObservableObject
 {
-    private static readonly IBrush SelectedBackground = new SolidColorBrush(Color.Parse("#d9eadd"));
-    private static readonly IBrush EvenBackground = new SolidColorBrush(Color.Parse("#f7f7f7"));
-    private static readonly IBrush OddBackground = new SolidColorBrush(Color.Parse("#eeeeee"));
-    private static readonly IBrush SidebarSelected = new SolidColorBrush(Color.Parse("#dde3e4"));
+    private static readonly IBrush SelectedBackground = new SolidColorBrush(Color.Parse("#E6F4EA"));
+    private static readonly IBrush EvenBackground = new SolidColorBrush(Color.Parse("#FFFFFF"));
+    private static readonly IBrush OddBackground = new SolidColorBrush(Color.Parse("#FAFBFD"));
+    private static readonly IBrush SidebarSelected = new SolidColorBrush(Color.Parse("#EAF3EF"));
     private readonly bool _odd;
 
     public DeviceRowViewModel(Device device, int index, bool showSerialInEndpoint)
