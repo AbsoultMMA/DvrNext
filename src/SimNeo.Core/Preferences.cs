@@ -1,0 +1,56 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace SimNeo.Core;
+
+/// <summary>Preferências persistidas na chave "preferences" do banco, no mesmo formato do SIMNeo 0.26.2.</summary>
+public sealed class Preferences
+{
+    [JsonPropertyName("restore")] public bool Restore { get; set; } = true;
+    [JsonPropertyName("startup")] public bool Startup { get; set; }
+    [JsonPropertyName("gpu")] public bool Gpu { get; set; } = true;
+    [JsonPropertyName("view")] public ViewPreferences View { get; set; } = new();
+
+    public static Preferences Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new Preferences();
+        return JsonSerializer.Deserialize<Preferences>(json) ?? new Preferences();
+    }
+
+    public string Serialize() => JsonSerializer.Serialize(this);
+}
+
+public sealed class ViewPreferences
+{
+    [JsonPropertyName("quality")] public int? Quality { get; set; }
+    [JsonPropertyName("layout")] public int Layout { get; set; } = 4;
+    [JsonPropertyName("layout_preset")] public int? LayoutPreset { get; set; }
+    [JsonPropertyName("selected")] public int Selected { get; set; }
+    [JsonPropertyName("expanded")] public bool Expanded { get; set; }
+    [JsonPropertyName("slots")] public List<SavedSlot?> Slots { get; set; } = [];
+
+    [JsonIgnore]
+    public QualityMode ResolvedQuality
+    {
+        get
+        {
+            var index = Quality ?? Slots.FirstOrDefault(s => s is not null)?.Quality ?? 1;
+            return QualityModes.FromSavedIndex(index);
+        }
+    }
+
+    public int Preset() => Layouts.Index(LayoutPreset, Layout);
+    public int LayoutSize() => Layouts.Counts[Preset()];
+    public int SelectedClamped() => Math.Clamp(Selected, 0, Math.Max(0, LayoutSize() - 1));
+}
+
+public sealed class SavedSlot
+{
+    [JsonPropertyName("device")] public long Device { get; set; }
+    [JsonPropertyName("address")] public string Address { get; set; } = "";
+    [JsonPropertyName("channel")] public ushort Channel { get; set; }
+    [JsonPropertyName("quality")] public int Quality { get; set; }
+
+    public Device? Resolve(IEnumerable<Device> devices) => devices.FirstOrDefault(d =>
+        d.Id == Device && d.Config.Address == Address && d.Config.Channels.Any(c => c.Number == Channel));
+}

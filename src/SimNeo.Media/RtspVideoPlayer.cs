@@ -1,0 +1,250 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace SimNeo.Media;
+
+public sealed record PlayerStartedInfo(string Codec, int SourceWidth, int SourceHeight, string Backend);
+
+/// <summary>
+/// Decodifica um stream RTSP com FFmpeg e publica quadros BGRA no VideoFrameBuffer.
+/// O FFmpeg roda como processo filho (sem janela); credenciais nunca aparecem nas mensagens de erro.
+/// </summary>
+public sealed class RtspVideoPlayer : IAsyncDisposable
+{
+    private static readonly Regex OutputSize = new(@"\b(\d{2,5})x(\d{2,5})\b", RegexOptions.Compiled);
+    private static readonly Regex InputCodec = new(@"Video:\s*([A-Za-z0-9_]+)", RegexOptions.Compiled);
+    private static readonly Regex CredentialsInUrl = new(@"rtsp://[^\s@/]+@", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private readonly string _ffmpegPath;
+    private readonly string _url;
+    private readonly bool _hardwareDecode;
+    private readonly bool _playback;
+    private readonly bool _rtspInput;
+    private readonly long _generation;
+    private readonly TaskCompletionSource<(int Width, int Height)> _outputReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly List<string> _recentLines = [];
+    private Process? _process;
+    private int _killRequested;
+    private volatile bool _paused;
+    private volatile bool _disposed;
+    private volatile bool _started;
+    private long _positionMs;
+    private long _frameCount;
+    private bool _outputSection;
+    private bool _unsupportedCodec;
+    private string _codec = "";
+    private int _sourceWidth;
+    private int _sourceHeight;
+
+    public VideoFrameBuffer Frames { get; } = new();
+
+    /// <summary>Posição informada pelo progresso do FFmpeg (microssegundos convertidos em ms); 0 em tempo real.</summary>
+    public long PositionMs => Volatile.Read(ref _positionMs);
+    public long FrameCount => Volatile.Read(ref _frameCount);
+    public event Action<PlayerStartedInfo>? Started;
+
+    public RtspVideoPlayer(string ffmpegPath, string url, bool hardwareDecode, bool playback, long generation, bool rtspInput = true)
+    {
+        _ffmpegPath = ffmpegPath;
+        _url = url;
+        _hardwareDecode = hardwareDecode;
+        _playback = playback;
+        _rtspInput = rtspInput;
+        _generation = generation;
+    }
+
+    public void Pause() => _paused = true;
+    public void Resume() => _paused = false;
+
+    public async Task RunAsync(CancellationToken ct)
+    {
+        if (_disposed) throw new ObjectDisposedException(nameof(RtspVideoPlayer));
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = _ffmpegPath,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = false,
+            CreateNoWindow = true,
+        };
+        foreach (var argument in FfmpegCommands.Video(_url, _hardwareDecode, _playback, _rtspInput)) startInfo.ArgumentList.Add(argument);
+        var process = new Process { StartInfo = startInfo };
+        try
+        {
+            if (!process.Start()) throw new VideoPipelineException(VideoFailureKind.Other, "Não foi possível iniciar o FFmpeg.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            process.Dispose();
+            throw new MediaException("Não foi possível iniciar o FFmpeg. Verifique se o executável está disponível.");
+        }
+        _process = process;
+        using var registration = ct.Register(() => TryKill(process));
+        var stderrTask = PumpStderrAsync(process);
+        var stdoutTask = PumpStdoutAsync(process, ct);
+        try { await process.WaitForExitAsync(ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) { TryKill(process); }
+        Exception? stdoutError = null;
+        try { await stderrTask.ConfigureAwait(false); } catch (Exception ex) { stdoutError ??= ex; }
+        try { await stdoutTask.ConfigureAwait(false); } catch (Exception ex) { stdoutError ??= ex; }
+        ct.ThrowIfCancellationRequested();
+        if (stdoutError is VideoPipelineException known) throw known;
+        int exitCode;
+        try { exitCode = process.ExitCode; } catch { exitCode = -1; }
+        if (_playback && exitCode == 0 && stdoutError is null or TaskCanceledException) return;
+        throw MapFailure(exitCode);
+    }
+
+    private async Task PumpStderrAsync(Process process)
+    {
+        try
+        {
+            string? line;
+            while ((line = await process.StandardError.ReadLineAsync().ConfigureAwait(false)) is not null)
+            {
+                if (line.Length == 0) continue;
+                Remember(line);
+                if (line.StartsWith("out_time_us=", StringComparison.Ordinal))
+                {
+                    if (long.TryParse(line[12..].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var microseconds))
+                        Volatile.Write(ref _positionMs, microseconds / 1000);
+                    continue;
+                }
+                if (line.StartsWith("out_time_ms=", StringComparison.Ordinal))
+                {
+                    if (long.TryParse(line[12..].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var microseconds))
+                        Volatile.Write(ref _positionMs, microseconds / 1000);
+                    continue;
+                }
+                if (line.StartsWith("frame=", StringComparison.Ordinal))
+                {
+                    if (long.TryParse(line[6..].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var frames))
+                        Volatile.Write(ref _frameCount, frames);
+                    continue;
+                }
+                if (line.StartsWith("progress=", StringComparison.Ordinal)) continue;
+                if (line.StartsWith("Output #0", StringComparison.Ordinal)) { _outputSection = true; continue; }
+                if (line.Contains("Stream #0:", StringComparison.Ordinal) && line.Contains("Video:", StringComparison.Ordinal))
+                {
+                    if (_outputSection)
+                    {
+                        var outputMatch = OutputSize.Match(line);
+                        if (outputMatch.Success &&
+                            int.TryParse(outputMatch.Groups[1].Value, out var width) &&
+                            int.TryParse(outputMatch.Groups[2].Value, out var height))
+                            _outputReady.TrySetResult((width, height));
+                    }
+                    else
+                    {
+                        var codecMatch = InputCodec.Match(line);
+                        if (codecMatch.Success)
+                        {
+                            _codec = codecMatch.Groups[1].Value;
+                            if (_rtspInput && _codec is not ("h264" or "hevc")) _unsupportedCodec = true;
+                        }
+                        var sizeMatch = OutputSize.Match(line);
+                        if (sizeMatch.Success &&
+                            int.TryParse(sizeMatch.Groups[1].Value, out var sw) &&
+                            int.TryParse(sizeMatch.Groups[2].Value, out var sh))
+                        {
+                            _sourceWidth = sw; _sourceHeight = sh;
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception) when (!_outputReady.Task.IsCompleted)
+        {
+            // O erro real será classificado após a saída do processo.
+        }
+        finally
+        {
+            _outputReady.TrySetCanceled();
+        }
+    }
+
+    private void Remember(string line)
+    {
+        var safe = CredentialsInUrl.Replace(line, "rtsp://***@").Trim();
+        if (safe.Length > 400) safe = safe[..400];
+        _recentLines.Add(safe);
+        if (_recentLines.Count > 40) _recentLines.RemoveAt(0);
+    }
+
+    private async Task PumpStdoutAsync(Process process, CancellationToken ct)
+    {
+        var (width, height) = await _outputReady.Task.ConfigureAwait(false);
+        if (width is <= 0 or > 8192 || height is <= 0 or > 8192 || width % 2 != 0 || height % 2 != 0)
+            throw new VideoPipelineException(VideoFailureKind.Other, "Quadro de vídeo inválido ou resolução não suportada.");
+        if (_unsupportedCodec)
+            throw new VideoPipelineException(VideoFailureKind.Unsupported, "O stream não contém vídeo H.264/H.265 compatível.");
+        var stream = process.StandardOutput.BaseStream;
+        var frameSize = checked(width * height * 4);
+        while (true)
+        {
+            while (_paused && !ct.IsCancellationRequested) await Task.Delay(20, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            var buffer = Frames.GetBackBuffer(frameSize);
+            var read = 0;
+            while (read < frameSize)
+            {
+                var count = await stream.ReadAsync(buffer.AsMemory(read, frameSize - read), ct).ConfigureAwait(false);
+                if (count == 0) break;
+                read += count;
+            }
+            if (read < frameSize) break;
+            Frames.Publish(width, height, _generation);
+            if (!_started)
+            {
+                _started = true;
+                var info = new PlayerStartedInfo(
+                    string.IsNullOrEmpty(_codec) ? "VÍDEO" : _codec.ToUpperInvariant(),
+                    _sourceWidth > 0 ? _sourceWidth : width,
+                    _sourceHeight > 0 ? _sourceHeight : height,
+                    _hardwareDecode && OperatingSystem.IsWindows() ? "GPU D3D11VA" : "CPU");
+                try { Started?.Invoke(info); } catch { }
+            }
+        }
+    }
+
+    private VideoPipelineException MapFailure(int exitCode)
+    {
+        var text = string.Join("\n", _recentLines);
+        if (Regex.IsMatch(text, @"\b401\b|Unauthorized", RegexOptions.IgnoreCase))
+            return new VideoPipelineException(VideoFailureKind.Authentication, "Autenticação recusada pelo servidor RTSP.", exitCode);
+        if (Regex.IsMatch(text, @"\b404\b|Not Found", RegexOptions.IgnoreCase))
+            return new VideoPipelineException(VideoFailureKind.NotFound, "Stream não encontrado no DVR.", exitCode);
+        if (Regex.IsMatch(text, @"timed out|Connection timeout|Operation timeout", RegexOptions.IgnoreCase))
+            return new VideoPipelineException(VideoFailureKind.Timeout, "Tempo limite na conexão de vídeo.", exitCode);
+        if (Regex.IsMatch(text, @"Connection refused|No route to host|Network is unreachable|Connection reset|Connection closed|Broken pipe", RegexOptions.IgnoreCase))
+            return new VideoPipelineException(VideoFailureKind.Connection, "Não foi possível conectar ao DVR para o vídeo.", exitCode);
+        if (Regex.IsMatch(text, @"Error number -(111|138|10061)\b|Connection to tcp://.*failed", RegexOptions.IgnoreCase))
+            return new VideoPipelineException(VideoFailureKind.Connection, "Não foi possível conectar ao DVR para o vídeo.", exitCode);
+        if (Regex.IsMatch(text, @"Error number -(110|10060)\b|Connection timeout", RegexOptions.IgnoreCase))
+            return new VideoPipelineException(VideoFailureKind.Timeout, "Tempo limite na conexão de vídeo.", exitCode);
+        if (Regex.IsMatch(text, @"Invalid data found|could not find codec parameters|method DESCRIBE failed|Decoder .* not found|Protocol not found|Unsupported codec|Unknown decoder", RegexOptions.IgnoreCase))
+            return new VideoPipelineException(VideoFailureKind.Unsupported, "O stream não contém vídeo H.264/H.265 compatível.", exitCode);
+        if (exitCode == 0 && !_playback)
+            return new VideoPipelineException(VideoFailureKind.Other, "O stream de vídeo foi encerrado.", 0);
+        return new VideoPipelineException(VideoFailureKind.Other, $"Falha no pipeline de vídeo (código {exitCode}).", exitCode);
+    }
+
+    private void TryKill(Process process)
+    {
+        if (Interlocked.Exchange(ref _killRequested, 1) != 0) return;
+        try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        _paused = false;
+        if (_process is { } process)
+        {
+            TryKill(process);
+            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); } catch { }
+        }
+    }
+}

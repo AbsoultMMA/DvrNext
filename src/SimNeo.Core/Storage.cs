@@ -1,0 +1,362 @@
+using Microsoft.Data.Sqlite;
+
+namespace SimNeo.Core;
+
+/// <summary>
+/// Banco local compatível com o SIMNeo 0.26.2 (esquema na versão 4, chave de preferências "preferences").
+/// A senha é protegida com DPAPI no Windows, como no aplicativo original.
+/// </summary>
+public sealed class SimNeoStore : IDisposable
+{
+    private const string SchemaV1 = """
+        CREATE TABLE devices (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            address TEXT NOT NULL COLLATE NOCASE,
+            port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
+            username TEXT NOT NULL,
+            manufacturer TEXT NOT NULL CHECK (manufacturer IN ('dahua', 'jufeng')),
+            password_dpapi BLOB NOT NULL,
+            UNIQUE (address, port, username, manufacturer)
+        );
+        CREATE TABLE channels (
+            device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+            number INTEGER NOT NULL CHECK (number BETWEEN 0 AND 65535),
+            name TEXT NOT NULL,
+            PRIMARY KEY (device_id, number)
+        );
+        PRAGMA user_version = 1;
+        """;
+
+    private readonly SqliteConnection _connection;
+    private readonly ICredentialProtector _protector;
+    private readonly object _gate = new();
+
+    private SimNeoStore(SqliteConnection connection, ICredentialProtector protector)
+    {
+        _connection = connection;
+        _protector = protector;
+    }
+
+    public static SimNeoStore Open(string path, ICredentialProtector? protector = null)
+    {
+        var full = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(full);
+        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        protector ??= SimNeoPaths.CreateDefaultProtector(full);
+        var builder = new SqliteConnectionStringBuilder
+        {
+            DataSource = full,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false,
+            DefaultTimeout = 3,
+        };
+        var connection = new SqliteConnection(builder.ToString());
+        connection.Open();
+        try
+        {
+            Initialize(connection);
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+        return new SimNeoStore(connection, protector);
+    }
+
+    private static void Initialize(SqliteConnection connection)
+    {
+        Execute(connection, null, "PRAGMA foreign_keys = ON;");
+        Execute(connection, null, "PRAGMA busy_timeout = 3000;");
+        Execute(connection, null, "PRAGMA journal_mode = WAL;");
+        using var transaction = connection.BeginTransaction();
+        var version = Convert.ToInt64(Scalar(connection, transaction, "PRAGMA user_version;"));
+        switch (version)
+        {
+            case 0: Execute(connection, transaction, SchemaV1); break;
+            case >= 1 and <= 4: break;
+            default: throw new InvalidOperationException("O banco foi criado por uma versão mais recente do SimNEO.");
+        }
+        if (version < 2)
+            Execute(connection, transaction, "ALTER TABLE devices ADD COLUMN connection_mode TEXT NOT NULL DEFAULT 'address' CHECK(connection_mode IN ('address','p2p')); PRAGMA user_version=2;");
+        if (version < 3)
+            Execute(connection, transaction, "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); PRAGMA user_version=3;");
+        if (version < 4)
+            Execute(connection, transaction, "ALTER TABLE devices ADD COLUMN serial TEXT; PRAGMA user_version=4;");
+        transaction.Commit();
+    }
+
+    private static void Execute(SqliteConnection connection, SqliteTransaction? transaction, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
+    private static object? Scalar(SqliteConnection connection, SqliteTransaction? transaction, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command.ExecuteScalar();
+    }
+
+    public string? GetSetting(string key)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "SELECT value FROM app_settings WHERE key = $key";
+            command.Parameters.AddWithValue("$key", key);
+            return command.ExecuteScalar() as string;
+        }
+    }
+
+    public void SetSetting(string key, string value)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "INSERT INTO app_settings(key, value) VALUES($key, $value) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
+            command.Parameters.AddWithValue("$key", key);
+            command.Parameters.AddWithValue("$value", value);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>Insere todos os dispositivos em uma única transação; qualquer falha desfaz o lote.</summary>
+    public int InsertBatch(IReadOnlyList<NewDevice> devices)
+    {
+        foreach (var device in devices) device.Config.Validate();
+        lock (_gate)
+        {
+            using var transaction = _connection.BeginTransaction();
+            foreach (var device in devices)
+            {
+                var d = device.Config;
+                var protectedPassword = _protector.Protect(device.Password);
+                using (var command = _connection.CreateCommand())
+                {
+                    command.Transaction = transaction;
+                    command.CommandText = """
+                        INSERT INTO devices (name, address, port, username, manufacturer, password_dpapi, connection_mode, serial)
+                        VALUES ($name, $address, $port, $username, $manufacturer, $password, $mode, $serial);
+                        SELECT last_insert_rowid();
+                        """;
+                    command.Parameters.AddWithValue("$name", d.Name.Trim());
+                    command.Parameters.AddWithValue("$address", d.Address);
+                    command.Parameters.AddWithValue("$port", d.Port);
+                    command.Parameters.AddWithValue("$username", d.Username.Trim());
+                    command.Parameters.AddWithValue("$manufacturer", ManufacturerText(d.Manufacturer));
+                    command.Parameters.AddWithValue("$password", protectedPassword);
+                    command.Parameters.AddWithValue("$mode", d.Connection == ConnectionMode.P2p ? "p2p" : "address");
+                    command.Parameters.AddWithValue("$serial", (object?)d.Serial ?? DBNull.Value);
+                    var id = Convert.ToInt64(command.ExecuteScalar());
+                    foreach (var channel in d.Channels)
+                    {
+                        using var insert = _connection.CreateCommand();
+                        insert.Transaction = transaction;
+                        insert.CommandText = "INSERT INTO channels(device_id, number, name) VALUES ($id, $number, $name)";
+                        insert.Parameters.AddWithValue("$id", id);
+                        insert.Parameters.AddWithValue("$number", channel.Number);
+                        insert.Parameters.AddWithValue("$name", channel.Name);
+                        insert.ExecuteNonQuery();
+                    }
+                }
+            }
+            transaction.Commit();
+            return devices.Count;
+        }
+    }
+
+    public List<Device> List()
+    {
+        lock (_gate)
+        {
+            var devices = new List<(long Id, DeviceDraft Config)>();
+            using (var command = _connection.CreateCommand())
+            {
+                command.CommandText = "SELECT id, name, address, port, username, manufacturer, connection_mode, serial FROM devices ORDER BY name COLLATE NOCASE, id";
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    var manufacturer = reader.GetString(5) switch
+                    {
+                        "dahua" => Manufacturer.Dahua,
+                        "jufeng" => Manufacturer.Jufeng,
+                        var other => throw new InvalidOperationException($"Fabricante desconhecido no banco local: {other}."),
+                    };
+                    var connection = reader.GetString(6) switch
+                    {
+                        "address" => ConnectionMode.Address,
+                        "p2p" => ConnectionMode.P2p,
+                        var other => throw new InvalidOperationException($"Modo de conexão desconhecido no banco local: {other}."),
+                    };
+                    var draft = new DeviceDraft
+                    {
+                        Name = reader.GetString(1),
+                        Address = reader.GetString(2),
+                        Port = reader.GetInt32(3),
+                        Username = reader.GetString(4),
+                        Manufacturer = manufacturer,
+                        Connection = connection,
+                        Serial = reader.IsDBNull(7) ? null : reader.GetString(7),
+                    };
+                    devices.Add((reader.GetInt64(0), draft));
+                }
+            }
+            if (devices.Count == 0) return [];
+            using (var command = _connection.CreateCommand())
+            {
+                command.CommandText = "SELECT device_id, number, name FROM channels ORDER BY device_id, number";
+                using var reader = command.ExecuteReader();
+                var lookup = devices.ToDictionary(d => d.Id, d => d.Config);
+                while (reader.Read())
+                {
+                    if (lookup.TryGetValue(reader.GetInt64(0), out var config))
+                        config.Channels.Add(new Channel((ushort)reader.GetInt32(1), reader.GetString(2)));
+                }
+            }
+            var result = new List<Device>(devices.Count);
+            foreach (var (id, config) in devices)
+            {
+                config.NormalizeSerials();
+                result.Add(new Device(id, config));
+            }
+            return result;
+        }
+    }
+
+    /// <summary>Senha vazia na edição preserva a credencial protegida existente, como no SIMNeo.</summary>
+    public int Update(long id, NewDevice device)
+    {
+        device.Config.Validate();
+        lock (_gate)
+        {
+            using var transaction = _connection.BeginTransaction();
+            var d = device.Config;
+            int changed;
+            using (var command = _connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = "UPDATE devices SET name=$name, address=$address, port=$port, username=$username, manufacturer=$manufacturer, connection_mode=$mode, serial=$serial WHERE id=$id";
+                command.Parameters.AddWithValue("$name", d.Name.Trim());
+                command.Parameters.AddWithValue("$address", d.Address);
+                command.Parameters.AddWithValue("$port", d.Port);
+                command.Parameters.AddWithValue("$username", d.Username.Trim());
+                command.Parameters.AddWithValue("$manufacturer", ManufacturerText(d.Manufacturer));
+                command.Parameters.AddWithValue("$mode", d.Connection == ConnectionMode.P2p ? "p2p" : "address");
+                command.Parameters.AddWithValue("$serial", (object?)d.Serial ?? DBNull.Value);
+                command.Parameters.AddWithValue("$id", id);
+                changed = command.ExecuteNonQuery();
+            }
+            if (changed == 0) throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
+            if (device.Password.Length > 0)
+            {
+                using var command = _connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "UPDATE devices SET password_dpapi=$password WHERE id=$id";
+                command.Parameters.AddWithValue("$password", _protector.Protect(device.Password));
+                command.Parameters.AddWithValue("$id", id);
+                command.ExecuteNonQuery();
+            }
+            Execute(transaction, "DELETE FROM channels WHERE device_id=$id", id);
+            foreach (var channel in d.Channels)
+            {
+                using var insert = _connection.CreateCommand();
+                insert.Transaction = transaction;
+                insert.CommandText = "INSERT INTO channels(device_id, number, name) VALUES ($id, $number, $name)";
+                insert.Parameters.AddWithValue("$id", id);
+                insert.Parameters.AddWithValue("$number", channel.Number);
+                insert.Parameters.AddWithValue("$name", channel.Name);
+                insert.ExecuteNonQuery();
+            }
+            transaction.Commit();
+            return changed;
+        }
+    }
+
+    private void Execute(SqliteTransaction transaction, string sql, long id)
+    {
+        using var command = _connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    public int Delete(long id)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "DELETE FROM devices WHERE id=$id";
+            command.Parameters.AddWithValue("$id", id);
+            return command.ExecuteNonQuery();
+        }
+    }
+
+    public string Password(long id)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "SELECT password_dpapi FROM devices WHERE id=$id";
+            command.Parameters.AddWithValue("$id", id);
+            var value = command.ExecuteScalar();
+            if (value is not byte[] blob) throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
+            return _protector.Unprotect(blob);
+        }
+    }
+
+    /// <summary>Acrescenta canais novos e preserva os nomes locais e os canais já existentes.</summary>
+    public void SyncChannels(long id, IReadOnlyList<Channel> channels)
+    {
+        lock (_gate)
+        {
+            Device? current = null;
+            using (var command = _connection.CreateCommand())
+            {
+                command.CommandText = "SELECT id, name, address, port, username, manufacturer, connection_mode, serial FROM devices WHERE id=$id";
+                command.Parameters.AddWithValue("$id", id);
+                using var reader = command.ExecuteReader();
+                if (reader.Read())
+                {
+                    var draft = new DeviceDraft
+                    {
+                        Name = reader.GetString(1),
+                        Address = reader.GetString(2),
+                        Port = reader.GetInt32(3),
+                        Username = reader.GetString(4),
+                        Manufacturer = reader.GetString(5) == "jufeng" ? Manufacturer.Jufeng : Manufacturer.Dahua,
+                        Connection = reader.GetString(6) == "p2p" ? ConnectionMode.P2p : ConnectionMode.Address,
+                        Serial = reader.IsDBNull(7) ? null : reader.GetString(7),
+                    };
+                    current = new Device(reader.GetInt64(0), draft);
+                }
+            }
+            if (current is null) throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
+            var validated = current.Config.Clone();
+            validated.Channels = [.. channels];
+            validated.Validate();
+            using var transaction = _connection.BeginTransaction();
+            foreach (var channel in channels)
+            {
+                using var command = _connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "INSERT INTO channels(device_id, number, name) VALUES ($id, $number, $name) ON CONFLICT(device_id, number) DO NOTHING";
+                command.Parameters.AddWithValue("$id", id);
+                command.Parameters.AddWithValue("$number", channel.Number);
+                command.Parameters.AddWithValue("$name", channel.Name);
+                command.ExecuteNonQuery();
+            }
+            transaction.Commit();
+        }
+    }
+
+    private static string ManufacturerText(Manufacturer manufacturer) => manufacturer == Manufacturer.Dahua ? "dahua" : "jufeng";
+
+    public void Dispose() => _connection.Dispose();
+}
