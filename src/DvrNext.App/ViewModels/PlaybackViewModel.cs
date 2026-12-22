@@ -1,0 +1,554 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Net;
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DvrNext.App.Services;
+using DvrNext.Core;
+using DvrNext.Media;
+
+namespace DvrNext.App.ViewModels;
+
+public sealed partial class ChannelOption : ObservableObject
+{
+    private readonly Action<ChannelOption, bool> _changed;
+    public ChannelOption(ushort number, string name, Action<ChannelOption, bool> changed)
+    {
+        Number = number; Name = name; _changed = changed;
+    }
+    public ushort Number { get; }
+    public string Name { get; }
+    [ObservableProperty] private bool _isChecked;
+    partial void OnIsCheckedChanged(bool value) => _changed(this, value);
+}
+
+/// <summary>Controlador da página Reprodução: busca, linha do tempo, velocidades, pausa, seek e exportação.</summary>
+public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposable
+{
+    private sealed record SearchData(Device Device, ushort Channel, Stamp Start, Stamp End);
+    private readonly Func<long, string?> _passwordProvider;
+    private readonly string _ffmpegPath;
+    private readonly string _ffprobePath;
+    private readonly Func<string, string?, Task<string?>> _pickSave;
+    private readonly Func<bool> _gpuEnabled;
+
+    private List<Device> _devices = [];
+    private bool _updatingChannels;
+    private bool _updatingSelection;
+    private SearchData? _search;
+    private List<Recording> _records = [];
+    private CancellationTokenSource? _searchCts, _playCts, _exportCts;
+    private long _searchToken, _playToken, _exportToken;
+    private int _startSecond;
+    private RtspVideoPlayer? _player;
+    private VideoFrameBuffer? _frames;
+    private VideoFrameBuffer? _framesRef;
+    private byte[]? _copyBuffer;
+    private WriteableBitmap? _writeBuffer;
+    private long _lastVersion = -1;
+
+    public ObservableCollection<string> DeviceNames { get; } = [];
+    public ObservableCollection<ChannelOption> Channels { get; } = [];
+    public IReadOnlyList<string> SpeedOptions { get; } = ["1×", "2×", "4×", "8×", "16×"];
+    public CalendarViewModel Calendar { get; }
+    public ExportViewModel Export { get; }
+
+    [ObservableProperty] private int _selectedDeviceIndex = -1;
+    [ObservableProperty] private string _date = "";
+    [ObservableProperty] private string _dateLabel = "";
+    [ObservableProperty] private string _searchFrom = "00:00:00";
+    [ObservableProperty] private string _searchTo = "23:59:59";
+    [ObservableProperty] private string _message = "Selecione um DVR para pesquisar gravações.";
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private bool _isReady;
+    [ObservableProperty] private bool _isRunning;
+    [ObservableProperty] private bool _isBuffering;
+    [ObservableProperty] private bool _isPaused;
+    [ObservableProperty] private int _speedIndex;
+    [ObservableProperty] private double _cursor;
+    [ObservableProperty] private string _clock = "00:00:00";
+    [ObservableProperty] private string _rangeStart = "00:00:00";
+    [ObservableProperty] private string _rangeEnd = "23:59:59";
+    [ObservableProperty] private IReadOnlyList<string> _names = [];
+    [ObservableProperty] private IReadOnlyList<TimelineSegment> _segments = [];
+    [ObservableProperty] private bool _isPlaying;
+    [ObservableProperty] private string _tileTitle = "";
+    [ObservableProperty] private string _tileStatus = "";
+    [ObservableProperty] private WriteableBitmap? _bitmap;
+
+    public PlaybackViewModel(Func<long, string?> passwordProvider, string ffmpegPath, string ffprobePath, Func<string, string?, Task<string?>> pickSave, Func<bool> gpuEnabled)
+    {
+        _passwordProvider = passwordProvider; _ffmpegPath = ffmpegPath; _ffprobePath = ffprobePath; _pickSave = pickSave; _gpuEnabled = gpuEnabled;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        Date = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        DateLabel = today.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+        Calendar = new CalendarViewModel(ChooseDate);
+        Export = new ExportViewModel(this);
+    }
+
+    public string SearchButtonText => IsBusy ? "Buscando / abrindo…" : "Buscar gravações";
+    public string PlayPauseLabel => IsRunning && !IsPaused ? "Pausar" : "Reproduzir";
+    public string BufferingLabel => IsBuffering && !IsPaused ? "Carregando buffer de vídeo…" : Message;
+    public bool CanPlayPause => IsReady && !IsBusy;
+    public bool CanStop => IsRunning || IsBusy;
+    public bool CanExport => IsReady && !Export.IsBusy;
+    public string TileText => TileTitle.Length == 0 ? "1" : IsPlaying ? "" : TileStatus;
+
+    partial void OnMessageChanged(string value) => OnPropertyChanged(nameof(BufferingLabel));
+    partial void OnIsBusyChanged(bool value) { OnPropertyChanged(nameof(SearchButtonText)); OnPropertyChanged(nameof(CanPlayPause)); OnPropertyChanged(nameof(CanStop)); }
+    partial void OnIsReadyChanged(bool value) { OnPropertyChanged(nameof(CanPlayPause)); OnPropertyChanged(nameof(CanExport)); }
+    partial void OnIsRunningChanged(bool value) { OnPropertyChanged(nameof(PlayPauseLabel)); OnPropertyChanged(nameof(CanStop)); }
+    partial void OnIsPausedChanged(bool value) { OnPropertyChanged(nameof(PlayPauseLabel)); OnPropertyChanged(nameof(BufferingLabel)); }
+    partial void OnIsBufferingChanged(bool value) => OnPropertyChanged(nameof(BufferingLabel));
+    partial void OnIsPlayingChanged(bool value) => OnPropertyChanged(nameof(TileText));
+    partial void OnTileTitleChanged(string value) => OnPropertyChanged(nameof(TileText));
+    partial void OnTileStatusChanged(string value) => OnPropertyChanged(nameof(TileText));
+
+    partial void OnSelectedDeviceIndexChanged(int value)
+    {
+        if (_updatingSelection) return;
+        if (value >= 0 && value < _devices.Count) SelectDevice(value);
+    }
+
+    partial void OnSpeedIndexChanged(int value)
+    {
+        if (IsRunning || (IsBusy && IsReady))
+        {
+            var paused = IsPaused;
+            SeekInternal(Cursor, paused);
+        }
+    }
+
+    public void UpdateDevices(IReadOnlyList<Device> devices)
+    {
+        var previousId = SelectedDeviceIndex >= 0 && SelectedDeviceIndex < _devices.Count ? _devices[SelectedDeviceIndex].Id : (long?)null;
+        var oldIndex = SelectedDeviceIndex;
+        _devices = devices.ToList();
+        _updatingSelection = true;
+        try
+        {
+            DeviceNames.Clear();
+            foreach (var device in _devices) DeviceNames.Add(device.Config.Name);
+            var index = previousId is { } id ? _devices.FindIndex(d => d.Id == id) : -1;
+            if (index < 0 && _devices.Count > 0) index = 0;
+            SelectedDeviceIndex = index;
+            _updatingSelection = false;
+            if (index >= 0 && (index != oldIndex || Channels.Count == 0)) SelectDevice(index);
+        }
+        finally { _updatingSelection = false; }
+    }
+
+    private void SelectDevice(int index)
+    {
+        if (index < 0 || index >= _devices.Count) { Channels.Clear(); return; }
+        _updatingChannels = true;
+        try
+        {
+            Channels.Clear();
+            foreach (var channel in _devices[index].Config.Channels)
+                Channels.Add(new ChannelOption(channel.Number, channel.Name, OnChannelOptionChanged));
+        }
+        finally { _updatingChannels = false; }
+        Message = "Selecione uma câmera e o período da busca.";
+    }
+
+    private void OnChannelOptionChanged(ChannelOption option, bool isChecked)
+    {
+        if (_updatingChannels || !isChecked) return;
+        _updatingChannels = true;
+        try
+        {
+            foreach (var other in Channels) if (!ReferenceEquals(other, option)) other.IsChecked = false;
+        }
+        finally { _updatingChannels = false; }
+    }
+
+    private void ChooseDate(DateOnly date)
+    {
+        if (date.Year is < 2000 or > 2099) { Message = "Selecione uma data válida entre 2000 e 2099."; return; }
+        Date = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        DateLabel = date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+    }
+
+    [RelayCommand]
+    private void OpenCalendar()
+    {
+        if (!DateOnly.TryParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) date = DateOnly.FromDateTime(DateTime.Today);
+        Calendar.Open(date);
+    }
+
+    [RelayCommand]
+    private async Task SearchAsync()
+    {
+        if (IsBusy) return;
+        SearchData search;
+        try
+        {
+            if (SelectedDeviceIndex < 0 || SelectedDeviceIndex >= _devices.Count) { Message = "Cadastre e selecione um DVR."; return; }
+            var device = _devices[SelectedDeviceIndex];
+            var selected = Channels.Where(c => c.IsChecked).ToList();
+            if (selected.Count != 1) { Message = "Selecione uma câmera para buscar gravações."; return; }
+            var (start, end) = RecordingPeriod.Parse($"{Date.Trim()} {SearchFrom.Trim()}", $"{Date.Trim()} {SearchTo.Trim()}");
+            search = new SearchData(device, selected[0].Number, start, end);
+        }
+        catch (RecordingFormatException ex) { Message = ex.Message; return; }
+
+        if (_searchCts is { } previousSearch) { previousSearch.Cancel(); previousSearch.Dispose(); _searchCts = null; }
+        var token = ++_searchToken;
+        ResetPlaybackView();
+        IsBusy = true; Message = "Buscando gravações no DVR…";
+        var cts = new CancellationTokenSource(); _searchCts = cts;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var password = _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
+                var records = await ArchiveGateway.SearchAsync(search.Device, password, search.Channel, search.Start, search.End, 0, cts.Token).ConfigureAwait(false);
+                await Dispatcher.UIThread.InvokeAsync(() => { if (token == _searchToken) HandleFound(search, records); });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                var message = ex is ProtocolException or InvalidOperationException ? ex.Message : $"Não foi possível buscar gravações: {ex.Message}";
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (token != _searchToken) return;
+                    IsBusy = false; IsRunning = false; IsBuffering = false;
+                    Message = message;
+                });
+            }
+        });
+    }
+
+    private void ResetPlaybackView()
+    {
+        StopPlaybackInternal();
+        if (_searchCts is { } cts) { cts.Cancel(); cts.Dispose(); _searchCts = null; }
+        _search = null; _records = [];
+        IsReady = false; IsPlaying = false; Bitmap = null; _writeBuffer = null; _framesRef = null;
+        Cursor = 0; Segments = []; Names = []; TileTitle = ""; TileStatus = ""; Clock = "00:00:00";
+        _startSecond = 0;
+    }
+
+    private void HandleFound(SearchData search, List<Recording> records)
+    {
+        _search = search; _records = records;
+        var startSecond = search.Start.Second(); var endSecond = search.End.Second(); var span = Math.Max(1, endSecond - startSecond);
+        var segments = new List<TimelineSegment>();
+        foreach (var record in records)
+        {
+            var start = record.Start < search.Start ? search.Start : record.Start;
+            var end = record.End > search.End ? search.End : record.End;
+            var relStart = (start.Second() - startSecond) / (double)span;
+            var relEnd = (end.Second() - startSecond) / (double)span;
+            var kind = record.Kind.Contains("Motion", StringComparison.Ordinal) ? 2 : record.Kind.Contains("Alarm", StringComparison.Ordinal) ? 1 : 0;
+            segments.Add(new TimelineSegment(relStart, relEnd, kind, 0));
+        }
+        Segments = segments;
+        Names = [FindChannelName(search.Device, search.Channel)];
+        RangeStart = search.Start.Value[11..]; RangeEnd = search.End.Value[11..];
+        IsBusy = false; IsReady = records.Count > 0;
+        Message = records.Count == 0 ? "Nenhuma gravação neste período." : $"{records.Count} intervalos encontrados. Abrindo gravação…";
+        if (records.Count > 0) SeekInternal(0, false);
+    }
+
+    private string FindChannelName(Device device, ushort channel)
+    {
+        var current = _devices.FirstOrDefault(d => d.Id == device.Id) ?? device;
+        return current.Config.Channels.FirstOrDefault(c => c.Number == channel)?.Name ?? $"Canal {channel + 1}";
+    }
+
+    public void Seek(double fraction) => SeekInternal(fraction, false);
+    public void SelectTimelineSlot(int slot) { /* Há apenas uma posição de reprodução, como no SIMNeo. */ }
+
+    private void SeekInternal(double fraction, bool preservePaused)
+    {
+        if (_search is not { } search) return;
+        var startSecond = search.Start.Second(); var endSecond = search.End.Second(); var span = Math.Max(1, endSecond - startSecond);
+        var second = startSecond + (int)(span * Math.Clamp(fraction, 0, 0.99999));
+        var target = search.Start.AtSecond(second);
+        if (!_records.Any(r => r.Start <= target && r.End > target))
+        {
+            var next = _records.Where(r => r.Start > target).Select(r => (int?)r.Start.Second()).Min();
+            if (next is null) { Message = "Não há gravação a partir deste horário."; return; }
+            second = next.Value;
+        }
+        StopPlaybackInternal();
+        _startSecond = second;
+        _framesRef = null; _lastVersion = -1; _copyBuffer = null; _writeBuffer = null;
+        Bitmap = null; IsPlaying = false; IsPaused = preservePaused; TileStatus = "Abrindo gravação…";
+        TileTitle = $"{search.Device.Config.Name} · {FindChannelName(search.Device, search.Channel)}";
+        Cursor = Math.Clamp((second - startSecond) / (double)span, 0, 1);
+        Clock = search.Start.AtSecond(second).Value[11..];
+        Message = "Conectando à gravação…";
+        IsBusy = true;
+        var token = ++_playToken;
+        var cts = new CancellationTokenSource(); _playCts = cts;
+        var speed = 1 << Math.Clamp(SpeedIndex, 0, 4);
+        var gpu = _gpuEnabled();
+        _ = Task.Run(() => PlaybackLoopAsync(token, cts, search, second, speed, preservePaused, gpu));
+    }
+
+    private async Task PlaybackLoopAsync(long token, CancellationTokenSource cts, SearchData search, int startSecond, int speed, bool startPaused, bool gpu)
+    {
+        var ct = cts.Token;
+        RtspSpeedProxy? proxy = null;
+        RtspVideoPlayer? player = null;
+        try
+        {
+            var password = _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
+            var ip = await DeviceEndpoints.ResolveAsync(search.Device.Config, ct).ConfigureAwait(false);
+            var upstream = new IPEndPoint(ip, 554);
+            var endpoint = upstream;
+            if (speed > 1) { proxy = RtspSpeedProxy.Start(upstream, speed); endpoint = proxy.LocalEndpoint; }
+            var start = search.Start.AtSecond(startSecond);
+            var url = RtspUrls.Playback(endpoint, search.Device.Config.Username, password, search.Channel, start, search.End);
+            player = new RtspVideoPlayer(_ffmpegPath, url, gpu, playback: true, generation: token);
+            if (startPaused) player.Pause();
+            var created = player;
+            var frames = created.Frames;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (token != _playToken) return;
+                _player = created; _frames = frames; _framesRef = null; _lastVersion = -1;
+                IsBusy = false; IsRunning = true; IsPaused = startPaused; IsBuffering = true;
+                Message = $"Reprodução · {speed}×";
+            });
+            if (token != _playToken) return;
+            await created.RunAsync(ct).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (token != _playToken) return;
+                IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false;
+                Message = "Fim do período de reprodução.";
+                Cursor = 1.0;
+                if (search.End.Second() > 0) Clock = search.End.Value[11..];
+            });
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            var message = ex is VideoPipelineException or MediaException or InvalidOperationException ? ex.Message : "Falha ao reproduzir a gravação.";
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (token != _playToken) return;
+                IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false; IsPlaying = false; Bitmap = null; TileStatus = $"Não foi possível reproduzir este canal: {message}";
+                Message = $"Não foi possível reproduzir este canal: {message}";
+            });
+        }
+        finally
+        {
+            if (player is not null) await player.DisposeAsync().ConfigureAwait(false);
+            if (proxy is not null) await proxy.DisposeAsync().ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() => { if (token == _playToken) { _player = null; _frames = null; } });
+        }
+    }
+
+    private void StopPlaybackInternal()
+    {
+        _playToken++;
+        if (_playCts is { } cts) { cts.Cancel(); cts.Dispose(); _playCts = null; }
+        _player = null; _frames = null; _framesRef = null;
+        IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false;
+    }
+
+    [RelayCommand]
+    private void TogglePlayPause()
+    {
+        if (!IsRunning) { SeekInternal(Cursor, false); return; }
+        if (_player is not { } player) return;
+        var paused = !IsPaused;
+        if (paused) player.Pause(); else player.Resume();
+        IsPaused = paused;
+    }
+
+    [RelayCommand]
+    private void Stop()
+    {
+        _searchToken++;
+        if (_searchCts is { } cts) { cts.Cancel(); cts.Dispose(); _searchCts = null; }
+        StopPlaybackInternal();
+    }
+
+    /// <summary>Chamado pelo timer da janela: copia o quadro mais recente e atualiza o cursor pelo progresso do FFmpeg.</summary>
+    public void PullFrame()
+    {
+        var frames = _frames;
+        if (frames is not null)
+        {
+            if (!ReferenceEquals(frames, _framesRef)) { _framesRef = frames; _lastVersion = -1; _copyBuffer = null; _writeBuffer = null; }
+            var info = frames.Peek();
+            if (info is { } meta && meta.Version != _lastVersion)
+            {
+                if (_copyBuffer is null || _copyBuffer.Length < meta.ByteCount) _copyBuffer = new byte[meta.ByteCount];
+                if (frames.CopyLatest(_copyBuffer, out var copied))
+                {
+                    if (_writeBuffer is null || _writeBuffer.PixelSize.Width != copied.Width || _writeBuffer.PixelSize.Height != copied.Height)
+                        _writeBuffer = new WriteableBitmap(new PixelSize(copied.Width, copied.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+                    using (var locked = _writeBuffer.Lock())
+                    {
+                        var rowBytes = copied.Width * 4;
+                        if (locked.RowBytes == rowBytes) Marshal.Copy(_copyBuffer, 0, locked.Address, rowBytes * copied.Height);
+                        else for (var y = 0; y < copied.Height; y++) Marshal.Copy(_copyBuffer, y * rowBytes, locked.Address + y * locked.RowBytes, rowBytes);
+                    }
+                    _lastVersion = copied.Version;
+                    if (!ReferenceEquals(Bitmap, _writeBuffer)) Bitmap = _writeBuffer;
+                    if (!IsPlaying) IsPlaying = true;
+                    if (IsBuffering) IsBuffering = false;
+                }
+            }
+        }
+        if (IsRunning && _player is { } player && _search is { } search)
+        {
+            var second = _startSecond + (int)(Math.Max(0, player.PositionMs) / 1000);
+            second = Math.Clamp(second, search.Start.Second(), search.End.Second());
+            var span = Math.Max(1, search.End.Second() - search.Start.Second());
+            Cursor = Math.Clamp((second - search.Start.Second()) / (double)span, 0, 1);
+            Clock = search.Start.AtSecond(second).Value[11..];
+        }
+    }
+
+    private string ChannelNameForExport(SearchData search)
+    {
+        var current = _devices.FirstOrDefault(d => d.Id == search.Device.Id) ?? search.Device;
+        return current.Config.Channels.FirstOrDefault(c => c.Number == search.Channel)?.Name ?? $"Canal {search.Channel + 1}";
+    }
+
+    [RelayCommand]
+    private void PrepareExport()
+    {
+        if (_search is not { } search || !IsReady) return;
+        var start = Math.Clamp(_startSecond, search.Start.Second(), Math.Max(search.Start.Second(), search.End.Second() - 1));
+        var export = Export;
+        export.SetFields(() =>
+        {
+            export.ChannelName = ChannelNameForExport(search);
+            export.From = search.Start.AtSecond(start).Value[11..];
+            export.To = search.Start.AtSecond(Math.Min(start + 300, search.End.Second())).Value[11..];
+            export.QualityIndex = 0; export.IsBusy = false; export.Message = ""; export.IsOpen = true;
+        });
+        RefreshExportName(export, true);
+        export.Message = "HD: principal. SD: extra gravado no DVR. O MP4 preserva a resolução original, sem áudio.";
+    }
+
+    public void RefreshExportName(ExportViewModel export, bool reset)
+    {
+        if (_search is not { } search) return;
+        var datePart = search.Start.Value[..10];
+        Stamp start, end;
+        try { (start, end) = RecordingPeriod.Parse($"{datePart} {export.From.Trim()}", $"{datePart} {export.To.Trim()}"); }
+        catch (RecordingFormatException) { return; }
+        var device = _devices.FirstOrDefault(d => d.Id == search.Device.Id) ?? search.Device;
+        var name = ExportName.Filename(device.Config.Name, ChannelNameForExport(search), start, end);
+        var previous = export.ExportFileName;
+        var current = export.ExportPath;
+        var fileName = ""; var directory = "";
+        try { fileName = Path.GetFileName(current); directory = Path.GetDirectoryName(current) ?? ""; } catch (ArgumentException) { }
+        if (reset || string.IsNullOrWhiteSpace(current) || (previous.Length > 0 && fileName == previous))
+        {
+            if (Path.IsPathFullyQualified(current) && directory.Length > 0) export.ExportPath = Path.Combine(directory, name);
+            else export.ExportPath = name;
+        }
+        export.ExportFileName = name;
+    }
+
+    public async Task BrowseExportAsync(ExportViewModel export)
+    {
+        if (export.IsBusy) return;
+        try
+        {
+            var picked = await _pickSave(export.ExportFileName, export.ExportPath);
+            if (!string.IsNullOrWhiteSpace(picked)) export.ExportPath = picked;
+        }
+        catch (Exception ex) { export.Message = $"Não foi possível escolher o arquivo: {ex.Message}"; }
+    }
+
+    public async Task StartExportAsync(ExportViewModel export)
+    {
+        if (export.IsBusy || _search is not { } search) return;
+        RefreshExportName(export, false);
+        var datePart = search.Start.Value[..10];
+        Stamp start, end;
+        try { (start, end) = RecordingPeriod.Parse($"{datePart} {export.From.Trim()}", $"{datePart} {export.To.Trim()}"); }
+        catch (RecordingFormatException ex) { export.Message = ex.Message; return; }
+        if (start < search.Start || end > search.End) { export.Message = "Escolha um trecho dentro do período pesquisado."; return; }
+        var path = export.ExportPath;
+        string normalized;
+        try { normalized = Path.GetFullPath(path); } catch { export.Message = "Escolha o arquivo MP4 de destino."; return; }
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || !normalized.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+        {
+            export.Message = "Escolha o arquivo MP4 de destino."; return;
+        }
+        bool hd;
+        if (export.QualityIndex == 0) hd = true;
+        else if (export.QualityIndex == 1) hd = false;
+        else { export.Message = "Selecione HD ou SD."; return; }
+        var label = hd ? "HD" : "SD";
+        var channel = search.Channel;
+        if (_exportCts is { } old) { old.Cancel(); old.Dispose(); }
+        var cts = new CancellationTokenSource(); _exportCts = cts;
+        var token = ++_exportToken;
+        export.IsBusy = true; export.Message = $"Preparando exportação {label}…"; OnPropertyChanged(nameof(CanExport));
+        var device = _devices.FirstOrDefault(d => d.Id == search.Device.Id) ?? search.Device;
+        await Task.Run(async () =>
+        {
+            try
+            {
+                var password = _passwordProvider(device.Id) ?? throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
+                var records = await ArchiveGateway.SearchAsync(device, password, channel, start, end, hd ? (byte)0 : (byte)1, cts.Token).ConfigureAwait(false);
+                if (records.Count == 0)
+                    throw new ExportException($"Não há gravações {label} neste canal e período. Essa qualidade precisa estar gravada no DVR.");
+                var ip = await DeviceEndpoints.ResolveAsync(device.Config, cts.Token).ConfigureAwait(false);
+                var url = RtspUrls.Export(new IPEndPoint(ip, 554), device.Config.Username, password, channel, start, end, hd);
+                var progress = new CallbackProgress(value =>
+                {
+                    Dispatcher.UIThread.Post(() => { if (token == _exportToken) export.Message = $"Exportando MP4… {value}%"; });
+                });
+                await Mp4Exporter.ExportAsync(_ffmpegPath, _ffprobePath, url, normalized, end.Second() - start.Second(), progress, cts.Token, rtspInput: true).ConfigureAwait(false);
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (token != _exportToken) return;
+                    export.IsBusy = false; export.Message = $"MP4 salvo: {normalized}"; OnPropertyChanged(nameof(CanExport));
+                });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                var message = ex is ExportException or ProtocolException or InvalidOperationException or MediaException ? ex.Message : $"Exportação não concluída: {ex.Message}";
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (token != _exportToken) return;
+                    export.IsBusy = false; export.Message = message; OnPropertyChanged(nameof(CanExport));
+                });
+            }
+        });
+    }
+
+    public void CancelExport()
+    {
+        _exportToken++;
+        if (_exportCts is { } cts) { cts.Cancel(); cts.Dispose(); _exportCts = null; }
+        Export.IsBusy = false; Export.Message = "Exportação cancelada."; OnPropertyChanged(nameof(CanExport));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _searchToken++; _exportToken++;
+        if (_searchCts is { } s) { s.Cancel(); s.Dispose(); }
+        if (_exportCts is { } e) { e.Cancel(); e.Dispose(); }
+        _playToken++;
+        if (_playCts is { } p) { p.Cancel(); p.Dispose(); }
+        await Task.CompletedTask;
+    }
+}
+
+public sealed class CallbackProgress(Action<int> callback) : IProgress<int>
+{
+    public void Report(int value) => callback(value);
+}

@@ -23,8 +23,8 @@ O projeto original, de [malfacine/SIMNeo](https://github.com/malfacine/SIMNeo), 
   `ExportEncryptedPassword`, limite de 100 MB/5000 entradas/20 MB de XML, DTD bloqueado, validações e inserção atômica.
 - **Persistência**: SQLite no mesmo esquema v4 do SIMNeo, com migrações v1→v4, WAL e chaves `preferences`/`view` no
   mesmo formato JSON. No Windows a senha usa DPAPI (`CryptProtectData`, escopo do usuário) — a mesma abordagem do upstream.
-  O caminho padrão também é o mesmo: `%LOCALAPPDATA%\SimNEO\simneo.db`.
-- **Opções**: restaurar a última visualização, iniciar com o Windows (HKCU `...\Run`, valor `SimNEO` com `--db`),
+  O caminho padrão também é o mesmo: `%LOCALAPPDATA%\DvrNext\dvrnext.db`.
+- **Opções**: restaurar a última visualização, iniciar com o Windows (HKCU `...\Run`, valor `DvrNext` com `--db`),
   aceleração por GPU e mensagens de confirmação/erro.
 - **44 testes automatizados** cobrindo domínio, persistência, importação, protocolos (com servidores TCP sintéticos),
   mídia (amostras H.264 geradas e exportadas de verdade) e fluxos de ViewModel.
@@ -44,13 +44,13 @@ O projeto original, de [malfacine/SIMNeo](https://github.com/malfacine/SIMNeo), 
 
 ## Como executar
 
-Pacote pronto: `dist/SimNeo-Avalonia-0.26.2-win-x64.zip`. Extraia tudo para uma pasta e execute `SimNeo.Avalonia.exe`.
+Pacote pronto: `dist/SimNeo-Avalonia-0.26.2-win-x64.zip`. Extraia tudo para uma pasta e execute `DvrNext.exe`.
 A pasta `ffmpeg\\` precisa continuar junto do executável.
 
 Para testar sem tocar no banco real:
 
 ```powershell
-.\SimNeo.Avalonia.exe --db C:\caminho\teste.db
+.\DvrNext.exe --db C:\caminho\teste.db
 ```
 
 Opções de linha de comando: `--db <arquivo>`, `--no-restore`, `--smoke-test`, `--screenshot <png>` e `--scenario <nome>`
@@ -65,14 +65,14 @@ Requisitos: .NET SDK 10 (testado com 10.0.405).
 # baixa FFmpeg 8.1 LGPL shared (BtbN) para third_party\ffmpeg\win-x64
 .\scripts\fetch-ffmpeg.ps1
 
-dotnet build SimNeoAvalonia.slnx -c Release
-dotnet test tests\SimNeo.Tests\SimNeo.Tests.csproj -c Release
+dotnet build DvrNext.slnx -c Release
+dotnet test tests\DvrNext.Tests\DvrNext.Tests.csproj -c Release
 
 # gera dist\SimNeo-Avalonia-0.26.2-win-x64 e o ZIP
 .\scripts\publish.ps1
 ```
 
-`SIMNEO_FFMPEG` e `SIMNEO_FFPROBE` podem apontar para binários próprios; sem eles o app procura `ffmpeg\` ao lado do
+`DVRNEXT_FFMPEG` e `DVRNEXT_FFPROBE` podem apontar para binários próprios; sem eles o app procura `ffmpeg\` ao lado do
 executável e depois no `PATH`.
 
 ## Uso rápido
@@ -104,10 +104,10 @@ executável e depois no `PATH`.
 
 | Projeto | Responsabilidade |
 | --- | --- |
-| `src/SimNeo.Core` | Modelos e validações, `Stamp`, layouts, preferências, SQLite, DPAPI/AES, importação ZIP/XML, clientes Dahua/DHIP e DVRIP, sessões e gateway de gravações. |
-| `src/SimNeo.Media` | URLs RTSP, buffer de quadros, proxy `Scale`, player FFmpeg (processo filho), argumentos e exportador MP4. |
-| `src/SimNeo.App` | Aplicativo Avalonia: janela, páginas, diálogos, ViewModels, `MosaicPanel`, `TimelineControl`, `VideoSurface`, sessões de dispositivo. |
-| `tests/SimNeo.Tests` | Testes xUnit (domínio, storage, importação, protocolos, mídia e fluxos de ViewModel). |
+| `src/DvrNext.Core` | Modelos e validações, `Stamp`, layouts, preferências, SQLite, DPAPI/AES, importação ZIP/XML, clientes Dahua/DHIP e DVRIP, sessões e gateway de gravações. |
+| `src/DvrNext.Media` | URLs RTSP, buffer de quadros, proxy `Scale`, player FFmpeg (processo filho), argumentos e exportador MP4. |
+| `src/DvrNext.App` | Aplicativo Avalonia: janela, páginas, diálogos, ViewModels, `MosaicPanel`, `TimelineControl`, `VideoSurface`, sessões de dispositivo. |
+| `tests/DvrNext.Tests` | Testes xUnit (domínio, storage, importação, protocolos, mídia e fluxos de ViewModel). |
 | `tools/SeedDemo`, `tools/FakeDvr` | Banco de demonstração/cópia local e DVR sintético para QA. |
 
 Fluxo ao vivo: `DeviceSessionManager` abre a sessão de canais/keep-alive → `LiveSlotViewModel` gera a URL
@@ -121,7 +121,7 @@ backpressure pausa o processo. A exportação usa o FFmpeg para copiar o stream 
 
 ## Testes e QA
 
-- `tests/SimNeo.Tests` contém 44 testes; os testes de mídia usam o FFmpeg local para gerar/decodificar/remuxar amostras H.264.
+- `tests/DvrNext.Tests` contém 44 testes; os testes de mídia usam o FFmpeg local para gerar/decodificar/remuxar amostras H.264.
 - `--scenario <nome> --screenshot <arquivo.png> --smoke-test` executa cenários de interface sem precisar de DVR.
 - Para o cenário `connect` (DVR sintético):
 
@@ -130,7 +130,7 @@ dotnet run --project tools\SeedDemo\SeedDemo.csproj -- --local artifacts\demo\fa
 # em outra janela:
 Start-Process tools\FakeDvr\bin\Debug\net10.0\FakeDvr.exe -ArgumentList "--port","37777"
 # depois:
-.\SimNeo.Avalonia.exe --db <caminho>\fake-dvr.db --no-restore --scenario connect --screenshot connect.png --smoke-test
+.\DvrNext.exe --db <caminho>\fake-dvr.db --no-restore --scenario connect --screenshot connect.png --smoke-test
 ```
 
 Esse cenário valida login binário legado, consulta de canais, keep-alive, sincronização/expansão da barra lateral,

@@ -1,0 +1,43 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DvrNext.App.ViewModels"
+             x:Class="DvrNext.App.Views.CalendarView"
+             x:DataType="vm:CalendarViewModel"
+             Width="258">
+  <Border Background="#eeeeee" BorderBrush="#aab1b8" BorderThickness="1" Padding="8,6,8,8">
+    <StackPanel Spacing="4">
+      <Grid ColumnDefinitions="28,*,28">
+        <Button Grid.Column="0" Classes="calendarNav" Command="{Binding PreviousCommand}" Content="‹" FontSize="16" Foreground="#34454e" />
+        <TextBlock Grid.Column="1" Text="{Binding Title}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Foreground="#263238" />
+        <Button Grid.Column="2" Classes="calendarNav" Command="{Binding NextCommand}" Content="›" FontSize="16" Foreground="#34454e" />
+      </Grid>
+      <UniformGrid Columns="7">
+        <TextBlock Text="D" HorizontalAlignment="Center" FontSize="11" Foreground="#52616a" />
+        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="11" Foreground="#52616a" />
+        <TextBlock Text="T" HorizontalAlignment="Center" FontSize="11" Foreground="#52616a" />
+        <TextBlock Text="Q" HorizontalAlignment="Center" FontSize="11" Foreground="#52616a" />
+        <TextBlock Text="Q" HorizontalAlignment="Center" FontSize="11" Foreground="#52616a" />
+        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="11" Foreground="#52616a" />
+        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="11" Foreground="#52616a" />
+      </UniformGrid>
+      <ItemsControl ItemsSource="{Binding Days}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <UniformGrid Columns="7" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:CalendarDayViewModel">
+            <Button Classes="day"
+                    Classes.selected="{Binding Selected}"
+                    Classes.today="{Binding Today}"
+                    Content="{Binding Text}"
+                    Command="{Binding SelectCommand}"
+                    IsEnabled="{Binding !IsEmpty}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Button Content="Hoje" Command="{Binding TodayCommand}" HorizontalAlignment="Stretch" Height="28" MinHeight="28" Padding="0" FontSize="12" />
+    </StackPanel>
+  </Border>
+</UserControl>

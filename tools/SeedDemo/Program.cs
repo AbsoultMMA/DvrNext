@@ -1,8 +1,8 @@
-using SimNeo.Core;
+using DvrNext.Core;
 
 if (args.Length >= 2 && args[0] == "--list")
 {
-    using var existing = SimNeoStore.Open(args[1]);
+    using var existing = DvrNextStore.Open(args[1]);
     Console.WriteLine("Dispositivos: " + existing.List().Count);
     foreach (var device in existing.List())
         Console.WriteLine($"{device.Id} | {device.Config.Name} | {device.Config.Address} | {device.Config.Channels.Count} canais | senha={existing.Password(device.Id)}");
@@ -13,7 +13,7 @@ if (args.Length >= 2 && args[0] == "--local")
     var localDb = args[1];
     var localPort = args.Length >= 3 && int.TryParse(args[2], out var parsed) ? parsed : 37777;
     if (File.Exists(localDb)) File.Delete(localDb);
-    using var localStore = SimNeoStore.Open(localDb);
+    using var localStore = DvrNextStore.Open(localDb);
     var local = new DeviceDraft { Name = "DVR Local (teste)", Address = "127.0.0.1", Port = localPort, Username = "admin", Manufacturer = Manufacturer.Dahua, Channels = [new Channel(0, "Entrada"), new Channel(1, "Garagem"), new Channel(2, "Pátio"), new Channel(3, "Recepção")] };
     localStore.InsertBatch([NewDevice.Create(local, "demo")]);
     Console.WriteLine($"Banco local de teste criado: {Path.GetFullPath(localDb)} (porta {localPort})");
@@ -44,6 +44,6 @@ var cloud = new DeviceDraft
     Name = "Câmera Cloud", Address = "TEST-SERIAL-01", Connection = ConnectionMode.P2p, Serial = null, Port = 37777, Username = "admin", Manufacturer = Manufacturer.Dahua,
     Channels = [Ch(0, "Frente"), Ch(1, "Fundos")],
 };
-using var store = SimNeoStore.Open(database);
+using var store = DvrNextStore.Open(database);
 var count = store.InsertBatch([NewDevice.Create(reception, "demo"), NewDevice.Create(storeBranch, "demo"), NewDevice.Create(farm, "demo"), NewDevice.Create(cloud, "demo")]);
 Console.WriteLine($"Banco de demonstração criado com {count} dispositivos: {Path.GetFullPath(database)}");

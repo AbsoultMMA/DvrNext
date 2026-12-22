@@ -6,6 +6,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\SimNeo.Core\SimNeo.Core.csproj" />
+    <ProjectReference Include="..\..\src\DvrNext.Core\DvrNext.Core.csproj" />
   </ItemGroup>
 </Project>

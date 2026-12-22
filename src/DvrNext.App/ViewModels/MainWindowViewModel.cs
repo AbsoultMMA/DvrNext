@@ -1,0 +1,697 @@
+using System.Collections.ObjectModel;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.Data.Sqlite;
+using DvrNext.App.Services;
+using DvrNext.Core;
+using DvrNext.Media;
+
+namespace DvrNext.App.ViewModels;
+
+/// <summary>Estado principal da janela: cadastro, navegação, mosaico ao vivo, preferências e diálogos.</summary>
+public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
+{
+    public const string Version = "0.26.2";
+    private readonly AppOptions _options;
+    private readonly IFilePickerService _filePicker;
+    private readonly StartupService _startup = new();
+    private readonly DeviceSessionManager _manager;
+    private readonly string _executablePath;
+    private readonly string _ffmpegPath;
+    private readonly string _ffprobePath;
+    private readonly string? _mediaError;
+    private List<Device> _allDevices = [];
+    private readonly Dictionary<long, (DeviceConnectionState State, string Message)> _states = [];
+    private readonly Dictionary<long, IReadOnlyList<Channel>> _discovered = [];
+    private Preferences _preferences = new();
+    private (long DeviceId, int Limit)? _pendingBulk;
+    private bool _gpuEnabled;
+    private readonly MosaicSlot[] _slotStates = Enumerable.Range(0, Layouts.Capacity).Select(_ => new MosaicSlot()).ToArray();
+
+    public ObservableCollection<DeviceRowViewModel> Devices { get; } = [];
+    public ObservableCollection<LayoutPresetViewModel> LayoutPresets { get; } = [];
+    public ObservableCollection<LiveSlotViewModel> Slots { get; } = [];
+    public PlaybackViewModel Playback { get; }
+    public DeviceFormViewModel DeviceDialog { get; }
+    public ImportDialogViewModel ImportDialog { get; }
+
+    [ObservableProperty] private string _page = "view";
+    [ObservableProperty] private string _search = "";
+    [ObservableProperty] private bool _busy = true;
+    [ObservableProperty] private string _status = "Carregando cadastro local…";
+    [ObservableProperty] private string _total = "0 dispositivos";
+    [ObservableProperty] private int _selectedIndex = -1;
+    [ObservableProperty] private bool _treeExpanded = true;
+    [ObservableProperty] private string _connectionMessage = "Selecione um dispositivo para conectar.";
+
+    [ObservableProperty] private int _globalQualityIndex;
+    [ObservableProperty] private int _layoutIndex = 1;
+    [ObservableProperty] private int _selectedSlot;
+    [ObservableProperty] private bool _tileExpanded;
+    [ObservableProperty] private bool _isLayoutChooserOpen;
+
+    [ObservableProperty] private bool _optionRestore = true;
+    [ObservableProperty] private bool _optionStartup;
+    [ObservableProperty] private bool _optionGpu = true;
+    [ObservableProperty] private bool _startupSupported;
+    [ObservableProperty] private string _optionsMessage = "";
+    [ObservableProperty] private bool _deleteDialogOpen;
+
+    public bool IsInitialized { get; private set; }
+    public string? InitializationError { get; private set; }
+    public string AppVersion => "v" + Version;
+    public IReadOnlyList<string> QualityOptions { get; } = ["SD", "HD"];
+
+    public bool IsViewPage => Page == "view";
+    public bool IsPlaybackPage => Page == "playback";
+    public bool IsDevicesPage => Page == "devices";
+    public bool IsOptionsPage => Page == "options";
+    public bool HasNoDevices => Devices.Count == 0;
+    public DeviceRowViewModel? SelectedRow => SelectedIndex >= 0 && SelectedIndex < Devices.Count ? Devices[SelectedIndex] : null;
+    public string SelectedName => SelectedRow?.Name ?? "";
+    public string SelectedManufacturer => SelectedRow is { } row ? (row.Device.Config.Manufacturer == Manufacturer.Dahua ? "Intelbras / Dahua" : "Jufeng / Xiongmai") : "";
+    public int LayoutSize => Layouts.Counts[Math.Clamp(LayoutIndex, 0, Layouts.Counts.Length - 1)];
+    public int ActiveVideos => Slots.Count(s => s.IsAssigned);
+    public bool CanCloseSelected => SelectedSlot >= 0 && SelectedSlot < Layouts.Capacity && Slots[SelectedSlot].IsAssigned;
+    public bool CanStopAll => ActiveVideos > 0;
+    public string ExpandButtonText => TileExpanded ? "Mosaico" : "Ampliar";
+    public LayoutPresetViewModel CurrentLayout => LayoutPresets[Math.Clamp(LayoutIndex, 0, LayoutPresets.Count - 1)];
+    public bool CanEditSelected => !Busy && SelectedRow is not null;
+    public string DeleteConfirmationText => $"Excluir “{SelectedName}” do cadastro? Os vídeos deste dispositivo serão encerrados.";
+    public string VersionNote => _mediaError is null ? "" : "Mídia indisponível: " + _mediaError;
+
+    public MainWindowViewModel(AppOptions options, IFilePickerService filePicker)
+    {
+        _options = options;
+        _filePicker = filePicker;
+        _manager = new DeviceSessionManager(GetPassword);
+        _manager.StateChanged += OnManagerStateChanged;
+        _manager.ChannelsDiscovered += OnManagerChannelsDiscovered;
+        try { _ffmpegPath = FfmpegLocator.FindFfmpeg(); _ffprobePath = FfmpegLocator.FindFfprobe(); }
+        catch (Exception ex) { _mediaError = ex.Message; _ffmpegPath = ""; _ffprobePath = ""; }
+        _executablePath = Environment.ProcessPath ?? Environment.GetCommandLineArgs()[0];
+        for (var i = 0; i < Layouts.Counts.Length; i++) LayoutPresets.Add(new LayoutPresetViewModel(i, ChooseLayout));
+        LayoutPresets[1].IsSelected = true;
+        var context = new LiveStreamContext(_manager, GetPassword, () => _ffmpegPath, () => _gpuEnabled);
+        for (var i = 0; i < Layouts.Capacity; i++) Slots.Add(new LiveSlotViewModel(i, context));
+        DeviceDialog = new DeviceFormViewModel(this);
+        ImportDialog = new ImportDialogViewModel(this);
+        Playback = new PlaybackViewModel(GetPassword, _ffmpegPath, _ffprobePath, (name, path) => _filePicker.PickSaveMp4Async(name, path), () => _gpuEnabled);
+        UpdateVisibility();
+        UpdateSelection();
+    }
+
+    public async Task InitializeAsync()
+    {
+        try
+        {
+            var loaded = await Task.Run(LoadInitial);
+            _preferences = loaded.Preferences;
+            _allDevices = loaded.Devices;
+            _gpuEnabled = _preferences.Gpu;
+            OptionRestore = _preferences.Restore;
+            OptionGpu = _preferences.Gpu;
+            StartupSupported = _startup.IsSupported;
+            OptionStartup = StartupSupported && TryStartupEnabled();
+            Status = loaded.Status;
+            RefreshDevices(null);
+            Playback.UpdateDevices(_allDevices);
+            if (_preferences.Restore && !_options.SkipRestore) RestoreView(_preferences.View);
+            Busy = false;
+        }
+        catch (Exception ex)
+        {
+            InitializationError = ex.Message;
+            Status = $"Não foi possível abrir o cadastro local: {ex.Message}";
+            Busy = false;
+        }
+        finally { IsInitialized = true; }
+    }
+
+    private (Preferences Preferences, List<Device> Devices, string Status) LoadInitial()
+    {
+        using var store = DvrNextStore.Open(_options.DatabasePath);
+        Preferences preferences;
+        var status = "Cadastro local pronto.";
+        try { preferences = Preferences.Parse(store.GetSetting("preferences")); }
+        catch { preferences = new Preferences(); status = "As preferências salvas são inválidas; usando os padrões."; }
+        return (preferences, store.List(), status);
+    }
+
+    private bool TryStartupEnabled()
+    {
+        try { return _startup.IsEnabled(_executablePath, _options.DatabasePath); }
+        catch { return false; }
+    }
+
+    public string? GetPassword(long id)
+    {
+        using var store = DvrNextStore.Open(_options.DatabasePath);
+        return store.Password(id);
+    }
+
+    public Device? FindDevice(long id) => _allDevices.FirstOrDefault(d => d.Id == id);
+
+    // ---------- Cadastro / dispositivos ----------
+
+    public void RefreshDevices(long? selectId)
+    {
+        var query = Search.Trim();
+        var filtered = _allDevices.Where(d => query.Length == 0 ||
+            d.Config.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            d.Config.Address.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            (d.Config.Serial?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)).ToList();
+        var wanted = selectId ?? SelectedRow?.Id;
+        Devices.Clear();
+        for (var i = 0; i < filtered.Count; i++)
+        {
+            var row = new DeviceRowViewModel(filtered[i], i, showSerialInEndpoint: true);
+            if (_states.TryGetValue(row.Id, out var state)) row.ApplyState(state.State, state.Message);
+            Devices.Add(row);
+        }
+        var index = wanted is { } id ? Devices.ToList().FindIndex(r => r.Id == id) : -1;
+        if (index < 0 && Devices.Count > 0) index = 0;
+        SelectedIndex = index;
+        Total = $"{_allDevices.Count} dispositivos · {_allDevices.Sum(d => d.Config.Channels.Count)} canais";
+        OnPropertyChanged(nameof(HasNoDevices));
+        UpdateRowsSelection();
+        RaiseSelectionChanged();
+    }
+
+    private void UpdateRowsSelection()
+    {
+        for (var i = 0; i < Devices.Count; i++)
+        {
+            var row = Devices[i];
+            var selected = i == SelectedIndex;
+            row.IsSelected = selected;
+            row.IsExpanded = selected && TreeExpanded;
+        }
+        if (SelectedRow is { } selectedRow && _states.TryGetValue(selectedRow.Id, out var state)) ConnectionMessage = state.Message;
+        else ConnectionMessage = "Selecione um dispositivo para conectar.";
+    }
+
+    private void RaiseSelectionChanged()
+    {
+        OnPropertyChanged(nameof(SelectedRow));
+        OnPropertyChanged(nameof(SelectedName));
+        OnPropertyChanged(nameof(SelectedManufacturer));
+        OnPropertyChanged(nameof(DeleteConfirmationText));
+        OnPropertyChanged(nameof(CanEditSelected));
+    }
+
+    partial void OnSelectedIndexChanged(int value)
+    {
+        UpdateRowsSelection();
+        RaiseSelectionChanged();
+    }
+
+    partial void OnTreeExpandedChanged(bool value) => UpdateRowsSelection();
+
+    partial void OnSearchChanged(string value) => RefreshDevices(SelectedRow?.Id);
+
+    partial void OnBusyChanged(bool value) { DeviceDialog.RefreshCommands(); OnPropertyChanged(nameof(CanEditSelected)); }
+
+    public void OnSidebarDeviceClicked(DeviceRowViewModel row)
+    {
+        var index = Devices.IndexOf(row);
+        if (index < 0) return;
+        SelectedIndex = index;
+        TreeExpanded = true;
+        UpdateRowsSelection();
+        RaiseSelectionChanged();
+        _ = OpenDeviceAsync(row);
+    }
+
+    public void OnSidebarChevronClicked(DeviceRowViewModel row)
+    {
+        var index = Devices.IndexOf(row);
+        if (index < 0) return;
+        if (SelectedIndex == index) TreeExpanded = !TreeExpanded;
+        else { SelectedIndex = index; TreeExpanded = true; UpdateRowsSelection(); RaiseSelectionChanged(); }
+    }
+
+    public void OnSidebarChannelClicked(DeviceRowViewModel row, SidebarChannelViewModel channel)
+    {
+        var index = Devices.IndexOf(row);
+        if (index >= 0 && SelectedIndex != index) { SelectedIndex = index; TreeExpanded = true; UpdateRowsSelection(); RaiseSelectionChanged(); }
+        AssignSlot(row.Device, channel.Number, SelectedSlot);
+    }
+
+    public void OnDeviceRowClicked(DeviceRowViewModel row)
+    {
+        var index = Devices.IndexOf(row);
+        if (index >= 0) SelectedIndex = index;
+    }
+
+    public void OnDeviceRowDoubleClicked(DeviceRowViewModel row)
+    {
+        OnDeviceRowClicked(row);
+        EditSelected();
+    }
+
+    private async Task OpenDeviceAsync(DeviceRowViewModel row)
+    {
+        if (row.State == DeviceConnectionState.Online || (_states.TryGetValue(row.Id, out var known) && known.State == DeviceConnectionState.Online))
+        {
+            var channels = _discovered.TryGetValue(row.Id, out var live) ? live : row.Device.Config.Channels;
+            _pendingBulk = null;
+            FillLayout(row.Device, channels, LayoutSize);
+            return;
+        }
+        _pendingBulk = (row.Id, LayoutSize);
+        _manager.Connect(row.Device);
+        await Task.CompletedTask;
+    }
+
+    private void FillLayout(Device device, IReadOnlyList<Channel> channels, int limit)
+    {
+        var effectiveLimit = Math.Min(limit, LayoutSize);
+        var first = Mosaic.FirstChannels(channels, effectiveLimit);
+        for (var slot = 0; slot < LayoutSize; slot++)
+        {
+            if (slot < first.Count) AssignSlotInternal(device, first[slot].Number, slot);
+            else if (slot < Layouts.Capacity && _slotStates[slot].IsAssigned) CloseSlotInternal(slot);
+        }
+        RaiseLiveDerived();
+    }
+
+    private void AssignSlotInternal(Device device, ushort channelNumber, int slot)
+    {
+        if (slot is < 0 or >= Layouts.Capacity) return;
+        var channel = device.Config.Channels.FirstOrDefault(c => c.Number == channelNumber);
+        if (channel is null) { Status = "Canal não encontrado no cadastro."; return; }
+        _pendingBulk = null;
+        _manager.Connect(device);
+        var mode = GlobalQualityIndex == 1 ? QualityMode.Hd : QualityMode.Sd;
+        var state = _slotStates[slot];
+        state.Assign(new Binding(device.Id, channel.Number, $"{device.Config.Name} · {channel.Name}"), mode);
+        Slots[slot].Start(device, state.Binding!, mode, state.Generation);
+        UpdateVisibility(); UpdateSelection(); RaiseLiveDerived();
+        OnPropertyChanged(nameof(ActiveVideos)); OnPropertyChanged(nameof(CanStopAll)); OnPropertyChanged(nameof(CanCloseSelected));
+    }
+
+    public void AssignSlot(Device device, ushort channelNumber, int slot) => AssignSlotInternal(device, channelNumber, slot);
+
+    private void CloseSlotInternal(int slot)
+    {
+        if (slot is < 0 or >= Layouts.Capacity) return;
+        _pendingBulk = null;
+        _slotStates[slot].Clear();
+        Slots[slot].Stop();
+        UpdateVisibility(); UpdateSelection(); RaiseLiveDerived();
+    }
+
+    public void CloseSlot(int slot)
+    {
+        CloseSlotInternal(slot);
+        OnPropertyChanged(nameof(ActiveVideos)); OnPropertyChanged(nameof(CanStopAll)); OnPropertyChanged(nameof(CanCloseSelected));
+    }
+
+    [RelayCommand] private void CloseSelected() => CloseSlot(SelectedSlot);
+
+    [RelayCommand]
+    private void StopAllSlots()
+    {
+        _pendingBulk = null;
+        for (var i = 0; i < Layouts.Capacity; i++) { _slotStates[i].Clear(); Slots[i].Stop(); }
+        UpdateVisibility(); UpdateSelection(); RaiseLiveDerived();
+        OnPropertyChanged(nameof(ActiveVideos)); OnPropertyChanged(nameof(CanStopAll)); OnPropertyChanged(nameof(CanCloseSelected));
+    }
+
+    public void CloseSlotsForDevice(long deviceId)
+    {
+        for (var i = 0; i < Layouts.Capacity; i++)
+            if (_slotStates[i].Binding is { } binding && binding.Device == deviceId) CloseSlot(i);
+    }
+
+    public void SelectSlot(int slot)
+    {
+        if (slot is < 0 or >= Layouts.Capacity) return;
+        SelectedSlot = slot;
+    }
+
+    [RelayCommand] private void ToggleExpand() => TileExpanded = !TileExpanded;
+
+    partial void OnSelectedSlotChanged(int value)
+    {
+        UpdateVisibility(); UpdateSelection(); RaiseLiveDerived();
+    }
+
+    partial void OnTileExpandedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ExpandButtonText));
+        UpdateVisibility(); UpdateSelection(); RaiseLiveDerived();
+    }
+
+    private void UpdateVisibility()
+    {
+        for (var i = 0; i < Layouts.Capacity; i++)
+            Slots[i].IsVisible = TileExpanded ? i == SelectedSlot : i < LayoutSize;
+    }
+
+    private void UpdateSelection()
+    {
+        for (var i = 0; i < Layouts.Capacity; i++) Slots[i].IsSelected = i == SelectedSlot;
+    }
+
+    private void RaiseLiveDerived()
+    {
+        OnPropertyChanged(nameof(ActiveVideos));
+        OnPropertyChanged(nameof(CanCloseSelected));
+        OnPropertyChanged(nameof(CanStopAll));
+        OnPropertyChanged(nameof(ExpandButtonText));
+    }
+
+    // ---------- Qualidade, layouts e preferências da visualização ----------
+
+    partial void OnGlobalQualityIndexChanged(int value)
+    {
+        var mode = value == 1 ? QualityMode.Hd : QualityMode.Sd;
+        for (var i = 0; i < Layouts.Capacity; i++)
+        {
+            var state = _slotStates[i];
+            if (!state.SetQuality(mode) || state.Binding is not { } binding) continue;
+            var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
+            if (device is not null) Slots[i].Start(device, binding, mode, state.Generation);
+        }
+    }
+
+    partial void OnLayoutIndexChanged(int value)
+    {
+        foreach (var preset in LayoutPresets) preset.IsSelected = preset.Index == value;
+        OnPropertyChanged(nameof(LayoutSize));
+        OnPropertyChanged(nameof(CurrentLayout));
+        UpdateVisibility(); RaiseLiveDerived();
+    }
+
+    [RelayCommand]
+    private void ChooseLayout(int preset)
+    {
+        IsLayoutChooserOpen = false;
+        if (preset < 0 || preset >= Layouts.Counts.Length) return;
+        LayoutIndex = preset;
+        if (SelectedSlot >= LayoutSize) SelectedSlot = 0;
+        TileExpanded = false;
+        UpdateVisibility(); UpdateSelection(); RaiseLiveDerived();
+    }
+
+    [RelayCommand] private void OpenLayoutChooser() => IsLayoutChooserOpen = true;
+    [RelayCommand] private void CloseLayoutChooser() => IsLayoutChooserOpen = false;
+
+    private ViewPreferences SnapshotView()
+    {
+        var slots = new List<SavedSlot?>(Layouts.Capacity);
+        for (var i = 0; i < Layouts.Capacity; i++)
+        {
+            var state = _slotStates[i];
+            var binding = state.Binding;
+            if (binding is null) { slots.Add(null); continue; }
+            var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
+            if (device is null) { slots.Add(null); continue; }
+            slots.Add(new SavedSlot { Device = binding.Device, Address = device.Config.Address, Channel = binding.Channel, Quality = state.Mode.SavedIndex() });
+        }
+        return new ViewPreferences
+        {
+            Quality = (GlobalQualityIndex == 1 ? QualityMode.Hd : QualityMode.Sd).SavedIndex(),
+            Layout = LayoutSize,
+            LayoutPreset = LayoutIndex,
+            Selected = SelectedSlot,
+            Expanded = TileExpanded,
+            Slots = slots,
+        };
+    }
+
+    private void RestoreView(ViewPreferences view)
+    {
+        GlobalQualityIndex = view.ResolvedQuality == QualityMode.Hd ? 1 : 0;
+        LayoutIndex = Math.Clamp(view.Preset(), 0, Layouts.Counts.Length - 1);
+        SelectedSlot = view.SelectedClamped();
+        TileExpanded = view.Expanded;
+        UpdateVisibility(); UpdateSelection();
+        for (var i = 0; i < Math.Min(Layouts.Capacity, view.Slots.Count); i++)
+        {
+            var saved = view.Slots[i];
+            if (saved is null) continue;
+            var device = saved.Resolve(_allDevices);
+            if (device is null) continue;
+            var channel = device.Config.Channels.FirstOrDefault(c => c.Number == saved.Channel);
+            if (channel is null) continue;
+            AssignSlotInternal(device, channel.Number, i);
+        }
+        RaiseLiveDerived();
+    }
+
+    [RelayCommand]
+    private void SaveOptions()
+    {
+        var next = new Preferences { Restore = OptionRestore, Startup = StartupSupported && OptionStartup, Gpu = OptionGpu, View = SnapshotView() };
+        try
+        {
+            var oldStartup = StartupSupported && TryStartupEnabled();
+            var startupChanged = next.Startup != oldStartup;
+            if (startupChanged) _startup.SetEnabled(next.Startup, _executablePath, _options.DatabasePath);
+            try
+            {
+                using var store = DvrNextStore.Open(_options.DatabasePath);
+                store.SetSetting("preferences", next.Serialize());
+            }
+            catch
+            {
+                if (startupChanged) _startup.SetEnabled(oldStartup, _executablePath, _options.DatabasePath);
+                throw;
+            }
+            _preferences = next;
+            ApplyGpu(next.Gpu);
+            OptionsMessage = "Opções salvas. A visualização atual será lembrada ao fechar.";
+        }
+        catch (Exception ex) { OptionsMessage = $"Não foi possível salvar as opções: {ex.Message}"; }
+    }
+
+    private void ApplyGpu(bool enabled)
+    {
+        if (_gpuEnabled == enabled) return;
+        _gpuEnabled = enabled;
+        for (var i = 0; i < Layouts.Capacity; i++)
+        {
+            var state = _slotStates[i];
+            if (state.Binding is not { } binding) continue;
+            var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
+            if (device is null) continue;
+            state.Invalidate();
+            Slots[i].Start(device, binding, state.Mode, state.Generation);
+        }
+    }
+
+    // ---------- Navegação ----------
+
+    partial void OnPageChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsViewPage)); OnPropertyChanged(nameof(IsPlaybackPage)); OnPropertyChanged(nameof(IsDevicesPage)); OnPropertyChanged(nameof(IsOptionsPage));
+        IsLayoutChooserOpen = false;
+        if (value != "playback") Playback.Calendar.Close();
+    }
+
+    private void SetPage(string page) => Page = page;
+    [RelayCommand] private void ShowView() => SetPage("view");
+    [RelayCommand] private void ShowPlayback() => SetPage("playback");
+    [RelayCommand] private void ShowDevices() => SetPage("devices");
+    [RelayCommand] private void ShowOptions() => SetPage("options");
+
+    // ---------- Diálogo de dispositivo / exclusão / importação ----------
+
+    [RelayCommand]
+    private void NewDevice()
+    {
+        if (Busy) return;
+        DeleteDialogOpen = false; ImportDialog.Close();
+        DeviceDialog.OpenNew();
+    }
+
+    [RelayCommand]
+    private void EditSelected()
+    {
+        if (Busy || SelectedRow is not { } row) return;
+        DeleteDialogOpen = false; ImportDialog.Close();
+        DeviceDialog.OpenEdit(row.Device);
+    }
+
+    [RelayCommand]
+    private void RequestDelete()
+    {
+        if (Busy || SelectedRow is null) return;
+        DeviceDialog.Cancel(); ImportDialog.Close();
+        DeleteDialogOpen = true;
+    }
+
+    [RelayCommand]
+    private async Task ConfirmDeleteAsync()
+    {
+        var row = SelectedRow;
+        if (row is null || Busy) { DeleteDialogOpen = false; return; }
+        DeleteDialogOpen = false;
+        var id = row.Id;
+        CloseSlotsForDevice(id);
+        await DisconnectDeviceAsync(id);
+        Busy = true; Status = "Salvando cadastro local…";
+        try
+        {
+            await Task.Run(() => { using var store = DvrNextStore.Open(_options.DatabasePath); store.Delete(id); });
+            _discovered.Remove(id); _states.Remove(id);
+            var list = await Task.Run(() => { using var store = DvrNextStore.Open(_options.DatabasePath); return store.List(); });
+            _allDevices = list;
+            RefreshDevices(null);
+            Playback.UpdateDevices(_allDevices);
+            Status = "Dispositivo excluído do cadastro.";
+        }
+        catch (Exception ex) { Status = FriendlyStorage(ex); }
+        finally { Busy = false; }
+    }
+
+    [RelayCommand] private void CancelDelete() => DeleteDialogOpen = false;
+
+    public async Task DisconnectDeviceAsync(long id)
+    {
+        try { await _manager.DisconnectAsync(id); }
+        catch (Exception ex) { Status = $"Não foi possível desconectar: {ex.Message}"; }
+    }
+
+    public async Task SaveDeviceAsync(long? editId, NewDevice device)
+    {
+        if (editId is { } oldId)
+        {
+            CloseSlotsForDevice(oldId);
+            await DisconnectDeviceAsync(oldId);
+            _discovered.Remove(oldId);
+        }
+        Busy = true; Status = "Salvando cadastro local…";
+        try
+        {
+            var count = await Task.Run(() =>
+            {
+                using var store = DvrNextStore.Open(_options.DatabasePath);
+                return editId is { } id ? store.Update(id, device) : store.InsertBatch([device]);
+            });
+            var list = await Task.Run(() => { using var store = DvrNextStore.Open(_options.DatabasePath); return store.List(); });
+            _allDevices = list;
+            RefreshDevices(editId);
+            Playback.UpdateDevices(_allDevices);
+            Status = $"{count} dispositivo(s) salvo(s).";
+        }
+        catch (Exception ex) { Status = FriendlyStorage(ex); }
+        finally { Busy = false; }
+    }
+
+    [RelayCommand]
+    private async Task BrowseZipAsync()
+    {
+        if (Busy) return;
+        string? picked;
+        try { picked = await _filePicker.PickZipAsync(); }
+        catch (Exception ex) { Status = $"Não foi possível abrir o seletor de arquivos: {ex.Message}"; return; }
+        if (string.IsNullOrWhiteSpace(picked)) return;
+        DeviceDialog.Cancel(); DeleteDialogOpen = false;
+        ImportDialog.Open(picked);
+    }
+
+    [RelayCommand]
+    private async Task ImportAsync()
+    {
+        if (Busy) return;
+        var path = ImportDialog.Path.Trim().Trim('"');
+        if (path.Length == 0) { Status = "Selecione o arquivo ZIP."; return; }
+        var password = ImportDialog.Password;
+        ImportDialog.Password = "";
+        Busy = true; Status = "Salvando cadastro local…";
+        try
+        {
+            var count = await Task.Run(() =>
+            {
+                var devices = SimNextZip.Import(path, password);
+                using var store = DvrNextStore.Open(_options.DatabasePath);
+                return store.InsertBatch(devices);
+            });
+            var list = await Task.Run(() => { using var store = DvrNextStore.Open(_options.DatabasePath); return store.List(); });
+            _allDevices = list;
+            RefreshDevices(null);
+            Playback.UpdateDevices(_allDevices);
+            ImportDialog.Close();
+            Status = $"{count} dispositivo(s) salvo(s).";
+        }
+        catch (Exception ex) { Status = FriendlyStorage(ex); }
+        finally { Busy = false; }
+    }
+
+    [RelayCommand] private void CancelImport() { if (!Busy) ImportDialog.Close(); }
+
+    private static string FriendlyStorage(Exception ex) => ex switch
+    {
+        DeviceValidationException validation => validation.Message,
+        ImportException import => import.Message,
+        InvalidOperationException invalid => invalid.Message,
+        SqliteException { SqliteErrorCode: 19 } => "Já existe um dispositivo com estes dados (endereço, porta, usuário e fabricante).",
+        _ => ex.Message,
+    };
+
+    // ---------- Eventos da sessão de dispositivos ----------
+
+    private void OnManagerStateChanged(DeviceStateChange change) => Dispatcher.UIThread.Post(() => ApplyDeviceState(change));
+
+    private void ApplyDeviceState(DeviceStateChange change)
+    {
+        _states[change.Id] = (change.State, change.Message);
+        var row = Devices.FirstOrDefault(r => r.Id == change.Id);
+        row?.ApplyState(change.State, change.Message);
+        if (change.State is DeviceConnectionState.Error or DeviceConnectionState.Offline && _pendingBulk is { } pending && pending.DeviceId == change.Id)
+            _pendingBulk = null;
+        if (SelectedRow?.Id == change.Id) ConnectionMessage = change.Message;
+    }
+
+    private void OnManagerChannelsDiscovered(long id, IReadOnlyList<Channel> channels) =>
+        Dispatcher.UIThread.Post(() => _ = HandleChannelsDiscoveredAsync(id, channels));
+
+    private async Task HandleChannelsDiscoveredAsync(long id, IReadOnlyList<Channel> channels)
+    {
+        _discovered[id] = channels;
+        try
+        {
+            await Task.Run(() => { using var store = DvrNextStore.Open(_options.DatabasePath); store.SyncChannels(id, channels); });
+            var list = await Task.Run(() => { using var store = DvrNextStore.Open(_options.DatabasePath); return store.List(); });
+            var selected = SelectedRow?.Id;
+            _allDevices = list;
+            RefreshDevices(selected);
+            Playback.UpdateDevices(_allDevices);
+        }
+        catch (Exception ex) { Status = $"Não foi possível sincronizar canais: {ex.Message}"; }
+        if (_pendingBulk is { } pending && pending.DeviceId == id)
+        {
+            _pendingBulk = null;
+            var device = _allDevices.FirstOrDefault(d => d.Id == id);
+            if (device is not null) FillLayout(device, channels, pending.Limit);
+        }
+    }
+
+    // ---------- Salvamento ao fechar ----------
+
+    public void Shutdown()
+    {
+        try
+        {
+            var next = new Preferences { Restore = _preferences.Restore, Startup = _preferences.Startup, Gpu = _preferences.Gpu, View = SnapshotView() };
+            using var store = DvrNextStore.Open(_options.DatabasePath);
+            store.SetSetting("preferences", next.Serialize());
+        }
+        catch { }
+        foreach (var slot in Slots) slot.CancelStreaming();
+        _ = Playback.DisposeAsync().AsTask();
+        _ = _manager.DisposeAsync().AsTask();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var slot in Slots) slot.Dispose();
+        await _manager.DisposeAsync().ConfigureAwait(false);
+        await Playback.DisposeAsync().ConfigureAwait(false);
+    }
+}

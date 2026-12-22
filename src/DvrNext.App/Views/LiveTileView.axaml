@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DvrNext.App.ViewModels"
+             xmlns:controls="using:DvrNext.App.Controls"
+             x:Class="DvrNext.App.Views.LiveTileView"
+             x:DataType="vm:LiveSlotViewModel"
+             IsVisible="{Binding IsVisible}">
+  <UserControl.Styles>
+    <Style Selector="Border.tile.selected">
+      <Setter Property="BorderBrush" Value="#06cb3f" />
+    </Style>
+    <Style Selector="Border.tile:pointerover Border.tileBar">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+  </UserControl.Styles>
+  <Border Classes="tile"
+          Background="#5c6677"
+          BorderBrush="#adb3bd"
+          BorderThickness="1"
+          ClipToBounds="True"
+          Classes.selected="{Binding IsSelected}"
+          PointerPressed="OnTilePressed">
+    <Grid>
+      <controls:VideoSurface Source="{Binding Bitmap}" Margin="1" IsVisible="{Binding IsPlaying}" IsHitTestVisible="False" />
+      <TextBlock Text="{Binding NumberText}" Foreground="#c2c8d0" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowNumber}" />
+      <TextBlock Text="{Binding Status}" Foreground="White" FontSize="13" TextWrapping="Wrap" TextAlignment="Center" Margin="18,10" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowStatus}" />
+      <Border Classes="tileBar" IsVisible="False" VerticalAlignment="Bottom" Height="26" Margin="1,0,1,1" Background="#CC52616a">
+        <Grid ColumnDefinitions="*,Auto,28">
+          <TextBlock Grid.Column="0" Text="{Binding Title}" Foreground="White" FontSize="12" VerticalAlignment="Center" Margin="7,0,0,0" TextTrimming="CharacterEllipsis" />
+          <TextBlock Grid.Column="1" Text="{Binding Details}" Foreground="White" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <Border Grid.Column="2" Background="Transparent" Cursor="Hand" PointerPressed="OnClosePressed">
+            <Path Data="{StaticResource IconClose}" Stroke="White" StrokeThickness="1.6" StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="12" Height="12" Stretch="Uniform" />
+          </Border>
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</UserControl>
