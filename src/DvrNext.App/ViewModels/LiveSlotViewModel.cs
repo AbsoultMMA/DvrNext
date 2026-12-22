@@ -114,10 +114,10 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                 var password = _context.PasswordProvider(device.Id) ?? throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
                 var ip = await DeviceEndpoints.ResolveAsync(device.Config, ct).ConfigureAwait(false);
                 var url = RtspUrls.Live(new System.Net.IPEndPoint(ip, 554), device.Config.Username, password, channel, quality == QualityMode.Hd);
-                var frames = new VideoFrameBuffer();
                 // O RtspVideoPlayer resolve o método (D3D11VA/VAAPI/CUDA/QSV) e tenta CPU de novo em caso de falha.
                 var useGpu = gpu;
                 await using var player = new RtspVideoPlayer(_context.FfmpegPath(), url, useGpu, playback: false, generation: generation);
+                var frames = player.Frames;
                 player.Started += info =>
                 {
                     PostIfCurrent(cts, () =>

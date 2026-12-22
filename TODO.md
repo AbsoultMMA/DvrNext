@@ -32,7 +32,7 @@ Atualizado em 2026-12-22 (continuação Linux). Legenda: `[x]` concluído, `[ ]`
 ## 3. Núcleo e funcionalidades
 
 - [ ] **Cloud/P2P por serial**: não implementado (o upstream usa a DLL proprietária `libt2u.dll`). Avaliar implementação legal/alternativa ou remover os campos de serial da interface e documentar claramente.
-- [ ] Validar com DVRs reais Intelbras/Dahua (legado e DHIP): canais, keep-alive, busca/gravação, playback, exportação, SD/HD, aceleração GPU e reconexão. **Parcial:** em DVR Dahua real foram confirmados login legado, 32 canais, keep-alive e RTSP ao vivo HD/SD com CPU e VAAPI; corrigido `-rw_timeout` (opção removida no FFmpeg 8 que fazia o app reportar "Stream não encontrado"); faltam DHIP, busca/gravação, playback, exportação e reconexão.
+- [ ] Validar com DVRs reais Intelbras/Dahua (legado e DHIP): canais, keep-alive, busca/gravação, playback, exportação, SD/HD, aceleração GPU e reconexão. **Parcial:** em DVR Dahua real foram confirmados login legado, 32 canais, keep-alive, RTSP ao vivo HD/SD com CPU e VAAPI e a renderização de 4 canais na interface; corrigidos `-rw_timeout` (opção removida no FFmpeg 8 que fazia o app reportar "Stream não encontrado") e o frame buffer errado no tile ao vivo (tela preta); faltam DHIP, busca/gravação, playback, exportação e reconexão.
 - [ ] Vídeo Jufeng/Xiongmai: hoje só login/canais/keep-alive (como no upstream). Avaliar suporte a RTSP/reprodução.
 - [ ] Exportação MP4: validar DAR 16:9 (VUI/SAR) em VLC/players, H.264 e H.265; áudio não faz parte do escopo atual; testar arquivos >4 GB e caminhos UNC.
 - [ ] Reprodução: validar troca de canal, fim do trecho, pausa/seek e velocidades 1×–16× em DVR real; revisar sincronização da linha do tempo e eventos de erro.

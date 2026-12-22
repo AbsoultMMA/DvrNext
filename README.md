@@ -100,7 +100,7 @@ dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj -c Release
 - **Cloud/P2P por serial não implementado**: o upstream usa a DLL proprietária `libt2u.dll`, que não é redistribuída aqui. Os campos Serial e a importação de dispositivos Cloud são aceitos, mas conectar por serial mostra uma mensagem pedindo IP/domínio.
 - **Vídeo apenas para Intelbras/Dahua**, como no upstream; Jufeng/Xiongmai tem login, consulta de canais e keep-alive.
 - Pipeline com processos filhos `ffmpeg`/`ffprobe` (LGPL, build BtbN compartilhada no Windows e estática no Linux) em vez de FFmpeg em processo.
-- **Validação com DVR real é parcial**: login legado, descoberta de canais/keep-alive e RTSP ao vivo HD/SD (CPU e VAAPI) foram confirmados em um DVR Dahua; o DVR sintético cobre o restante (buscas de gravação, fluxos), mas ainda faltam DHIP, playback/exportação/reconexão em DVR real e câmeras Jufeng.
+- **Validação com DVR real é parcial**: login legado, descoberta de canais/keep-alive, RTSP ao vivo HD/SD (CPU e VAAPI) e a renderização de 4 canais simultâneos na interface foram confirmados em um DVR Dahua; o DVR sintético cobre o restante (buscas de gravação, fluxos), mas ainda faltam DHIP, playback/exportação/reconexão em DVR real e câmeras Jufeng.
 - **Validado em Windows x64 e Linux x64** (build, 52 testes e capturas via Xvfb/X11). Ainda faltam: QA manual da interface em Wayland nativo e escalas DPI 125/150%, teste interativo de seleção de arquivos (`StorageProvider`) em X11/Wayland/Flatpak, validação completa em DVR real e instaladores MSIX/Inno/.deb/AppImage assinados.
 - **Credenciais fora do Windows**: usam AES-256-GCM com chave local em `credential.key` (`chmod 600`), sem Secret Service/libsecret nem Keychain do macOS.
 
