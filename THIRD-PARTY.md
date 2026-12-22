@@ -9,10 +9,11 @@ Este projeto é um port derivado do SIMNeo 0.26.2 (AGPL-3.0-only) e mantém a me
 
 ## FFmpeg 8.1 (LGPL)
 
-- Build: `ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip`, distribuição BtbN/FFmpeg-Builds.
+- Builds: `ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip` (Windows) e `ffmpeg-n8.1-latest-linux64-lgpl-8.1.tar.xz` (Linux, estático), distribuição BtbN/FFmpeg-Builds.
 - Origem: https://github.com/BtbN/FFmpeg-Builds e https://ffmpeg.org/download.html
-- Os binários `ffmpeg.exe`, `ffprobe.exe` e DLLs são carregados como processos separados e podem ser substituídos por
-  versões compatíveis. A licença acompanha `third_party/ffmpeg/win-x64/LICENSE.txt` e é copiada para `ffmpeg/LICENSE.txt`.
+- Os binários `ffmpeg.exe`/`ffprobe.exe` (com DLLs) no Windows e `ffmpeg`/`ffprobe` no Linux são carregados como processos
+  separados e podem ser substituídos por versões compatíveis. A licença acompanha `third_party/ffmpeg/win-x64/LICENSE.txt`
+  e `third_party/ffmpeg/linux-x64/LICENSE.txt`, sendo copiada para `ffmpeg/LICENSE.txt` no pacote.
 
 ## Pacotes NuGet
 

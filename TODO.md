@@ -1,19 +1,21 @@
 # DvrNext — Lista de TO-DO
 
-Atualizado em 2026-12-22. Legenda: `[x]` concluído, `[ ]` pendente. O foco imediato é continuar no Linux.
+Atualizado em 2026-12-22 (continuação Linux). Legenda: `[x]` concluído, `[ ]` pendente.
 
 ## 1. Linux (próximo passo)
 
-- [ ] Compilar e executar em Linux x64: `dotnet build DvrNext.slnx -c Release` e `dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj` (o código já usa `.NET 10`, Avalonia 12 e FluentAvaloniaUI 3.1; ainda não houve build Linux).
-- [ ] Validar a interface FluentAvaloniaUI em X11 e Wayland: fontes (`Segoe UI Variable Text` não existe no Linux; cair para `Inter`/`Noto Sans`), ícones de `FANavigationView`, escala DPI (100/125/150%), janela mínima 1000×660 e tela 1366×768.
-- [ ] FFmpeg no Linux: testar `ffmpeg`/`ffprobe` do `PATH`, `DVRNEXT_FFMPEG`/`DVRNEXT_FFPROBE` e criar `scripts/fetch-ffmpeg.sh` (build Linux) ou instruções por distro. Confirmar os mesmos argumentos (`rawvideo bgra`, `-progress`, `h264_metadata`/`hevc_metadata`) e gerar os `ffmpeg/LICENSE.txt` do pacote Linux.
-- [ ] Aceleração por GPU: hoje o toggle passa `-hwaccel d3d11va` (só Windows). Implementar VAAPI/NVDEC/QSV no Linux (ou desabilitar o toggle/forçar CPU no Linux até existir) e validar fallback para CPU.
-- [ ] Credenciais fora do Windows: `AesFileCredentialProtector` já funciona com `credential.key`, mas revisar permissão `chmod 600` e, para produção, integrar Secret Service/libsecret (ou avisar claramente que a chave é local). Testar leitura de banco existente.
-- [ ] Caminhos: confirmar `DvrNextPaths` em Linux (`~/.local/share/dvrnext/dvrnext.db`, respeitando `XDG_DATA_HOME`) e macOS (`~/Library/Application Support/DvrNext`). Avaliar migração automática de um banco SIMNeo legado.
-- [ ] Inicialização automática: `StartupService` usa o Registro do Windows. Implementar `~/.config/autostart/dvrnext.desktop` no Linux e LaunchAgent no macOS; trocar o texto "Iniciar com o Windows" por "Iniciar com o sistema" quando não estiver no Windows.
-- [ ] Testar `StorageProvider` (seleção de ZIP e salvamento MP4) no Linux; validar arraste/solta futuro, permissões Flatpak/sandbox e `--db` relativo.
-- [ ] Testar `--screenshot` (Skia em X11/Wayland) e todos os cenários de QA no Linux; atualizar capturas se a fonte/layout mudar.
-- [ ] Empacotar `linux-x64` self-contained (`tar.gz`, `.deb`/AppImage futuramente) e testar em máquina limpa sem .NET instalado.
+- [x] Compilar e executar em Linux x64: `dotnet build DvrNext.slnx -c Release` (0 avisos) e 50 testes passando. Validação feita com .NET SDK 11.0.101 e alvo `net10.0`; como havia só o runtime 11, a execução usou `DOTNET_ROLL_FORWARD=Major`.
+- [x] Fonte com fallback multiplataforma (`Inter`, `Noto Sans`, `DejaVu Sans`) e captura validada em X11/Xvfb.
+- [ ] Validar a interface FluentAvaloniaUI em Wayland nativo e escalas DPI 100/125/150%, janela mínima 1000×660 e tela 1366×768 (a captura padrão 1240×740 foi conferida em Xvfb).
+- [x] FFmpeg no Linux: `FfmpegLocator` testa `PATH` e `DVRNEXT_FFMPEG`/`DVRNEXT_FFPROBE`; `scripts/fetch-ffmpeg.sh` baixa o build BtbN 8.1 LGPL estático para `third_party/ffmpeg/linux-x64` (validado, com `LICENSE.txt`); `DvrNext.App.csproj` copia `ffmpeg/` para a saída; mesmos argumentos (`rawvideo bgra`, `-progress`, `h264_metadata`/`hevc_metadata`) cobertos pelos testes.
+- [x] Aceleração por GPU: `HardwareAcceleration` resolve D3D11VA (Windows), VAAPI/CUDA/QSV (Linux) e VideoToolbox (macOS), com `DVRNEXT_HWACCEL=auto|vaapi|cuda|qsv|none`; `RtspVideoPlayer` refaz em CPU quando a GPU falha antes do primeiro quadro; decodificação VAAPI validada localmente e fallback coberto por teste.
+- [x] Credenciais fora do Windows: `AesFileCredentialProtector` grava `credential.key` com `chmod 600` e reforça a permissão em chaves existentes; limitação da chave local documentada na interface, README e NOTICE. Integração com Secret Service/libsecret/Keychain fica para o futuro.
+- [x] Caminhos: `DvrNextPaths` confirmado para Linux (`$XDG_DATA_HOME/dvrnext`, padrão `~/.local/share/dvrnext`) e macOS (`~/Library/Application Support/DvrNext`), com testes; `--db` relativo resolve pelo diretório atual.
+- [ ] Migração assistida de banco SIMNeo legado (`simneo.db`): opção explícita de abrir/copiar com backup (o esquema v4 continua compatível; hoje só é possível apontar `--db` manualmente).
+- [x] Inicialização automática: `~/.config/autostart/dvrnext.desktop` no Linux (respeitando `XDG_CONFIG_HOME`) e LaunchAgent `com.dvrnext.app` no macOS; texto da opção virou "Iniciar com o sistema"; testes incluídos.
+- [ ] Testar `StorageProvider` (seleção de ZIP e salvamento MP4) interativamente em X11/Wayland; validar permissões Flatpak/sandbox. Arrastar/soltar continua fora do escopo.
+- [x] Testar `--screenshot` (Skia em X11/Xvfb) e cenários de QA no Linux; capturas atualizadas em `docs/screenshots`.
+- [ ] Empacotar: `scripts/publish.sh` gera `linux-x64` self-contained (`tar.gz` + `.sha256`, FFmpeg e licenças incluídos); falta testar em máquina limpa sem .NET e criar `.deb`/AppImage.
 
 ## 2. FluentAvaloniaUI e interface
 
@@ -42,13 +44,13 @@ Atualizado em 2026-12-22. Legenda: `[x]` concluído, `[ ]` pendente. O foco imed
 ## 4. Qualidade, CI e entrega
 
 - [x] Rebrand completo para DvrNext: solução, projetos, namespaces, `DvrNext.exe`, caminhos, chave de inicialização, novo ícone/logo e banco padrão.
-- [x] Build Release com zero avisos; 44 testes passando; smoke test do ZIP win-x64 publicado.
-- [x] QA visual por cenários e capturas em `docs/screenshots`.
+- [x] Build Release com zero avisos; 50 testes passando; smoke test do ZIP win-x64 publicado.
+- [x] QA visual por cenários e capturas em `docs/screenshots` (atualizadas com o build Linux).
 - [x] Repositório privado `AbsoultMMA/DvrNext` criado e código enviado.
-- [ ] CI GitHub Actions: `windows-latest` e `ubuntu-latest` com `dotnet test`, build Release e upload de artefatos; cache NuGet; publicar screenshots.
-- [ ] Revisar cobertura de testes e adicionar testes para caminhos novos de Linux (autostart, credenciais, paths).
+- [x] CI GitHub Actions (`.github/workflows/ci.yml`): `ubuntu-latest` e `windows-latest` com cache NuGet, `dotnet build`/`dotnet test` e publicação de artefatos `linux-x64`/`win-x64`. Primeira execução no GitHub ainda a conferir.
+- [x] Revisão de cobertura: testes adicionados para autostart Linux/macOS, permissões `credential.key`, caminhos XDG, aceleração por GPU e fallback CPU (50 no total).
 - [ ] Análise de segurança: revisar logs sem credenciais, timeout de rede, validação XML/ZIP, permissões de `credential.key`, DPAPI vs AES.
 - [ ] Instaladores: MSIX/Inno Setup no Windows; `.deb`/AppImage no Linux; assinatura de código.
-- [ ] README/TODO mantidos a cada mudança; política de releases e licenças (AGPL-3.0 do upstream, MIT de Avalonia/FluentAvaloniaUI, LGPL do FFmpeg).
-- [ ] Verificar a compatibilidade de `FluentAvaloniaUI 3.1.0` (compilado contra Avalonia 12.1.0) com Avalonia 12.2.2 em Linux e Windows; alinhar versões se surgirem avisos/erros.
+- [x] README/TODO/NOTICE/THIRD-PARTY mantidos a cada mudança; política de releases e licenças (AGPL-3.0 do upstream, MIT de Avalonia/FluentAvaloniaUI, LGPL do FFmpeg).
+- [ ] Verificar a compatibilidade de `FluentAvaloniaUI 3.1.0` (compilado contra Avalonia 12.1.0) com Avalonia 12.2.2 em Linux e Windows; alinhar versões se surgirem avisos/erros (Linux compilou e rodou sem avisos; falta revalidar o pacote Windows após as mudanças).
 - [ ] Remover artefatos de build/debug antigos (`SimNeo.Avalonia.exe` em `bin` local não é versionado) e manter `.gitignore` para `dist/`, `artifacts/` e FFmpeg baixado.

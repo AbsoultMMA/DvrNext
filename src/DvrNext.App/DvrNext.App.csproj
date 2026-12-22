@@ -29,4 +29,9 @@
     <None Include="..\..\third_party\ffmpeg\win-x64\bin\*.dll" Link="ffmpeg\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\third_party\ffmpeg\win-x64\LICENSE.txt" Link="ffmpeg\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup Condition="Exists('..\..\third_party\ffmpeg\linux-x64\bin\ffmpeg')">
+    <None Include="..\..\third_party\ffmpeg\linux-x64\bin\ffmpeg" Link="ffmpeg\ffmpeg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\third_party\ffmpeg\linux-x64\bin\ffprobe" Link="ffmpeg\ffprobe" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\third_party\ffmpeg\linux-x64\LICENSE.txt" Link="ffmpeg\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

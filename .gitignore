@@ -4,6 +4,8 @@ obj/
 *.user
 artifacts/
 third_party/ffmpeg/win-x64/
+third_party/ffmpeg/linux-x64/
+third_party/ffmpeg/linux-arm64/
 third_party/ffmpeg/*.zip
 upstream-simneo/
 dist/

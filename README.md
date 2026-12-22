@@ -7,26 +7,43 @@
 
 ## Estado atual
 
-- **Interface FluentAvaloniaUI**: `FluentAvaloniaTheme` com acento verde próprio, `FANavigationView` com quatro seções (Visualização, Reprodução, Dispositivos, Opções), cartões, diálogos e botões de acento, calendário e linha do tempo redesenhados.
-- **Renomeação completa**: solução `DvrNext.slnx`, projetos `DvrNext.App`, `DvrNext.Core`, `DvrNext.Media` e `DvrNext.Tests`, executável `DvrNext.exe`, novo ícone/logo, banco padrão `%LOCALAPPDATA%\DvrNext\dvrnext.db` no Windows e `~/.local/share/dvrnext/dvrnext.db` em Linux.
+- **Interface FluentAvaloniaUI**: `FluentAvaloniaTheme` com acento verde próprio, `FANavigationView` com quatro seções (Visualização, Reprodução, Dispositivos, Opções), cartões, diálogos e botões de acento, calendário e linha do tempo redesenhados. A fonte usa fallback multiplataforma (`Segoe UI Variable Text`, `Segoe UI`, `Inter`, `Noto Sans`, `DejaVu Sans`).
+- **Renomeação completa**: solução `DvrNext.slnx`, projetos `DvrNext.App`, `DvrNext.Core`, `DvrNext.Media` e `DvrNext.Tests`, executável `DvrNext`, novo ícone/logo, banco padrão `%LOCALAPPDATA%\DvrNext\dvrnext.db` no Windows, `~/.local/share/dvrnext/dvrnext.db` no Linux (respeitando `XDG_DATA_HOME`) e `~/Library/Application Support/DvrNext` no macOS.
 - **Cadastro de dispositivos**: IP/domínio, campos de serial Cloud/P2P, Intelbras/Dahua e Jufeng/Xiongmai, teste de conexão com contagem de canais, edição, exclusão, busca e keep-alive.
-- **Visualização ao vivo**: 18 layouts (grade de 1 a 64, destaque e faixa inferior), SD/HD, Ampliar/Mosaico, fechar canal, parar todos, reconexão com backoff, fallback HD→SD e GPU D3D11VA com fallback para CPU.
+- **Visualização ao vivo**: 18 layouts (grade de 1 a 64, destaque e faixa inferior), SD/HD, Ampliar/Mosaico, fechar canal, parar todos, reconexão com backoff, fallback HD→SD e aceleração por GPU com fallback automático para CPU (D3D11VA no Windows; VAAPI/CUDA/QSV no Linux; VideoToolbox no macOS).
 - **Reprodução**: busca de gravações por câmera, dia e período; linha do tempo desenhada; clique para buscar; Reproduzir/Pausar/Parar; velocidades 1×, 2×, 4×, 8× e 16× via proxy RTSP que injeta `Scale` no PLAY.
 - **Exportação MP4**: cópia direta sem recodificar, normalização de proporção para 16:9 (VUI/SAR via `h264_metadata`/`hevc_metadata` + `-aspect`), progresso, cancelamento e validação de conclusão.
 - **Importação do SIM Next**: ZIP com exatamente um XML, senha legada AES-256-CBC, `EncryptedPassword`, limites de tamanho, DTD bloqueado e inserção atômica.
-- **Persistência**: SQLite no mesmo esquema v4 do SIMNeo (migrações v1→v4, WAL, chave `preferences`). No Windows a senha usa DPAPI; fora do Windows, AES-256-GCM com arquivo de chave local.
-- **44 testes automatizados** passando, build com zero avisos e cenários de QA visual (`--scenario`, `--screenshot`, `--smoke-test`).
+- **Persistência**: SQLite no mesmo esquema v4 do SIMNeo (migrações v1→v4, WAL, chave `preferences`). No Windows a senha usa DPAPI; fora dele, AES-256-GCM com arquivo de chave local `credential.key` com permissão `600` (reforçada na leitura).
+- **Inicialização automática**: Registro no Windows, `~/.config/autostart/dvrnext.desktop` no Linux (respeitando `XDG_CONFIG_HOME`) e LaunchAgent no macOS.
+- **Linux/macOS**: compila, testa e empacota em Linux (`scripts/fetch-ffmpeg.sh`, `scripts/publish.sh`); CI em `ubuntu-latest` e `windows-latest`.
+- **50 testes automatizados** passando, build com zero avisos e cenários de QA visual (`--scenario`, `--screenshot`, `--smoke-test`).
 
-## Continuando no Linux
+## Executar no Linux
 
-Veja a lista completa em **[TODO.md](TODO.md)**. Resumo do que falta para o Linux:
+Requisitos: .NET SDK 10 ou superior (o projeto tem como alvo `net10.0`) e `ffmpeg`/`ffprobe`. Neste ambiente o build e os testes foram validados com o SDK 11.0.101; como só havia o runtime 11 instalado, a execução usou `DOTNET_ROLL_FORWARD=Major`.
 
-- Compilar e rodar `dotnet build DvrNext.slnx` / `dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj` em Linux x64 e validar a interface FluentAvaloniaUI em X11/Wayland (fontes, ícones, escala).
-- FFmpeg do sistema: o `FfmpegLocator` já procura `ffmpeg`/`ffprobe` no `PATH` ou nas variáveis `DVRNEXT_FFMPEG` / `DVRNEXT_FFPROBE`. O pacote publicado até agora é **win-x64** e traz FFmpeg do Windows; não use essa pasta no Linux.
-- Aceleração de vídeo: a opção GPU hoje passa `-hwaccel d3d11va` (Windows). No Linux será necessário suportar VAAPI/NVDEC/QSV ou deixar o toggle fixo em CPU até implementar.
-- Credenciais: fora do Windows o código já usa `AesFileCredentialProtector` (chave local `credential.key`). Para produção, integrar Secret Service/libsecret ou qualificar a limitação de segurança.
-- Inicialização automática: `StartupService` usa o Registro do Windows. Implementar `~/.config/autostart/dvrnext.desktop` no Linux e LaunchAgent no macOS, ajustando o texto da opção.
-- Diálogos nativos de arquivo (`StorageProvider`), empacotamento `linux-x64` (tar.gz/AppImage) e CI em `ubuntu-latest`.
+Instale o FFmpeg pela sua distribuição (Arch: `sudo pacman -S ffmpeg`; Debian/Ubuntu: `sudo apt install ffmpeg`; Fedora: `sudo dnf install ffmpeg`) ou baixe um build LGPL estático para `third_party/ffmpeg/linux-x64/bin`:
+
+```bash
+./scripts/fetch-ffmpeg.sh                 # baixa FFmpeg 8.1 LGPL (BtbN) e LICENSE.txt
+dotnet build DvrNext.slnx -c Release
+dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj -c Release
+dotnet src/DvrNext.App/bin/Release/net10.0/DvrNext.dll --db /tmp/dvrnext-teste.db
+```
+
+O aplicativo procura o FFmpeg em `DVRNEXT_FFMPEG`/`DVRNEXT_FFPROBE`, na pasta `ffmpeg/` ao lado do executável e por último no `PATH`. A aceleração por GPU usa `DVRNEXT_HWACCEL=auto|vaapi|cuda|qsv|none` (padrão `auto`: VAAPI/CUDA quando o FFmpeg e o dispositivo existem; qualquer falha antes do primeiro quadro refaz a decodificação em CPU).
+
+Para capturar telas ou rodar os cenários de QA sem abrir janela no desktop:
+
+```bash
+export DOTNET_ROLL_FORWARD=Major   # apenas se só houver runtime 11+ instalado
+xvfb-run -a -s '-screen 0 1920x1080x24' dotnet src/DvrNext.App/bin/Release/net10.0/DvrNext.dll \
+  --db /tmp/dvrnext-qa/demo.db --no-restore --scenario view --screenshot /tmp/view.png --smoke-test
+./scripts/publish.sh                # gera dist/DvrNext-0.26.2-linux-x64.tar.gz + .sha256
+```
+
+Para testar sem tocar no banco real, use `--db /caminho/teste.db`. Opções de linha de comando: `--db <arquivo>`, `--no-restore`, `--smoke-test`, `--screenshot <png>` e `--scenario <nome>` (`view`, `layout`, `layout-highlight`, `playback`, `calendar`, `devices`, `options`, `device-dialog`, `edit-dialog`, `device-dialog-both`, `import-dialog`, `delete-dialog`, `export-dialog`, `connect`).
 
 ## Executar no Windows
 
@@ -38,11 +55,9 @@ Para testar sem tocar no banco real:
 .\DvrNext.exe --db C:\caminho\teste.db
 ```
 
-Opções de linha de comando: `--db <arquivo>`, `--no-restore`, `--smoke-test`, `--screenshot <png>` e `--scenario <nome>` (QA: `view`, `layout`, `layout-highlight`, `playback`, `calendar`, `devices`, `options`, `device-dialog`, `edit-dialog`, `device-dialog-both`, `import-dialog`, `delete-dialog`, `export-dialog`, `connect`).
-
 ## Compilar, testar e publicar
 
-Requisitos: .NET SDK 10 (testado com 10.0.405).
+Requisitos: .NET SDK 10 (testado com 10.0.405 no Windows e 11.0.101 no Linux).
 
 ```powershell
 .\scripts\fetch-ffmpeg.ps1          # baixa FFmpeg 8.1 LGPL shared (BtbN) para third_party\ffmpeg\win-x64
@@ -51,7 +66,14 @@ dotnet test tests\DvrNext.Tests\DvrNext.Tests.csproj -c Release
 .\scripts\publish.ps1               # gera dist\DvrNext-0.26.2-win-x64 e o ZIP
 ```
 
-`DVRNEXT_FFMPEG` e `DVRNEXT_FFPROBE` podem apontar para binários próprios; sem eles o app procura `ffmpeg\` ao lado do executável e depois no `PATH`.
+```bash
+./scripts/fetch-ffmpeg.sh           # baixa FFmpeg 8.1 LGPL estático (BtbN) para third_party/ffmpeg/linux-x64
+dotnet build DvrNext.slnx -c Release
+dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj -c Release
+./scripts/publish.sh                # gera dist/DvrNext-0.26.2-linux-x64.tar.gz e .sha256
+```
+
+`DVRNEXT_FFMPEG` e `DVRNEXT_FFPROBE` podem apontar para binários próprios; sem eles o app procura `ffmpeg/` ao lado do executável (ou `ffmpeg\` no Windows) e depois no `PATH`.
 
 ## Uso rápido
 
@@ -77,29 +99,30 @@ dotnet test tests\DvrNext.Tests\DvrNext.Tests.csproj -c Release
 
 - **Cloud/P2P por serial não implementado**: o upstream usa a DLL proprietária `libt2u.dll`, que não é redistribuída aqui. Os campos Serial e a importação de dispositivos Cloud são aceitos, mas conectar por serial mostra uma mensagem pedindo IP/domínio.
 - **Vídeo apenas para Intelbras/Dahua**, como no upstream; Jufeng/Xiongmai tem login, consulta de canais e keep-alive.
-- Pipeline com processos filhos `ffmpeg.exe`/`ffprobe.exe` (LGPL, build BtbN compartilhada) em vez de FFmpeg em processo.
+- Pipeline com processos filhos `ffmpeg`/`ffprobe` (LGPL, build BtbN compartilhada no Windows e estática no Linux) em vez de FFmpeg em processo.
 - **Não foi testado com DVR/câmeras reais**; a validação usa DVR sintético (login binário legado, canais, keep-alive, buscas de gravação), amostras H.264 sintéticas, remux real e capturas do app.
-- **Somente Windows x64 foi compilado, publicado e testado** até agora. O código usa Avalonia/FluentAvaloniaUI multiplataforma, mas faltam os itens de Linux listados no [TODO.md](TODO.md).
+- **Validado em Windows x64 e Linux x64** (build, 50 testes e capturas via Xvfb/X11). Ainda faltam: QA manual da interface em Wayland nativo e escalas DPI 125/150%, teste interativo de seleção de arquivos (`StorageProvider`) em X11/Wayland/Flatpak, validação em DVR real e instaladores MSIX/Inno/.deb/AppImage assinados.
+- **Credenciais fora do Windows**: usam AES-256-GCM com chave local em `credential.key` (`chmod 600`), sem Secret Service/libsecret nem Keychain do macOS.
 
 ## Arquitetura
 
 | Projeto | Responsabilidade |
 | --- | --- |
 | `src/DvrNext.Core` | Modelos e validações, `Stamp`, layouts, preferências, SQLite, DPAPI/AES, importação ZIP/XML, clientes Dahua/DHIP e DVRIP, sessões e gateway de gravações. |
-| `src/DvrNext.Media` | URLs RTSP, buffer de quadros, proxy `Scale`, player FFmpeg (processo filho), argumentos e exportador MP4. |
-| `src/DvrNext.App` | Aplicativo Avalonia: shell `FANavigationView`, páginas, diálogos, ViewModels, `MosaicPanel`, `TimelineControl`, `VideoSurface`, sessões de dispositivo. |
-| `tests/DvrNext.Tests` | Testes xUnit (domínio, storage, importação, protocolos, mídia e fluxos de ViewModel). |
+| `src/DvrNext.Media` | URLs RTSP, buffer de quadros, proxy `Scale`, player FFmpeg (processo filho), localização do FFmpeg, aceleração por GPU (`HardwareAcceleration`) e exportador MP4. |
+| `src/DvrNext.App` | Aplicativo Avalonia: shell `FANavigationView`, páginas, diálogos, ViewModels, `MosaicPanel`, `TimelineControl`, `VideoSurface`, sessões de dispositivo e serviços de inicialização automática e seleção de arquivos. |
+| `tests/DvrNext.Tests` | Testes xUnit (domínio, storage, importação, protocolos, mídia, fluxos de ViewModel e plataforma: autostart, paths, permissões). |
 | `tools/SeedDemo`, `tools/FakeDvr` | Banco de demonstração/cópia local e DVR sintético para QA. |
 
-Fluxo ao vivo: `DeviceSessionManager` abre a sessão de canais/keep-alive → `LiveSlotViewModel` gera a URL `rtsp://usuario:senha@ip:554/cam/realmonitor?channel=N&subtype=...` → `RtspVideoPlayer` inicia o FFmpeg com saída `rawvideo bgra` e publica em `VideoFrameBuffer` → o timer da janela copia para `WriteableBitmap` e redesenha `VideoSurface`.
+Fluxo ao vivo: `DeviceSessionManager` abre a sessão de canais/keep-alive → `LiveSlotViewModel` gera a URL `rtsp://usuario:senha@ip:554/cam/realmonitor?channel=N&subtype=...` → `RtspVideoPlayer` resolve a aceleração (`HardwareAcceleration.Resolve`), inicia o FFmpeg com saída `rawvideo bgra` e publica em `VideoFrameBuffer` → o timer da janela copia para `WriteableBitmap` e redesenha `VideoSurface`.
 
 Fluxo de reprodução: `ArchiveGateway` consulta `mediaFileFind` no DVR → `PlaybackViewModel` desenha os segmentos e chama `RtspVideoPlayer` na URL `/cam/playback?channel=...&starttime=...&endtime=...` (com `RtspSpeedProxy` local quando a velocidade é maior que 1×). O FFmpeg informa o progresso em `-progress`; pausa interrompe a leitura do pipe e o backpressure pausa o processo. A exportação usa o FFmpeg para copiar o stream RTSP para MP4 e normaliza o aspecto.
 
 ## Testes e QA
 
-- `tests/DvrNext.Tests`: 44 testes (domínio, storage, importação, protocolos com servidores TCP sintéticos, mídia com amostras H.264 geradas via FFmpeg local, fluxos de ViewModel e DVR sintético).
+- `tests/DvrNext.Tests`: 50 testes (domínio, storage, importação, protocolos com servidores TCP sintéticos, mídia com amostras H.264 geradas via FFmpeg local — incluindo fallback GPU→CPU —, fluxos de ViewModel, DVR sintético e plataforma: autostart XDG, permissões da chave AES e caminhos XDG).
 - Cenários de QA: `--scenario <nome> --screenshot <arquivo.png> --smoke-test`.
-- Para o cenário `connect` (DVR sintético):
+- Para o cenário `connect` (DVR sintético), no Windows:
 
 ```powershell
 dotnet run --project tools\SeedDemo\SeedDemo.csproj -- --local artifacts\demo\fake-dvr.db 37777
@@ -107,11 +130,13 @@ Start-Process tools\FakeDvr\bin\Debug\net10.0\FakeDvr.exe -ArgumentList "--port"
 .\DvrNext.exe --db artifacts\demo\fake-dvr.db --no-restore --scenario connect --screenshot connect.png --smoke-test
 ```
 
+No Linux (Xvfb): use `dotnet run --project tools/SeedDemo/SeedDemo.csproj -- --local artifacts/demo/fake-dvr.db 37777`, inicie `tools/FakeDvr` em segundo plano e execute o app com `xvfb-run -a ... --scenario connect`.
+
 Esse cenário valida login binário legado, canais, keep-alive, preenchimento dos tiles e a mensagem de reconexão sem RTSP; a decodificação é coberta pelos testes de mídia.
 
 ## Créditos e licença
 
 - Projeto original: [SIMNeo](https://github.com/malfacine/SIMNeo) de malfacine, AGPL-3.0-only. Este port é uma obra derivada e mantém a licença; veja [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) e [THIRD-PARTY.md](THIRD-PARTY.md).
 - Interface: [FluentAvaloniaUI 3.1.0](https://github.com/amwx/FluentAvalonia) (MIT) e Avalonia 12 (MIT).
-- FFmpeg 8.1 (LGPL) via BtbN; licença em `ffmpeg/LICENSE.txt` no pacote.
+- FFmpeg 8.1 (LGPL) via BtbN; licença em `ffmpeg/LICENSE.txt` no pacote (build compartilhada win-x64 e estática linux64).
 - O nome e a marca DvrNext foram adotados neste repositório; SIMNeo e SIM Next pertencem aos seus titulares.
