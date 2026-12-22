@@ -75,7 +75,7 @@ public class AppFlowTests
         Assert.Equal(3, vm.Playback.Channels.Count);
         Assert.Equal("Entrada", vm.Playback.Channels[0].Name);
         Assert.Equal(4, vm.LayoutSize);
-        Assert.Equal("v0.28.0", vm.AppVersion);
+        Assert.Equal("v0.29.0", vm.AppVersion);
         Assert.Equal(64, vm.Slots.Count);
         Assert.True(vm.Slots[0].IsVisible); Assert.True(vm.Slots[3].IsVisible); Assert.False(vm.Slots[4].IsVisible);
         vm.Search = "loja";
@@ -262,6 +262,109 @@ public class AppFlowTests
             Assert.Equal(3, restored.GlobalQualityIndex);
             Assert.Equal(460, restored.PanelWidth);
         }
+    }
+
+    [Fact]
+    public async Task Custom_layout_panel_toggle_and_preferences_round_trip()
+    {
+        var db = TempDb();
+        await using (var vm = await LoadedVmAsync(db))
+        {
+            Assert.True(vm.IsPanelVisible); Assert.Equal("◧", vm.PanelToggleGlyph);
+            Assert.Equal(224, vm.PanelWidth);
+            vm.TogglePanelCommand.Execute(null);
+            Assert.False(vm.IsPanelVisible); Assert.Equal("◨", vm.PanelToggleGlyph);
+            vm.TogglePanelCommand.Execute(null);
+            Assert.True(vm.IsPanelVisible);
+
+            Assert.Equal(18, vm.LayoutPresets.Count);
+            Assert.False(vm.IsCustomLayout);
+            var raised = new List<string?>();
+            vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+            vm.CustomColumns = 4; vm.CustomRows = 4;
+            Assert.Contains(nameof(MainWindowViewModel.CustomLayoutCells), raised);
+            vm.ChooseCustomLayoutCommand.Execute(null);
+            Assert.True(vm.IsCustomLayout); Assert.Equal(Layouts.CustomPreset, vm.LayoutIndex);
+            Assert.Equal(16, vm.LayoutSize); Assert.Equal(16, vm.CurrentLayoutCells.Count);
+            Assert.Equal(16, vm.CustomLayoutCells.Count);
+            Assert.All(vm.LayoutPresets, p => Assert.False(p.IsSelected));
+            Assert.True(vm.Slots[15].IsVisible); Assert.False(vm.Slots[16].IsVisible);
+
+            vm.DecreaseColumnsCommand.Execute(null);
+            Assert.Equal(3, vm.CustomColumns); Assert.Equal(12, vm.LayoutSize);
+            Assert.Equal(12, vm.CurrentLayoutCells.Count); Assert.True(vm.Slots[11].IsVisible); Assert.False(vm.Slots[12].IsVisible);
+            vm.SelectSlot(10);
+            vm.DecreaseRowsCommand.Execute(null);
+            Assert.Equal(3, vm.CustomRows); Assert.Equal(9, vm.LayoutSize); Assert.Equal(8, vm.SelectedSlot);
+            Assert.True(vm.Slots[8].IsSelected); Assert.False(vm.Slots[10].IsVisible);
+
+            vm.CustomColumns = 1; vm.CustomRows = 1;
+            Assert.False(vm.CanDecreaseColumns); Assert.False(vm.CanDecreaseRows);
+            vm.DecreaseColumnsCommand.Execute(null); vm.DecreaseRowsCommand.Execute(null);
+            Assert.Equal(1, vm.CustomColumns); Assert.Equal(1, vm.CustomRows); Assert.Equal(1, vm.LayoutSize); Assert.Equal(0, vm.SelectedSlot);
+            vm.CustomColumns = 8; vm.CustomRows = 8;
+            Assert.False(vm.CanIncreaseColumns); Assert.False(vm.CanIncreaseRows);
+            vm.IncreaseColumnsCommand.Execute(null); vm.IncreaseRowsCommand.Execute(null);
+            Assert.Equal(8, vm.CustomColumns); Assert.Equal(8, vm.CustomRows); Assert.Equal(64, vm.LayoutSize);
+            Assert.All(vm.Slots, s => Assert.True(s.IsVisible));
+
+            vm.CustomColumns = 2; vm.CustomRows = 3;
+            vm.SelectSlot(5);
+            vm.PanelWidth = 120;
+            vm.TogglePanelCommand.Execute(null);
+            vm.SaveOptionsCommand.Execute(null);
+            using (var store = DvrNextStore.Open(db))
+            {
+                var saved = Preferences.Parse(store.GetSetting("preferences"));
+                Assert.Equal(Layouts.CustomPreset, saved.View.LayoutPreset);
+                Assert.Equal(2, saved.View.CustomColumns); Assert.Equal(3, saved.View.CustomRows);
+                Assert.Equal(6, saved.View.Layout); Assert.Equal(5, saved.View.Selected);
+                Assert.False(saved.View.PanelVisible); Assert.Equal(160, saved.View.PanelWidth);
+                saved.Restore = true; saved.View.Expanded = false;
+                store.SetSetting("preferences", saved.Serialize());
+            }
+            vm.PanelWidth = 999;
+            vm.SaveOptionsCommand.Execute(null);
+        }
+        await using (var restored = NewVm(db, skipRestore: false))
+        {
+            await restored.InitializeAsync();
+            Assert.True(restored.IsCustomLayout); Assert.Equal(Layouts.CustomPreset, restored.LayoutIndex);
+            Assert.Equal(2, restored.CustomColumns); Assert.Equal(3, restored.CustomRows); Assert.Equal(6, restored.LayoutSize);
+            Assert.Equal(5, restored.SelectedSlot); Assert.False(restored.IsPanelVisible); Assert.Equal(460, restored.PanelWidth);
+            Assert.True(restored.Slots[5].IsVisible); Assert.False(restored.Slots[6].IsVisible);
+            restored.ChooseLayoutCommand.Execute(8);
+            Assert.False(restored.IsCustomLayout); Assert.Equal(6, restored.LayoutSize);
+        }
+    }
+
+    [Fact]
+    public async Task Swap_slots_exchanges_assigned_cameras_and_ignores_empty_or_invalid_positions()
+    {
+        var db = TempDb();
+        Seed(db, ("DVR A", "192.0.2.10", "pw", ["Entrada", "Garagem", "Pátio"]));
+        await using var vm = await LoadedVmAsync(db);
+        var device = vm.Devices[0].Device;
+        vm.AssignSlot(device, 0, 0);
+        vm.AssignSlot(device, 1, 1);
+        Assert.Equal("DVR A · Entrada", vm.Slots[0].Title);
+        Assert.Equal("DVR A · Garagem", vm.Slots[1].Title);
+        Assert.Equal(2, vm.ActiveVideos);
+
+        vm.SwapSlots(0, 0); vm.SwapSlots(-1, 1); vm.SwapSlots(0, 64); vm.SwapSlots(3, 4);
+        Assert.Equal("Cadastro local pronto.", vm.Status);
+        Assert.Equal("DVR A · Entrada", vm.Slots[0].Title);
+
+        vm.SwapSlots(0, 1);
+        Assert.Equal("Câmeras trocadas de posição.", vm.Status);
+        Assert.Equal("DVR A · Garagem", vm.Slots[0].Title);
+        Assert.Equal("DVR A · Entrada", vm.Slots[1].Title);
+        Assert.True(vm.Slots[0].IsAssigned); Assert.True(vm.Slots[1].IsAssigned);
+
+        vm.SwapSlots(1, 2);
+        Assert.False(vm.Slots[1].IsAssigned); Assert.Equal("", vm.Slots[1].Title);
+        Assert.True(vm.Slots[2].IsAssigned); Assert.Equal("DVR A · Entrada", vm.Slots[2].Title);
+        Assert.Equal(2, vm.ActiveVideos);
     }
 
     [Fact]

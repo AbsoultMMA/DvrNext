@@ -21,9 +21,12 @@
           Background="{DynamicResource DvrVideoBrush}"
           BorderBrush="{DynamicResource DvrTileBorderBrush}"
           BorderThickness="1"
-          ClipToBounds="True"
-          Classes.selected="{Binding IsSelected}"
-          PointerPressed="OnTilePressed">
+           ClipToBounds="True"
+           Classes.selected="{Binding IsSelected}"
+           PointerPressed="OnTilePressed"
+           PointerMoved="OnTilePointerMoved"
+           PointerReleased="OnTilePointerReleased"
+           PointerCaptureLost="OnTileCaptureLost">
     <Grid>
       <controls:VideoSurface Source="{Binding Bitmap}" Margin="1" IsVisible="{Binding IsPlaying}" IsHitTestVisible="False" />
       <TextBlock Text="{Binding NumberText}" Foreground="{DynamicResource DvrTileNumberBrush}" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowNumber}" />

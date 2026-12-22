@@ -14,10 +14,14 @@ namespace DvrNext.App.Views;
 
 public partial class MainWindow : Window
 {
+    private const double MinPanelWidth = 160;
+    private const double MaxPanelWidth = 460;
+    private const double SplitterWidth = 4;
     private DispatcherTimer? _timer;
     private MainWindowViewModel? _vm;
     private bool _syncingNav;
     private ColumnDefinition PaneColumn => ContentRoot.ColumnDefinitions[0];
+    private ColumnDefinition PaneSplitterColumn => ContentRoot.ColumnDefinitions[1];
 
     public MainWindow()
     {
@@ -38,6 +42,7 @@ public partial class MainWindow : Window
         if (_vm is null) return;
         _vm.PropertyChanged += OnViewModelPropertyChanged;
         for (var i = 0; i < Mosaic.Children.Count && i < _vm.Slots.Count; i++) Mosaic.Children[i].DataContext = _vm.Slots[i];
+        ApplyPanelVisibility();
         ApplyPanelWidth();
         SyncNavigationSelection();
     }
@@ -48,6 +53,8 @@ public partial class MainWindow : Window
             or nameof(MainWindowViewModel.IsDevicesPage) or nameof(MainWindowViewModel.IsOptionsPage))
             SyncNavigationSelection();
         if (e.PropertyName == nameof(MainWindowViewModel.PanelWidth)) ApplyPanelWidth();
+        if (e.PropertyName == nameof(MainWindowViewModel.IsPanelVisible)) ApplyPanelVisibility();
+        if (e.PropertyName == nameof(MainWindowViewModel.IsLayoutChooserOpen)) UpdateLayoutChooserPosition();
     }
 
     private void SyncNavigationSelection()
@@ -176,19 +183,41 @@ public partial class MainWindow : Window
         PaneHeaderLogo.HorizontalAlignment = compact ? Avalonia.Layout.HorizontalAlignment.Center : Avalonia.Layout.HorizontalAlignment.Left;
         PaneHeaderLogo.Width = compact ? 26 : 32;
         PaneHeaderLogo.Height = compact ? 26 : 32;
+        UpdateLayoutChooserPosition();
     }
 
     private void OnPaneSplitterDragCompleted(object? sender, VectorEventArgs e)
     {
         if (_vm is null) return;
-        _vm.PanelWidth = Math.Clamp(PaneColumn.ActualWidth, 200, 480);
+        _vm.PanelWidth = Math.Clamp(PaneColumn.ActualWidth, MinPanelWidth, MaxPanelWidth);
+    }
+
+    private void ApplyPanelVisibility()
+    {
+        if (_vm is null) return;
+        var visible = _vm.IsPanelVisible;
+        SidePanel.IsVisible = visible;
+        PaneSplitter.IsVisible = visible;
+        PaneColumn.MinWidth = visible ? MinPanelWidth : 0;
+        PaneColumn.MaxWidth = visible ? MaxPanelWidth : 0;
+        PaneColumn.Width = visible ? new GridLength(Math.Clamp(_vm.PanelWidth, MinPanelWidth, MaxPanelWidth)) : new GridLength(0);
+        PaneSplitterColumn.Width = visible ? new GridLength(SplitterWidth) : new GridLength(0);
+        UpdateLayoutChooserPosition();
     }
 
     private void ApplyPanelWidth()
     {
-        if (_vm is null) return;
-        var width = Math.Clamp(_vm.PanelWidth, 200, 460);
+        if (_vm is null || !_vm.IsPanelVisible) return;
+        var width = Math.Clamp(_vm.PanelWidth, MinPanelWidth, MaxPanelWidth);
         if (Math.Abs(PaneColumn.Width.Value - width) < 0.5) return;
         PaneColumn.Width = new GridLength(width);
+    }
+
+    /// <summary>Mantém o seletor de layouts ancorado ao canto inferior esquerdo da área de conteúdo.</summary>
+    private void UpdateLayoutChooserPosition()
+    {
+        if (_vm is null || !_vm.IsLayoutChooserOpen) return;
+        var contentX = ContentRoot.TranslatePoint(new Point(0, 0), this)?.X ?? 0;
+        LayoutChooserDialog.Margin = new Thickness(Math.Max(12, contentX + 16), 0, 0, 92);
     }
 }

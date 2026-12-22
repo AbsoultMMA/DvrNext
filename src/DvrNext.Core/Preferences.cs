@@ -27,7 +27,10 @@ public sealed class ViewPreferences
     [JsonPropertyName("layout_preset")] public int? LayoutPreset { get; set; }
     [JsonPropertyName("selected")] public int Selected { get; set; }
     [JsonPropertyName("expanded")] public bool Expanded { get; set; }
-    [JsonPropertyName("panel_width")] public double PanelWidth { get; set; } = 252;
+    [JsonPropertyName("panel_width")] public double PanelWidth { get; set; } = 224;
+    [JsonPropertyName("panel_visible")] public bool PanelVisible { get; set; } = true;
+    [JsonPropertyName("custom_columns")] public int CustomColumns { get; set; } = 3;
+    [JsonPropertyName("custom_rows")] public int CustomRows { get; set; } = 3;
     [JsonPropertyName("slots")] public List<SavedSlot?> Slots { get; set; } = [];
 
     [JsonIgnore]
@@ -40,8 +43,8 @@ public sealed class ViewPreferences
         }
     }
 
-    public int Preset() => Layouts.Index(LayoutPreset, Layout);
-    public int LayoutSize() => Layouts.Counts[Preset()];
+    public int Preset() => LayoutPreset == Layouts.CustomPreset ? Layouts.CustomPreset : Layouts.Index(LayoutPreset, Layout);
+    public int LayoutSize() => Preset() == Layouts.CustomPreset ? Layouts.CustomCount(CustomColumns, CustomRows) : Layouts.Counts[Preset()];
     public int SelectedClamped() => Math.Clamp(Selected, 0, Math.Max(0, LayoutSize() - 1));
 }
 

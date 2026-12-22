@@ -3,6 +3,23 @@
 O DvrNext segue [SemVer](https://semver.org/lang/pt-BR/) (`MAJOR.MINOR.PATCH`). A versão fica em
 `src/DvrNext.App/DvrNext.App.csproj` e em `MainWindowViewModel.Version`; cada release recebe uma tag `vX.Y.Z`.
 
+## 0.29.0 — 2026-12-22
+
+### Visualização
+- Grade livre personalizada de 1 a 8 colunas × 1 a 8 linhas (1–64 câmeras), escolhida no seletor de layouts
+  (**Livre**) com ajuste de colunas/linhas, pré-visualização e persistência em `preferences`.
+- Painel contextual recolhível pelo botão no cabeçalho, com visibilidade e largura (160–460 px) lembradas nas
+  preferências; o divisor arrastável acompanha o novo limite e o `FANavigationView` passa ao modo compacto abaixo de
+  1440 px.
+- Troca de câmeras de posição arrastando um tile sobre outro; posições vazias também podem ser trocadas e os streams
+  são reiniciados na nova posição.
+- Seletor de layouts reancorado à área de conteúdo, dica de arraste na barra lateral e cenários de QA `view-custom`,
+  `layout-custom` e `panel-hidden`.
+
+### Testes
+- 61 testes (novos: geometria da grade livre em todas as combinações 1–8 × 1–8, persistência de grade/painel/limites,
+  notificações da grade e troca de posições no ViewModel).
+
 ## 0.28.0 — 2026-12-22
 
 ### Visualização ao vivo

@@ -13,9 +13,9 @@
         Background="{DynamicResource DvrBackgroundBrush}">
   <Grid>
     <ui:FANavigationView x:Name="Navigation"
-        PaneDisplayMode="Auto" IsPaneOpen="True" OpenPaneLength="200" CompactPaneLength="48"
+        PaneDisplayMode="Auto" IsPaneOpen="True" OpenPaneLength="200" CompactPaneLength="44"
         IsSettingsVisible="False" IsPaneToggleButtonVisible="False" AlwaysShowHeader="False"
-        SelectionFollowsFocus="False" ExpandedModeThresholdWidth="1120"
+        SelectionFollowsFocus="False" ExpandedModeThresholdWidth="1440"
         SelectionChanged="OnNavigationSelectionChanged"
         Background="{DynamicResource DvrBackgroundBrush}">
       <ui:FANavigationView.PaneHeader>
@@ -37,12 +37,12 @@
       </ui:FANavigationView.MenuItems>
       <Grid x:Name="ContentRoot">
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="252" MinWidth="200" MaxWidth="480" />
+          <ColumnDefinition Width="224" MinWidth="160" MaxWidth="460" />
           <ColumnDefinition Width="4" />
           <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
         <!-- ===================== PAINEL CONTEXTUAL ===================== -->
-        <Border Grid.Column="0" Background="{DynamicResource DvrPaneBrush}" BorderBrush="{DynamicResource DvrBorderBrush}" BorderThickness="0,1,1,0">
+        <Border x:Name="SidePanel" Grid.Column="0" Background="{DynamicResource DvrPaneBrush}" BorderBrush="{DynamicResource DvrBorderBrush}" BorderThickness="0,1,1,0">
             <Grid>
           <!-- Visualização -->
           <Grid IsVisible="{Binding IsViewPage}" RowDefinitions="Auto,Auto,*,Auto" Margin="14,16,14,14">
@@ -100,11 +100,12 @@
               </StackPanel>
               <Button Classes="layoutButton" Command="{Binding OpenLayoutChooserCommand}" AutomationProperties.Name="Escolher layout de visualização">
                 <Grid ColumnDefinitions="Auto,Auto,*,Auto">
-                  <controls:LayoutPreviewControl Cells="{Binding CurrentLayout.Cells}" Width="38" Height="28" VerticalAlignment="Center" />
+              <controls:LayoutPreviewControl Cells="{Binding CurrentLayoutCells}" Width="38" Height="28" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="1" Text="{Binding LayoutSize}" Foreground="{DynamicResource DvrTextBrush}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="16,0,0,0" />
                   <Path Grid.Column="3" Data="{StaticResource IconChevronDown}" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" />
                 </Grid>
               </Button>
+              <TextBlock Classes="label" Text="Arraste um tile sobre outro para trocar as câmeras de posição." TextWrapping="Wrap" />
             </StackPanel>
           </Grid>
           <!-- Reprodução -->
@@ -180,9 +181,12 @@
         <Grid Grid.Column="2">
           <Grid RowDefinitions="Auto,Auto,*" IsVisible="{Binding IsViewPage}">
             <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="24,18,20,12">
-              <StackPanel Grid.Column="0" Spacing="1">
-                <TextBlock Classes="pageTitle" Text="Visualização" />
-                <TextBlock Classes="label" Text="Ao vivo · mosaico de câmeras" />
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                <Button Classes="panelToggle" Command="{Binding TogglePanelCommand}" Content="{Binding PanelToggleGlyph}" ToolTip.Tip="Mostrar ou ocultar painel lateral" AutomationProperties.Name="Mostrar ou ocultar painel lateral" />
+                <StackPanel Spacing="1">
+                  <TextBlock Classes="pageTitle" Text="Visualização" />
+                  <TextBlock Classes="label" Text="Ao vivo · mosaico de câmeras" />
+                </StackPanel>
               </StackPanel>
               <ComboBox Grid.Column="2" Classes="combo" ItemsSource="{Binding QualityOptions}" SelectedIndex="{Binding GlobalQualityIndex, Mode=TwoWay}" Width="96" Margin="0,0,8,0" AutomationProperties.Name="Qualidade do vídeo"
                         ToolTip.Tip="SD: substream · HD: até 720p · HD+: até 1080p · Auto: HD+ em 1 câmera, HD até 4, SD acima" />
@@ -192,14 +196,18 @@
             </Grid>
             <TextBlock Grid.Row="1" Text="{Binding LiveSummary}" Classes="label" ToolTip.Tip="{Binding LiveSummary}" Margin="24,0,20,8" TextTrimming="CharacterEllipsis" />
             <Border Grid.Row="2" Classes="card" Margin="20,0,20,20" ClipToBounds="True" Background="{DynamicResource DvrVideoBrush}" BorderBrush="{DynamicResource DvrVideoBorderBrush}">
-              <controls:MosaicPanel x:Name="Mosaic" PresetIndex="{Binding LayoutIndex}" IsExpanded="{Binding TileExpanded}" />
+              <controls:MosaicPanel x:Name="Mosaic" PresetIndex="{Binding LayoutIndex}" IsExpanded="{Binding TileExpanded}"
+                                    CustomColumns="{Binding CustomColumns}" CustomRows="{Binding CustomRows}" />
             </Border>
           </Grid>
           <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" IsVisible="{Binding IsPlaybackPage}">
             <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="24,18,20,12">
-              <StackPanel Grid.Column="0" Spacing="1">
-                <TextBlock Classes="pageTitle" Text="Reprodução" />
-                <TextBlock Classes="label" Text="Consulte gravações do DVR e exporte o trecho em MP4" />
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                <Button Classes="panelToggle" Command="{Binding TogglePanelCommand}" Content="{Binding PanelToggleGlyph}" ToolTip.Tip="Mostrar ou ocultar painel lateral" AutomationProperties.Name="Mostrar ou ocultar painel lateral" />
+                <StackPanel Spacing="1">
+                  <TextBlock Classes="pageTitle" Text="Reprodução" />
+                  <TextBlock Classes="label" Text="Consulte gravações do DVR e exporte o trecho em MP4" />
+                </StackPanel>
               </StackPanel>
               <Button Grid.Column="2" Classes="action" Content="Exportar Video…" Command="{Binding Playback.PrepareExportCommand}" IsEnabled="{Binding Playback.CanExport}" />
             </Grid>
@@ -238,9 +246,12 @@
             </Grid>
           </Grid>
           <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Margin="24,18,24,18" IsVisible="{Binding IsDevicesPage}">
-            <StackPanel Grid.Row="0" Spacing="1">
-              <TextBlock Classes="pageTitle" Text="Dispositivos" />
-              <TextBlock Classes="label" Text="DVRs e câmeras cadastrados neste computador" />
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="6">
+              <Button Classes="panelToggle" Command="{Binding TogglePanelCommand}" Content="{Binding PanelToggleGlyph}" ToolTip.Tip="Mostrar ou ocultar painel lateral" AutomationProperties.Name="Mostrar ou ocultar painel lateral" />
+              <StackPanel Spacing="1">
+                <TextBlock Classes="pageTitle" Text="Dispositivos" />
+                <TextBlock Classes="label" Text="DVRs e câmeras cadastrados neste computador" />
+              </StackPanel>
             </StackPanel>
             <TextBox Grid.Row="1" Classes="field" PlaceholderText="Buscar nome ou endereço" Text="{Binding Search, Mode=TwoWay}" Margin="0,12,0,0" AutomationProperties.Name="Buscar dispositivos" />
             <TextBlock Grid.Row="2" Text="{Binding Total}" Classes="label" Margin="0,10,0,8" />
@@ -286,9 +297,12 @@
             <TextBlock Grid.Row="5" Text="{Binding Status}" Classes="label" TextWrapping="Wrap" Margin="0,10,0,0" />
           </Grid>
           <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="24,18,24,18" IsVisible="{Binding IsOptionsPage}">
-            <StackPanel Grid.Row="0" Spacing="1">
-              <TextBlock Classes="pageTitle" Text="Opções" />
-              <TextBlock Classes="label" Text="Inicialização e desempenho do vídeo" />
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="6">
+              <Button Classes="panelToggle" Command="{Binding TogglePanelCommand}" Content="{Binding PanelToggleGlyph}" ToolTip.Tip="Mostrar ou ocultar painel lateral" AutomationProperties.Name="Mostrar ou ocultar painel lateral" />
+              <StackPanel Spacing="1">
+                <TextBlock Classes="pageTitle" Text="Opções" />
+                <TextBlock Classes="label" Text="Inicialização e desempenho do vídeo" />
+              </StackPanel>
             </StackPanel>
             <Border Grid.Row="1" Classes="card" Margin="0,16,0,0" Padding="22,18">
               <StackPanel Spacing="8">
@@ -320,7 +334,7 @@
     <!-- Seletor de layouts -->
     <Grid IsVisible="{Binding IsLayoutChooserOpen}">
       <Border Background="{DynamicResource DvrBackdropBrush}" PointerPressed="OnLayoutBackdropPressed" />
-      <Border Classes="dialog" Width="486" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="210,0,0,92" Padding="10,10,10,8">
+      <Border x:Name="LayoutChooserDialog" Classes="dialog" Width="560" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="232,0,0,92" Padding="10,10,10,8">
         <StackPanel Spacing="4">
           <TextBlock Text="Padrões" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
           <ItemsControl ItemsSource="{Binding LayoutPresets}">
@@ -340,6 +354,27 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          <Rectangle Classes="divider" Margin="2,4" />
+          <Grid ColumnDefinitions="Auto,Auto,Auto">
+            <Button Classes="layoutOption" Classes.selected="{Binding IsCustomLayout}" Command="{Binding ChooseCustomLayoutCommand}" ToolTip.Tip="Grade personalizada (colunas × linhas)" AutomationProperties.Name="Layout personalizado">
+              <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <controls:LayoutPreviewControl Cells="{Binding CustomLayoutCells}" Width="36" Height="28" />
+                <TextBlock Text="Livre" FontSize="12" Foreground="{DynamicResource DvrTextBrush}" HorizontalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="12,0,0,0">
+              <TextBlock Text="Colunas" Classes="label" VerticalAlignment="Center" />
+              <Button Classes="action" Content="−" Command="{Binding DecreaseColumnsCommand}" IsEnabled="{Binding CanDecreaseColumns}" Width="28" MinWidth="28" Padding="0" AutomationProperties.Name="Menos colunas" />
+              <TextBlock Text="{Binding CustomColumns}" VerticalAlignment="Center" MinWidth="14" TextAlignment="Center" />
+              <Button Classes="action" Content="+" Command="{Binding IncreaseColumnsCommand}" IsEnabled="{Binding CanIncreaseColumns}" Width="28" MinWidth="28" Padding="0" AutomationProperties.Name="Mais colunas" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="16,0,0,0">
+              <TextBlock Text="Linhas" Classes="label" VerticalAlignment="Center" />
+              <Button Classes="action" Content="−" Command="{Binding DecreaseRowsCommand}" IsEnabled="{Binding CanDecreaseRows}" Width="28" MinWidth="28" Padding="0" AutomationProperties.Name="Menos linhas" />
+              <TextBlock Text="{Binding CustomRows}" VerticalAlignment="Center" MinWidth="14" TextAlignment="Center" />
+              <Button Classes="action" Content="+" Command="{Binding IncreaseRowsCommand}" IsEnabled="{Binding CanIncreaseRows}" Width="28" MinWidth="28" Padding="0" AutomationProperties.Name="Mais linhas" />
+            </StackPanel>
+          </Grid>
         </StackPanel>
       </Border>
     </Grid>

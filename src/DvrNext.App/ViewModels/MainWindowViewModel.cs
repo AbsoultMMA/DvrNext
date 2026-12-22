@@ -12,7 +12,7 @@ namespace DvrNext.App.ViewModels;
 /// <summary>Estado principal da janela: cadastro, navegação, mosaico ao vivo, preferências e diálogos.</summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
 {
-    public const string Version = "0.28.0";
+    public const string Version = "0.29.0";
     private readonly AppOptions _options;
     private readonly IFilePickerService _filePicker;
     private readonly StartupService _startup;
@@ -48,7 +48,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     [ObservableProperty] private int _globalQualityIndex;
     [ObservableProperty] private string _liveSummary = "Nenhum canal ao vivo";
-    [ObservableProperty] private double _panelWidth = 252;
+    [ObservableProperty] private double _panelWidth = 224;
+    [ObservableProperty] private bool _isPanelVisible = true;
+    [ObservableProperty] private int _customColumns = 3;
+    [ObservableProperty] private int _customRows = 3;
     [ObservableProperty] private int _layoutIndex = 1;
     [ObservableProperty] private int _selectedSlot;
     [ObservableProperty] private bool _tileExpanded;
@@ -74,12 +77,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     public DeviceRowViewModel? SelectedRow => SelectedIndex >= 0 && SelectedIndex < Devices.Count ? Devices[SelectedIndex] : null;
     public string SelectedName => SelectedRow?.Name ?? "";
     public string SelectedManufacturer => SelectedRow is { } row ? (row.Device.Config.Manufacturer == Manufacturer.Dahua ? "Intelbras / Dahua" : "Jufeng / Xiongmai") : "";
-    public int LayoutSize => Layouts.Counts[Math.Clamp(LayoutIndex, 0, Layouts.Counts.Length - 1)];
+    public bool IsCustomLayout => LayoutIndex == Layouts.CustomPreset;
+    public int LayoutSize => IsCustomLayout ? Layouts.CustomCount(CustomColumns, CustomRows) : Layouts.Counts[Math.Clamp(LayoutIndex, 0, Layouts.Counts.Length - 1)];
     public int ActiveVideos => Slots.Count(s => s.IsAssigned);
     public bool CanCloseSelected => SelectedSlot >= 0 && SelectedSlot < Layouts.Capacity && Slots[SelectedSlot].IsAssigned;
     public bool CanStopAll => ActiveVideos > 0;
     public string ExpandButtonText => TileExpanded ? "Mosaico" : "Ampliar";
     public LayoutPresetViewModel CurrentLayout => LayoutPresets[Math.Clamp(LayoutIndex, 0, LayoutPresets.Count - 1)];
+    public IReadOnlyList<TileRect> CurrentLayoutCells => IsCustomLayout ? Layouts.CustomRectangles(CustomColumns, CustomRows) : CurrentLayout.Cells;
+    public IReadOnlyList<TileRect> CustomLayoutCells => Layouts.CustomRectangles(CustomColumns, CustomRows);
+    public bool CanDecreaseColumns => CustomColumns > 1;
+    public bool CanIncreaseColumns => CustomColumns < 8;
+    public bool CanDecreaseRows => CustomRows > 1;
+    public bool CanIncreaseRows => CustomRows < 8;
+    public string PanelToggleGlyph => IsPanelVisible ? "◧" : "◨";
     public bool CanEditSelected => !Busy && SelectedRow is not null;
     public string DeleteConfirmationText => $"Excluir “{SelectedName}” do cadastro? Os vídeos deste dispositivo serão encerrados.";
     public string VersionNote => _mediaError is null ? "" : "Mídia indisponível: " + _mediaError;
@@ -107,7 +118,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     private QualityMode EffectiveQuality => RequestedQuality.Resolve(LayoutSize);
 
-    private static double ClampPanelWidth(double width) => double.IsFinite(width) ? Math.Clamp(width, 200, 460) : 252;
+    private static double ClampPanelWidth(double width) => double.IsFinite(width) ? Math.Clamp(width, 160, 460) : 224;
 
     public MainWindowViewModel(AppOptions options, IFilePickerService filePicker, StartupService? startup = null)
     {
@@ -152,6 +163,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             _allDevices = loaded.Devices;
             _gpuEnabled = _preferences.Gpu;
             PanelWidth = ClampPanelWidth(_preferences.View.PanelWidth);
+            IsPanelVisible = _preferences.View.PanelVisible;
+            CustomColumns = Math.Clamp(_preferences.View.CustomColumns, 1, 8);
+            CustomRows = Math.Clamp(_preferences.View.CustomRows, 1, 8);
             OptionRestore = _preferences.Restore;
             OptionGpu = _preferences.Gpu;
             StartupSupported = _startup.IsSupported;
@@ -438,6 +452,34 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         foreach (var preset in LayoutPresets) preset.IsSelected = preset.Index == value;
         OnPropertyChanged(nameof(LayoutSize));
         OnPropertyChanged(nameof(CurrentLayout));
+        OnPropertyChanged(nameof(IsCustomLayout));
+        OnPropertyChanged(nameof(CurrentLayoutCells));
+        UpdateVisibility(); RaiseLiveDerived();
+        if (RequestedQuality == QualityMode.Auto) RefreshAssignedQuality();
+    }
+
+    partial void OnCustomColumnsChanged(int value)
+    {
+        OnPropertyChanged(nameof(CanDecreaseColumns)); OnPropertyChanged(nameof(CanIncreaseColumns));
+        OnPropertyChanged(nameof(CustomLayoutCells));
+        if (IsCustomLayout) ApplyCustomLayoutChange();
+    }
+
+    partial void OnCustomRowsChanged(int value)
+    {
+        OnPropertyChanged(nameof(CanDecreaseRows)); OnPropertyChanged(nameof(CanIncreaseRows));
+        OnPropertyChanged(nameof(CustomLayoutCells));
+        if (IsCustomLayout) ApplyCustomLayoutChange();
+    }
+
+    partial void OnIsPanelVisibleChanged(bool value) => OnPropertyChanged(nameof(PanelToggleGlyph));
+
+    private void ApplyCustomLayoutChange()
+    {
+        OnPropertyChanged(nameof(LayoutSize));
+        OnPropertyChanged(nameof(CurrentLayoutCells));
+        OnPropertyChanged(nameof(CustomLayoutCells));
+        if (SelectedSlot >= LayoutSize) SelectedSlot = Math.Max(0, LayoutSize - 1);
         UpdateVisibility(); RaiseLiveDerived();
         if (RequestedQuality == QualityMode.Auto) RefreshAssignedQuality();
     }
@@ -456,6 +498,30 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         }
     }
 
+    /// <summary>Troca as câmeras de duas posições do mosaico (arrastar e soltar um tile sobre outro).</summary>
+    public void SwapSlots(int from, int to)
+    {
+        if (from == to || from < 0 || to < 0 || from >= Layouts.Capacity || to >= Layouts.Capacity) return;
+        if (!_slotStates[from].IsAssigned && !_slotStates[to].IsAssigned) return;
+        (_slotStates[from], _slotStates[to]) = (_slotStates[to], _slotStates[from]);
+        RestartSlot(from); RestartSlot(to);
+        Status = "Câmeras trocadas de posição.";
+        RaiseLiveDerived();
+    }
+
+    private void RestartSlot(int index)
+    {
+        var state = _slotStates[index];
+        var slot = Slots[index];
+        slot.Stop();
+        if (state.Binding is not { } binding) return;
+        var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
+        if (device is null) return;
+        var mode = EffectiveQuality;
+        state.SetQuality(mode);
+        slot.Start(device, binding, mode, state.Generation);
+    }
+
     [RelayCommand]
     private void ChooseLayout(int preset)
     {
@@ -466,6 +532,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         TileExpanded = false;
         UpdateVisibility(); UpdateSelection(); RaiseLiveDerived();
     }
+
+    [RelayCommand]
+    private void ChooseCustomLayout()
+    {
+        LayoutIndex = Layouts.CustomPreset;
+        if (SelectedSlot >= LayoutSize) SelectedSlot = 0;
+        TileExpanded = false;
+        UpdateVisibility(); UpdateSelection(); RaiseLiveDerived();
+    }
+
+    [RelayCommand] private void DecreaseColumns() => CustomColumns = Math.Max(1, CustomColumns - 1);
+    [RelayCommand] private void IncreaseColumns() => CustomColumns = Math.Min(8, CustomColumns + 1);
+    [RelayCommand] private void DecreaseRows() => CustomRows = Math.Max(1, CustomRows - 1);
+    [RelayCommand] private void IncreaseRows() => CustomRows = Math.Min(8, CustomRows + 1);
+    [RelayCommand] private void TogglePanel() => IsPanelVisible = !IsPanelVisible;
 
     [RelayCommand] private void OpenLayoutChooser() => IsLayoutChooserOpen = true;
     [RelayCommand] private void CloseLayoutChooser() => IsLayoutChooserOpen = false;
@@ -508,12 +589,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             Selected = SelectedSlot,
             Expanded = TileExpanded,
             PanelWidth = ClampPanelWidth(PanelWidth),
+            PanelVisible = IsPanelVisible,
+            CustomColumns = Math.Clamp(CustomColumns, 1, 8),
+            CustomRows = Math.Clamp(CustomRows, 1, 8),
             Slots = slots,
         };
     }
 
     private void RestoreView(ViewPreferences view)
     {
+        CustomColumns = Math.Clamp(view.CustomColumns, 1, 8);
+        CustomRows = Math.Clamp(view.CustomRows, 1, 8);
+        PanelWidth = ClampPanelWidth(view.PanelWidth);
+        IsPanelVisible = view.PanelVisible;
         GlobalQualityIndex = view.ResolvedQuality switch
         {
             QualityMode.Hd => 1,
@@ -521,7 +609,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             QualityMode.Auto => 3,
             _ => 0,
         };
-        LayoutIndex = Math.Clamp(view.Preset(), 0, Layouts.Counts.Length - 1);
+        LayoutIndex = Math.Clamp(view.Preset(), 0, Layouts.CustomPreset);
         SelectedSlot = view.SelectedClamped();
         TileExpanded = view.Expanded;
         UpdateVisibility(); UpdateSelection();

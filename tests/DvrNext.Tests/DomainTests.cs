@@ -134,6 +134,43 @@ public class DomainTests
     }
 
     [Fact]
+    public void Custom_layout_grids_cover_the_viewport_and_clamp_columns_and_rows()
+    {
+        Assert.Equal(18, Layouts.CustomPreset);
+        for (var columns = 1; columns <= 8; columns++)
+        for (var rows = 1; rows <= 8; rows++)
+        {
+            Assert.Equal(columns * rows, Layouts.CustomCount(columns, rows));
+            var cells = Layouts.CustomRectangles(columns, rows);
+            Assert.Equal(columns * rows, cells.Count);
+            Assert.Equal(cells, Layouts.Rectangles(Layouts.CustomPreset, columns, rows));
+            Assert.InRange(Math.Abs(cells.Sum(c => c.Width * c.Height) - 1.0), 0, 0.0001);
+            for (var i = 0; i < cells.Count; i++)
+            {
+                var a = cells[i];
+                Assert.True(a.X >= 0 && a.Y >= 0 && a.Width > 0 && a.Height > 0);
+                Assert.True(a.X + a.Width <= 1.0001 && a.Y + a.Height <= 1.0001);
+                Assert.Equal(1.0 / columns, a.Width, 6);
+                Assert.Equal(1.0 / rows, a.Height, 6);
+                foreach (var b in cells.Skip(i + 1))
+                {
+                    var overlapWidth = Math.Min(a.X + a.Width, b.X + b.Width) - Math.Max(a.X, b.X);
+                    var overlapHeight = Math.Min(a.Y + a.Height, b.Y + b.Height) - Math.Max(a.Y, b.Y);
+                    Assert.True(overlapWidth < 0.0001 || overlapHeight < 0.0001, $"custom {columns}x{rows}");
+                }
+            }
+        }
+        Assert.Equal(8, Layouts.CustomCount(0, 99));
+        Assert.Equal(1, Layouts.CustomCount(0, 1));
+        Assert.Equal(8, Layouts.CustomCount(99, 1));
+        Assert.Equal(64, Layouts.CustomCount(99, 99));
+        Assert.Equal(8, Layouts.CustomRectangles(99, 0).Count);
+        var wide = Layouts.CustomRectangles(4, 2);
+        Assert.Equal(new TileRect(0, 0, 0.25, 0.5), wide[0]);
+        Assert.Equal(new TileRect(0.75, 0.5, 0.25, 0.5), wide[7]);
+    }
+
+    [Fact]
     public void Preferences_round_trip_keep_hidden_slots_and_restore_quality()
     {
         for (var preset = 0; preset < Layouts.Counts.Length; preset++)
@@ -155,6 +192,22 @@ public class DomainTests
         Assert.True(roundTrip.Expanded);
         var defaults = Preferences.Parse("{}");
         Assert.True(defaults.Gpu); Assert.True(defaults.Restore); Assert.False(defaults.Startup); Assert.Equal(4, defaults.View.Layout);
+        Assert.True(defaults.View.PanelVisible); Assert.Equal(224, defaults.View.PanelWidth);
+        Assert.Equal(3, defaults.View.CustomColumns); Assert.Equal(3, defaults.View.CustomRows);
+        var custom = new ViewPreferences
+        {
+            LayoutPreset = Layouts.CustomPreset, CustomColumns = 5, CustomRows = 2, Layout = 10, Selected = 99,
+            PanelVisible = false, PanelWidth = 300,
+        };
+        var loadedCustom = Preferences.Parse(new Preferences { View = custom }.Serialize()).View;
+        Assert.Equal(Layouts.CustomPreset, loadedCustom.Preset());
+        Assert.Equal(10, loadedCustom.LayoutSize());
+        Assert.Equal(9, loadedCustom.SelectedClamped());
+        Assert.False(loadedCustom.PanelVisible); Assert.Equal(300, loadedCustom.PanelWidth);
+        Assert.Equal(5, loadedCustom.CustomColumns); Assert.Equal(2, loadedCustom.CustomRows);
+        var outOfRange = Preferences.Parse("{\"view\":{\"layout_preset\":18,\"custom_columns\":0,\"custom_rows\":99,\"layout\":64}}").View;
+        Assert.Equal(Layouts.CustomPreset, outOfRange.Preset());
+        Assert.Equal(8, outOfRange.LayoutSize());
         var bounded = Preferences.Parse("{\"view\":{\"layout\":99,\"selected\":100}}");
         Assert.Equal(4, bounded.View.LayoutSize()); Assert.Equal(3, bounded.View.SelectedClamped());
         var legacy = Preferences.Parse("{\"view\":{\"slots\":[null,{\"device\":1,\"address\":\"x\",\"channel\":0,\"quality\":2}]}}");

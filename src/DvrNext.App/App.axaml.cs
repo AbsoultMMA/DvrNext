@@ -139,6 +139,16 @@ public partial class App : Application
             }
             case "view": break;
             case "layout": vm.OpenLayoutChooserCommand.Execute(null); break;
+            case "layout-custom":
+                vm.ChooseCustomLayoutCommand.Execute(null);
+                vm.CustomColumns = 4; vm.CustomRows = 2;
+                vm.OpenLayoutChooserCommand.Execute(null);
+                break;
+            case "view-custom":
+                vm.ChooseCustomLayoutCommand.Execute(null);
+                vm.CustomColumns = 4; vm.CustomRows = 2;
+                break;
+            case "panel-hidden": vm.TogglePanelCommand.Execute(null); break;
             case "layout-highlight": vm.ChooseLayoutCommand.Execute(8); break;
             case "playback": vm.ShowPlaybackCommand.Execute(null); break;
             case "calendar": vm.ShowPlaybackCommand.Execute(null); vm.Playback.OpenCalendarCommand.Execute(null); break;

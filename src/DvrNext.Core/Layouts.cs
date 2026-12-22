@@ -5,7 +5,21 @@ public readonly record struct TileRect(double X, double Y, double Width, double 
 public static class Layouts
 {
     public const int Capacity = 64;
+    public const int CustomPreset = 18;
     public static readonly int[] Counts = [1, 4, 9, 16, 25, 36, 49, 64, 6, 8, 10, 12, 14, 4, 5, 6, 7, 8];
+
+    public static int CustomCount(int columns, int rows) => Math.Clamp(columns, 1, 8) * Math.Clamp(rows, 1, 8);
+
+    public static IReadOnlyList<TileRect> CustomRectangles(int columns, int rows)
+    {
+        columns = Math.Clamp(columns, 1, 8);
+        rows = Math.Clamp(rows, 1, 8);
+        var cells = new List<TileRect>(columns * rows);
+        for (var y = 0; y < rows; y++)
+            for (var x = 0; x < columns; x++)
+                cells.Add(new TileRect((double)x / columns, (double)y / rows, 1.0 / columns, 1.0 / rows));
+        return cells;
+    }
 
     public static string Kind(int preset) => preset switch { <= 7 => "grade", <= 12 => "destaque", _ => "faixa inferior" };
     public static string Label(int preset) => $"{Counts[Math.Clamp(preset, 0, Counts.Length - 1)]} câmeras · {Kind(preset)}";
@@ -17,8 +31,9 @@ public static class Layouts
         return index >= 0 ? index : 1;
     }
 
-    public static IReadOnlyList<TileRect> Rectangles(int preset)
+    public static IReadOnlyList<TileRect> Rectangles(int preset, int customColumns = 3, int customRows = 3)
     {
+        if (preset == CustomPreset) return CustomRectangles(customColumns, customRows);
         var cells = new List<TileRect>();
         if (preset is >= 0 and <= 7)
         {
