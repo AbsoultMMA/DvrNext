@@ -118,6 +118,19 @@ public class DomainTests
         Assert.Equal(QualityMode.Sd, QualityModes.FromSavedIndex(0));
         Assert.Equal(QualityMode.Hd, QualityModes.FromSavedIndex(2));
         Assert.Equal(1, QualityMode.Sd.SavedIndex()); Assert.Equal(2, QualityMode.Hd.SavedIndex());
+        Assert.Equal(QualityMode.HdFull, QualityModes.FromSavedIndex(3));
+        Assert.Equal(QualityMode.Auto, QualityModes.FromSavedIndex(4));
+        Assert.Equal(3, QualityMode.HdFull.SavedIndex()); Assert.Equal(4, QualityMode.Auto.SavedIndex());
+        Assert.Equal("HD+", QualityMode.HdFull.Label()); Assert.Equal("Auto", QualityMode.Auto.Label());
+        Assert.Equal(QualityMode.HdFull, QualityMode.Auto.Resolve(1));
+        Assert.Equal(QualityMode.Hd, QualityMode.Auto.Resolve(4));
+        Assert.Equal(QualityMode.Sd, QualityMode.Auto.Resolve(9));
+        Assert.Equal(QualityMode.HdFull, QualityMode.HdFull.Resolve(64));
+        Assert.Equal((1920, 1080), QualityMode.HdFull.MaxDecodeSize());
+        Assert.Equal((1280, 720), QualityMode.Hd.MaxDecodeSize());
+        Assert.Equal((960, 540), QualityMode.Sd.MaxDecodeSize());
+        Assert.True(QualityMode.Hd.IsMainStream()); Assert.True(QualityMode.HdFull.IsMainStream());
+        Assert.False(QualityMode.Sd.IsMainStream()); Assert.False(QualityMode.Auto.IsMainStream());
     }
 
     [Fact]

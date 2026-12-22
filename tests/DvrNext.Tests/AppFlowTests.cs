@@ -75,7 +75,7 @@ public class AppFlowTests
         Assert.Equal(3, vm.Playback.Channels.Count);
         Assert.Equal("Entrada", vm.Playback.Channels[0].Name);
         Assert.Equal(4, vm.LayoutSize);
-        Assert.Equal("v0.27.0", vm.AppVersion);
+        Assert.Equal("v0.28.0", vm.AppVersion);
         Assert.Equal(64, vm.Slots.Count);
         Assert.True(vm.Slots[0].IsVisible); Assert.True(vm.Slots[3].IsVisible); Assert.False(vm.Slots[4].IsVisible);
         vm.Search = "loja";
@@ -193,6 +193,7 @@ public class AppFlowTests
             vm.ChooseLayoutCommand.Execute(8); vm.SelectSlot(2); vm.ToggleExpandCommand.Execute(null);
             vm.GlobalQualityIndex = 1;
             vm.OptionRestore = false; vm.OptionGpu = false;
+            vm.PanelWidth = 360;
             if (!OperatingSystem.IsWindows()) vm.OptionStartup = vm.StartupSupported;
             vm.SaveOptionsCommand.Execute(null);
             Assert.Equal("Opções salvas. A visualização atual será lembrada ao fechar.", vm.OptionsMessage);
@@ -212,6 +213,7 @@ public class AppFlowTests
             Assert.Equal(64, saved.View.Slots.Count); Assert.All(saved.View.Slots, s => Assert.Null(s));
             Assert.Equal(QualityMode.Hd, saved.View.ResolvedQuality);
             Assert.Equal(2, saved.View.Quality);
+            Assert.Equal(360, saved.View.PanelWidth);
             saved.Restore = true; saved.Gpu = true; saved.View.Expanded = false;
             store.SetSetting("preferences", saved.Serialize());
         }
@@ -220,8 +222,45 @@ public class AppFlowTests
             await restored.InitializeAsync();
             Assert.Equal(8, restored.LayoutIndex); Assert.Equal(6, restored.LayoutSize); Assert.Equal(2, restored.SelectedSlot); Assert.False(restored.TileExpanded);
             Assert.Equal(1, restored.GlobalQualityIndex); Assert.True(restored.OptionRestore); Assert.True(restored.OptionGpu);
+            Assert.Equal(360, restored.PanelWidth);
             if (OperatingSystem.IsWindows()) Assert.False(restored.OptionStartup); else Assert.True(restored.OptionStartup);
             Assert.True(restored.Slots[0].IsVisible); Assert.True(restored.Slots[5].IsVisible); Assert.False(restored.Slots[6].IsVisible);
+        }
+    }
+
+    [Fact]
+    public async Task Streaming_quality_profiles_panel_width_and_live_summary()
+    {
+        var db = TempDb();
+        await using (var vm = await LoadedVmAsync(db))
+        {
+            Assert.Equal(["SD", "HD", "HD+", "Auto"], vm.QualityOptions);
+            vm.UpdateLiveSummary(true);
+            Assert.Equal("Nenhum canal ao vivo", vm.LiveSummary);
+            vm.GlobalQualityIndex = 2; // HD+
+            vm.SaveOptionsCommand.Execute(null);
+            using (var store = DvrNextStore.Open(db))
+            {
+                var saved = Preferences.Parse(store.GetSetting("preferences"));
+                Assert.Equal(QualityMode.HdFull, saved.View.ResolvedQuality);
+                Assert.Equal(3, saved.View.Quality);
+            }
+            vm.GlobalQualityIndex = 3; // Auto
+            vm.PanelWidth = 999;
+            vm.SaveOptionsCommand.Execute(null);
+            using (var store = DvrNextStore.Open(db))
+            {
+                var saved = Preferences.Parse(store.GetSetting("preferences"));
+                Assert.Equal(QualityMode.Auto, saved.View.ResolvedQuality);
+                Assert.Equal(4, saved.View.Quality);
+                Assert.Equal(460, saved.View.PanelWidth);
+            }
+        }
+        await using (var restored = NewVm(db, skipRestore: false))
+        {
+            await restored.InitializeAsync();
+            Assert.Equal(3, restored.GlobalQualityIndex);
+            Assert.Equal(460, restored.PanelWidth);
         }
     }
 

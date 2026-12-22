@@ -1,10 +1,10 @@
 # DvrNext — Lista de TO-DO
 
-Atualizado em 2026-12-22 (versão 0.27.0). Legenda: `[x]` concluído, `[ ]` pendente.
+Atualizado em 2026-12-22 (versão 0.28.0). Legenda: `[x]` concluído, `[ ]` pendente.
 
 ## 1. Linux (próximo passo)
 
-- [x] Compilar e executar em Linux x64: `dotnet build DvrNext.slnx -c Release` (0 avisos) e 56 testes passando. Validação feita com .NET SDK 11.0.101 e alvo `net10.0`; como havia só o runtime 11, a execução usou `DOTNET_ROLL_FORWARD=Major`.
+- [x] Compilar e executar em Linux x64: `dotnet build DvrNext.slnx -c Release` (0 avisos) e 58 testes passando. Validação feita com .NET SDK 11.0.101 e alvo `net10.0`; como havia só o runtime 11, a execução usou `DOTNET_ROLL_FORWARD=Major`.
 - [x] Fonte com fallback multiplataforma (`Inter`, `Noto Sans`, `DejaVu Sans`) e captura validada em X11/Xvfb.
 - [x] Testar janela em 1000×660, 1240×740, 1366×768, 1920×1080 e ultrawide 2560×1080 via `--window-size`/Xvfb (ver `docs/screenshots/window-*`); `FANavigationView` em modo `Auto`: compacto (48 px) abaixo de 1120 px e expandido acima.
 - [ ] Validar a interface FluentAvaloniaUI em Wayland nativo e escalas DPI 100/125/150% (as capturas e testes atuais usam X11/Xvfb em 96 DPI; o app roda no Wayland do usuário via `./DvrNext`).
@@ -27,6 +27,7 @@ Atualizado em 2026-12-22 (versão 0.27.0). Legenda: `[x]` concluído, `[ ]` pend
 - [x] Avaliar overlays de diálogo: mantidos os overlays custom (FAContentDialog exigiria refazer o fluxo de foco/escopo), mas agora fecham com Esc, são focáveis por Tab e têm `AutomationProperties.Name`; migrar para `FAContentDialog` com foco preso fica como melhoria opcional.
 - [x] Acessibilidade: `AutomationProperties.Name` nos principais controles, contraste conferido em claro/escuro, navegação por teclado no mosaico (Enter/Espaço/setas) e na linha do tempo (setas/Home/End), Esc para fechar overlays e atalhos Ctrl+1–4; falta validação com leitor de tela real.
 - [x] Testar a janela em 1000×660, 1240×740, 1366×768, 1920×1080 e 2560×1080; layout conferido por capturas e `--window-size` (FANavigationView compacto em 1000×660; cabeçalho e botões sem corte).
+- [x] Visualização ao vivo: perfis SD/HD/HD+/Auto, status em tempo real por tile (FPS/bitrate do FFmpeg, resolução e backend) e resumo no cabeçalho; painel contextual redimensionável com largura persistida.
 - [ ] Refinar ícones e marca (logo atual é um "play" verde gerado); avaliar SVG/tema de bandeja e ícone Linux.
 - [ ] Revisar textos em português e preparar localização (`pt-BR`, `en-US`) com recursos .resx/axaml.
 - [ ] Testes de UI headless (`Avalonia.Headless.XUnit` 12.2 depende de xunit v3 e o projeto usa xunit 2.9; migrar o projeto de testes ou adicionar um projeto de UI separado).
@@ -41,16 +42,16 @@ Atualizado em 2026-12-22 (versão 0.27.0). Legenda: `[x]` concluído, `[ ]` pend
 - [ ] Importação SIM Next: testar arquivos reais (AES e ZipCrypto); DDNS/IP alternativa não são importados (como upstream); documentar.
 - [x] Migração de banco SIMNeo legado: `--migrate-db` com validação, backup e aviso de DPAPI (ver seção 1).
 - [x] Instância única do DvrNext por banco (`SingleInstanceGuard` com `.lock`) e revisão da concorrência: SQLite WAL/busy_timeout já existentes; documento (`docs/security.md`) alerta para não abrir o SIMNeo original e o DvrNext juntos no mesmo arquivo (o SIMNeo não usa o lock).
-- [x] Versionamento próprio: SemVer com versão 0.27.0 em `DvrNext.App.csproj`/`MainWindowViewModel`, [CHANGELOG.md](CHANGELOG.md), tag `v0.27.0` e política descrita no changelog.
+- [x] Versionamento próprio: SemVer com versão 0.28.0 em `DvrNext.App.csproj`/`MainWindowViewModel`, [CHANGELOG.md](CHANGELOG.md), tag `v0.28.0` e política descrita no changelog.
 
 ## 4. Qualidade, CI e entrega
 
 - [x] Rebrand completo para DvrNext: solução, projetos, namespaces, `DvrNext.exe`, caminhos, chave de inicialização, novo ícone/logo e banco padrão.
-- [x] Build Release com zero avisos; 56 testes passando; smoke test do ZIP win-x64 publicado.
+- [x] Build Release com zero avisos; 58 testes passando; smoke test do ZIP win-x64 publicado.
 - [x] QA visual por cenários e capturas em `docs/screenshots` (build Linux, temas claro/escuro e tamanhos de janela).
 - [x] Repositório privado `AbsoultMMA/DvrNext` criado e código enviado.
 - [x] CI GitHub Actions (`.github/workflows/ci.yml`): `ubuntu-latest` e `windows-latest` com cache NuGet, `dotnet build`/`dotnet test` e publicação de artefatos `linux-x64`/`win-x64`. Primeira execução no GitHub ainda a conferir.
-- [x] Revisão de cobertura: testes adicionados para autostart Linux/macOS, permissões `credential.key`, caminhos XDG, aceleração por GPU, fallback CPU, opções do FFmpeg, instância única, migração de banco, opções de tema/janela e fechamento com Esc (56 no total).
+- [x] Revisão de cobertura: testes adicionados para autostart Linux/macOS, permissões `credential.key`, caminhos XDG, aceleração por GPU, fallback CPU, opções do FFmpeg, instância única, migração de banco, opções de tema/janela, perfis de qualidade, estatísticas em tempo real, largura de painel e fechamento com Esc (58 no total).
 - [x] Análise de segurança documentada em [docs/security.md](docs/security.md): logs sem credenciais (com ressalva da URL RTSP em `argv` do FFmpeg), timeout de rede, validação XML/ZIP, permissões de `credential.key`, DPAPI vs AES e lock de instância.
 - [x] Instaladores Linux: `.deb` gerado por `scripts/build-deb.sh` (a partir do pacote publicado). Pendentes: MSIX/Inno Setup no Windows, AppImage e assinatura de código.
 - [x] README/TODO/NOTICE/THIRD-PARTY/CHANGELOG mantidos a cada mudança; política de releases e licenças (AGPL-3.0 do upstream, MIT de Avalonia/FluentAvaloniaUI, LGPL do FFmpeg).

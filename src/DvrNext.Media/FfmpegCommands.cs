@@ -2,15 +2,21 @@ namespace DvrNext.Media;
 
 public static class FfmpegCommands
 {
-    private const string ScaleFilter = "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
-
-    public static List<string> Video(string url, bool hardwareDecode, bool playback, bool rtspInput = true, string? hardwareAccel = null)
+    public static string ScaleFilter(int maxWidth = 1280, int maxHeight = 720)
     {
-        var args = new List<string> { "-hide_banner", "-nostdin", "-loglevel", "info", "-nostats" };
+        var width = Math.Clamp(maxWidth, 160, 8192);
+        var height = Math.Clamp(maxHeight, 120, 8192);
+        return $"scale=w='min({width},iw)':h='min({height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
+    }
+
+    public static List<string> Video(string url, bool hardwareDecode, bool playback, bool rtspInput = true, string? hardwareAccel = null, int maxWidth = 1280, int maxHeight = 720)
+    {
+        var args = new List<string> { "-hide_banner", "-nostdin", "-loglevel", "info" };
         AddInputOptions(args, hardwareDecode, rtspInput, hardwareAccel);
         args.Add("-i"); args.Add(url);
-        args.AddRange(new[] { "-an", "-sn", "-dn", "-vf", ScaleFilter, "-pix_fmt", "bgra", "-f", "rawvideo" });
+        args.AddRange(new[] { "-an", "-sn", "-dn", "-vf", ScaleFilter(maxWidth, maxHeight), "-pix_fmt", "bgra", "-f", "rawvideo" });
         if (playback) args.AddRange(new[] { "-progress", "pipe:2", "-stats_period", "0.1" });
+        else args.AddRange(new[] { "-stats_period", "0.5" });
         args.Add("pipe:1");
         return args;
     }

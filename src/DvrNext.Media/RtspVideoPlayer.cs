@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 namespace DvrNext.Media;
 
 public sealed record PlayerStartedInfo(string Codec, int SourceWidth, int SourceHeight, string Backend);
+public readonly record struct PlayerStats(long? Frames, double? Fps, double? BitrateKbps);
 
 /// <summary>
 /// Decodifica um stream RTSP com FFmpeg e publica quadros BGRA no VideoFrameBuffer.
@@ -15,6 +16,9 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     private static readonly Regex OutputSize = new(@"\b(\d{2,5})x(\d{2,5})\b", RegexOptions.Compiled);
     private static readonly Regex InputCodec = new(@"Video:\s*([A-Za-z0-9_]+)", RegexOptions.Compiled);
     private static readonly Regex CredentialsInUrl = new(@"rtsp://[^\s@/]+@", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex StatFrames = new(@"(?:^|\s)frame=\s*(\d+)", RegexOptions.Compiled);
+    private static readonly Regex StatFps = new(@"(?:^|\s)fps=\s*([0-9]+(?:\.[0-9]+)?)", RegexOptions.Compiled);
+    private static readonly Regex StatBitrate = new(@"(?:^|\s)bitrate=\s*([0-9]+(?:\.[0-9]+)?)\s*(kbits/s|Mbits/s)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private readonly string _ffmpegPath;
     private readonly string _url;
@@ -23,6 +27,8 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     private readonly bool _playback;
     private readonly bool _rtspInput;
     private readonly long _generation;
+    private readonly int _maxWidth;
+    private readonly int _maxHeight;
     private TaskCompletionSource<(int Width, int Height)> _outputReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<string> _recentLines = [];
     private Process? _process;
@@ -32,6 +38,9 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     private volatile bool _started;
     private long _positionMs;
     private long _frameCount;
+    private long _decodedFrames;
+    private double _fps;
+    private double _bitrateKbps;
     private bool _outputSection;
     private bool _unsupportedCodec;
     private string _codec = "";
@@ -44,9 +53,13 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     /// <summary>Posição informada pelo progresso do FFmpeg (microssegundos convertidos em ms); 0 em tempo real.</summary>
     public long PositionMs => Volatile.Read(ref _positionMs);
     public long FrameCount => Volatile.Read(ref _frameCount);
+    /// <summary>Quadros efetivamente publicados no buffer (independe do overlay de estatísticas do FFmpeg).</summary>
+    public long DecodedFrames => Volatile.Read(ref _decodedFrames);
+    public double Fps => Volatile.Read(ref _fps);
+    public double BitrateKbps => Volatile.Read(ref _bitrateKbps);
     public event Action<PlayerStartedInfo>? Started;
 
-    public RtspVideoPlayer(string ffmpegPath, string url, bool hardwareDecode, bool playback, long generation, bool rtspInput = true, string? hardwareAccelOverride = null)
+    public RtspVideoPlayer(string ffmpegPath, string url, bool hardwareDecode, bool playback, long generation, bool rtspInput = true, string? hardwareAccelOverride = null, int maxWidth = 1280, int maxHeight = 720)
     {
         _ffmpegPath = ffmpegPath;
         _url = url;
@@ -55,6 +68,8 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
         _playback = playback;
         _rtspInput = rtspInput;
         _generation = generation;
+        _maxWidth = maxWidth;
+        _maxHeight = maxHeight;
     }
 
     public void Pause() => _paused = true;
@@ -82,6 +97,7 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
         _recentLines.Clear();
         _outputSection = false; _unsupportedCodec = false; _started = false;
         _codec = ""; _sourceWidth = 0; _sourceHeight = 0; _positionMs = 0; _frameCount = 0;
+        _decodedFrames = 0; _fps = 0; _bitrateKbps = 0;
         _backend = HardwareAcceleration.BackendLabel(hwaccel);
         var startInfo = new ProcessStartInfo
         {
@@ -92,7 +108,7 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
             RedirectStandardInput = false,
             CreateNoWindow = true,
         };
-        foreach (var argument in FfmpegCommands.Video(_url, _hardwareDecode, _playback, _rtspInput, hwaccel)) startInfo.ArgumentList.Add(argument);
+        foreach (var argument in FfmpegCommands.Video(_url, _hardwareDecode, _playback, _rtspInput, hwaccel, _maxWidth, _maxHeight)) startInfo.ArgumentList.Add(argument);
         var process = new Process { StartInfo = startInfo };
         try
         {
@@ -141,10 +157,12 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
                         Volatile.Write(ref _positionMs, microseconds / 1000);
                     continue;
                 }
-                if (line.StartsWith("frame=", StringComparison.Ordinal))
+                if (line.StartsWith("frame=", StringComparison.Ordinal) || line.StartsWith("fps=", StringComparison.Ordinal) || line.StartsWith("bitrate=", StringComparison.Ordinal))
                 {
-                    if (long.TryParse(line[6..].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var frames))
-                        Volatile.Write(ref _frameCount, frames);
+                    var stats = ParseStats(line);
+                    if (stats.Frames is { } frames) Volatile.Write(ref _frameCount, frames);
+                    if (stats.Fps is { } fps) Volatile.Write(ref _fps, fps);
+                    if (stats.BitrateKbps is { } bitrate) Volatile.Write(ref _bitrateKbps, bitrate);
                     continue;
                 }
                 if (line.StartsWith("progress=", StringComparison.Ordinal)) continue;
@@ -219,6 +237,7 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
             }
             if (read < frameSize) break;
             Frames.Publish(width, height, _generation);
+            Interlocked.Increment(ref _decodedFrames);
             if (!_started)
             {
                 _started = true;
@@ -256,6 +275,24 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
         if (exitCode == 0 && !_playback)
             return new VideoPipelineException(VideoFailureKind.Other, "O stream de vídeo foi encerrado.", 0);
         return new VideoPipelineException(VideoFailureKind.Other, $"Falha no pipeline de vídeo (código {exitCode}).", exitCode);
+    }
+
+    /// <summary>Extrai frame/fps/bitrate das linhas de estatística/progresso do FFmpeg.</summary>
+    public static PlayerStats ParseStats(string line)
+    {
+        long? frames = null;
+        double? fps = null;
+        double? bitrate = null;
+        var frameMatch = StatFrames.Match(line);
+        if (frameMatch.Success && long.TryParse(frameMatch.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var frameValue))
+            frames = frameValue;
+        var fpsMatch = StatFps.Match(line);
+        if (fpsMatch.Success && double.TryParse(fpsMatch.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var fpsValue))
+            fps = fpsValue;
+        var bitrateMatch = StatBitrate.Match(line);
+        if (bitrateMatch.Success && double.TryParse(bitrateMatch.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var kbps))
+            bitrate = bitrateMatch.Groups[2].Value.StartsWith("M", StringComparison.OrdinalIgnoreCase) ? kbps * 1000 : kbps;
+        return new PlayerStats(frames, fps, bitrate);
     }
 
     private void TryKill(Process process)

@@ -12,7 +12,7 @@ namespace DvrNext.App.ViewModels;
 /// <summary>Estado principal da janela: cadastro, navegação, mosaico ao vivo, preferências e diálogos.</summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
 {
-    public const string Version = "0.27.0";
+    public const string Version = "0.28.0";
     private readonly AppOptions _options;
     private readonly IFilePickerService _filePicker;
     private readonly StartupService _startup;
@@ -27,6 +27,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     private Preferences _preferences = new();
     private (long DeviceId, int Limit)? _pendingBulk;
     private bool _gpuEnabled;
+    private DateTime _lastSummaryAt;
     private readonly MosaicSlot[] _slotStates = Enumerable.Range(0, Layouts.Capacity).Select(_ => new MosaicSlot()).ToArray();
 
     public ObservableCollection<DeviceRowViewModel> Devices { get; } = [];
@@ -46,6 +47,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [ObservableProperty] private string _connectionMessage = "Selecione um dispositivo para conectar.";
 
     [ObservableProperty] private int _globalQualityIndex;
+    [ObservableProperty] private string _liveSummary = "Nenhum canal ao vivo";
+    [ObservableProperty] private double _panelWidth = 252;
     [ObservableProperty] private int _layoutIndex = 1;
     [ObservableProperty] private int _selectedSlot;
     [ObservableProperty] private bool _tileExpanded;
@@ -61,7 +64,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     public bool IsInitialized { get; private set; }
     public string? InitializationError { get; private set; }
     public string AppVersion => "v" + Version;
-    public IReadOnlyList<string> QualityOptions { get; } = ["SD", "HD"];
+    public IReadOnlyList<string> QualityOptions { get; } = ["SD", "HD", "HD+", "Auto"];
 
     public bool IsViewPage => Page == "view";
     public bool IsPlaybackPage => Page == "playback";
@@ -92,6 +95,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     public string CredentialNote => OperatingSystem.IsWindows()
         ? "O cadastro fica salvo localmente em SQLite; as senhas usam a proteção do Windows (DPAPI)."
         : "O cadastro fica salvo localmente em SQLite; as senhas usam AES-256-GCM com uma chave local restrita ao usuário.";
+
+    /// <summary>Perfil escolhido no seletor (índice do ComboBox, não o índice persistido).</summary>
+    private QualityMode RequestedQuality => GlobalQualityIndex switch
+    {
+        1 => QualityMode.Hd,
+        2 => QualityMode.HdFull,
+        3 => QualityMode.Auto,
+        _ => QualityMode.Sd,
+    };
+
+    private QualityMode EffectiveQuality => RequestedQuality.Resolve(LayoutSize);
+
+    private static double ClampPanelWidth(double width) => double.IsFinite(width) ? Math.Clamp(width, 200, 460) : 252;
 
     public MainWindowViewModel(AppOptions options, IFilePickerService filePicker, StartupService? startup = null)
     {
@@ -135,6 +151,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             _preferences = loaded.Preferences;
             _allDevices = loaded.Devices;
             _gpuEnabled = _preferences.Gpu;
+            PanelWidth = ClampPanelWidth(_preferences.View.PanelWidth);
             OptionRestore = _preferences.Restore;
             OptionGpu = _preferences.Gpu;
             StartupSupported = _startup.IsSupported;
@@ -309,7 +326,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         if (channel is null) { Status = "Canal não encontrado no cadastro."; return; }
         _pendingBulk = null;
         _manager.Connect(device);
-        var mode = GlobalQualityIndex == 1 ? QualityMode.Hd : QualityMode.Sd;
+        var mode = EffectiveQuality;
         var state = _slotStates[slot];
         state.Assign(new Binding(device.Id, channel.Number, $"{device.Config.Name} · {channel.Name}"), mode);
         Slots[slot].Start(device, state.Binding!, mode, state.Generation);
@@ -405,10 +422,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     partial void OnGlobalQualityIndexChanged(int value)
     {
-        var mode = value == 1 ? QualityMode.Hd : QualityMode.Sd;
+        var requested = RequestedQuality;
         for (var i = 0; i < Layouts.Capacity; i++)
         {
             var state = _slotStates[i];
+            var mode = requested.Resolve(LayoutSize);
             if (!state.SetQuality(mode) || state.Binding is not { } binding) continue;
             var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
             if (device is not null) Slots[i].Start(device, binding, mode, state.Generation);
@@ -421,6 +439,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         OnPropertyChanged(nameof(LayoutSize));
         OnPropertyChanged(nameof(CurrentLayout));
         UpdateVisibility(); RaiseLiveDerived();
+        if (RequestedQuality == QualityMode.Auto) RefreshAssignedQuality();
+    }
+
+    private void RefreshAssignedQuality()
+    {
+        var requested = RequestedQuality;
+        for (var i = 0; i < Layouts.Capacity; i++)
+        {
+            var state = _slotStates[i];
+            if (state.Binding is not { } binding) continue;
+            var mode = requested.Resolve(LayoutSize);
+            if (!state.SetQuality(mode)) continue;
+            var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
+            if (device is not null) Slots[i].Start(device, binding, mode, state.Generation);
+        }
     }
 
     [RelayCommand]
@@ -437,6 +470,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [RelayCommand] private void OpenLayoutChooser() => IsLayoutChooserOpen = true;
     [RelayCommand] private void CloseLayoutChooser() => IsLayoutChooserOpen = false;
 
+    /// <summary>Atualiza o resumo de status em tempo real do cabeçalho (chamado pelo timer da janela).</summary>
+    public void UpdateLiveSummary(bool force = false)
+    {
+        var now = DateTime.UtcNow;
+        if (!force && (now - _lastSummaryAt).TotalMilliseconds < 400) return;
+        _lastSummaryAt = now;
+        var active = Slots.Where(s => s.IsVisible && s.IsAssigned).ToList();
+        if (active.Count == 0) { LiveSummary = "Nenhum canal ao vivo"; return; }
+        var playing = active.Where(s => s.IsPlaying).ToList();
+        var fps = playing.Sum(s => s.CurrentFps);
+        var kbps = playing.Sum(s => s.CurrentBitrateKbps);
+        var parts = new List<string> { $"{playing.Count}/{active.Count} canais ao vivo" };
+        if (fps > 0.5) parts.Add($"{fps:0} fps");
+        if (kbps > 1) parts.Add(kbps >= 1000 ? $"{kbps / 1000:0.0} Mbps" : $"{kbps:0} kbps");
+        if (active.Count > playing.Count) parts.Add($"{active.Count - playing.Count} sem imagem");
+        LiveSummary = string.Join(" · ", parts);
+    }
+
     private ViewPreferences SnapshotView()
     {
         var slots = new List<SavedSlot?>(Layouts.Capacity);
@@ -451,18 +502,25 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         }
         return new ViewPreferences
         {
-            Quality = (GlobalQualityIndex == 1 ? QualityMode.Hd : QualityMode.Sd).SavedIndex(),
+            Quality = RequestedQuality.SavedIndex(),
             Layout = LayoutSize,
             LayoutPreset = LayoutIndex,
             Selected = SelectedSlot,
             Expanded = TileExpanded,
+            PanelWidth = ClampPanelWidth(PanelWidth),
             Slots = slots,
         };
     }
 
     private void RestoreView(ViewPreferences view)
     {
-        GlobalQualityIndex = view.ResolvedQuality == QualityMode.Hd ? 1 : 0;
+        GlobalQualityIndex = view.ResolvedQuality switch
+        {
+            QualityMode.Hd => 1,
+            QualityMode.HdFull => 2,
+            QualityMode.Auto => 3,
+            _ => 0,
+        };
         LayoutIndex = Math.Clamp(view.Preset(), 0, Layouts.Counts.Length - 1);
         SelectedSlot = view.SelectedClamped();
         TileExpanded = view.Expanded;

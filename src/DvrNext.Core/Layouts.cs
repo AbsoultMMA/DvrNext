@@ -48,14 +48,48 @@ public static class Layouts
     }
 }
 
-public enum QualityMode { Sd, Hd }
+public enum QualityMode { Sd, Hd, HdFull, Auto }
 
 public static class QualityModes
 {
-    /// <summary>Índice persistido pelo SIMNeo: 1 = SD, 2 = HD (outros valores viram SD).</summary>
-    public static QualityMode FromSavedIndex(int? index) => index == 2 ? QualityMode.Hd : QualityMode.Sd;
-    public static int SavedIndex(this QualityMode mode) => mode == QualityMode.Hd ? 2 : 1;
-    public static string Label(this QualityMode mode) => mode == QualityMode.Hd ? "HD" : "SD";
+    /// <summary>Índices persistidos: 1 = SD, 2 = HD (SIMNeo); 3 = HD+ (até 1080p); 4 = Auto; legado/0 = SD.</summary>
+    public static QualityMode FromSavedIndex(int? index) => index switch
+    {
+        2 => QualityMode.Hd,
+        3 => QualityMode.HdFull,
+        4 => QualityMode.Auto,
+        _ => QualityMode.Sd,
+    };
+
+    public static int SavedIndex(this QualityMode mode) => mode switch
+    {
+        QualityMode.Hd => 2,
+        QualityMode.HdFull => 3,
+        QualityMode.Auto => 4,
+        _ => 1,
+    };
+
+    public static string Label(this QualityMode mode) => mode switch
+    {
+        QualityMode.Hd => "HD",
+        QualityMode.HdFull => "HD+",
+        QualityMode.Auto => "Auto",
+        _ => "SD",
+    };
+
+    public static bool IsMainStream(this QualityMode mode) => mode is QualityMode.Hd or QualityMode.HdFull;
+
+    public static (int Width, int Height) MaxDecodeSize(this QualityMode mode) => mode switch
+    {
+        QualityMode.Hd => (1280, 720),
+        QualityMode.HdFull => (1920, 1080),
+        _ => (960, 540),
+    };
+
+    /// <summary>Auto: 1 canal em HD+ (1080p), até 4 canais em HD (720p), acima disso SD (substream).</summary>
+    public static QualityMode Resolve(this QualityMode mode, int visibleChannels) => mode != QualityMode.Auto
+        ? mode
+        : visibleChannels <= 1 ? QualityMode.HdFull : visibleChannels <= 4 ? QualityMode.Hd : QualityMode.Sd;
 }
 
 public sealed record Binding(long Device, ushort Channel, string Title);

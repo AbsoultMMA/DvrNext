@@ -76,6 +76,9 @@ public class MediaTests
         var args = FfmpegCommands.Video("rtsp://example/stream", false, playback: true);
         Assert.Contains("-rtsp_transport", args); Assert.Contains("tcp", args); Assert.Contains("-allowed_media_types", args);
         Assert.Contains("-timeout", args); Assert.DoesNotContain("-rw_timeout", args);
+        var hdFull = FfmpegCommands.Video("rtsp://example/stream", false, playback: false, maxWidth: 1920, maxHeight: 1080);
+        Assert.Contains(hdFull, a => a.StartsWith("scale=w='min(1920,iw)'", StringComparison.Ordinal) && a.Contains("min(1080,ih)", StringComparison.Ordinal));
+        Assert.Contains("-stats_period", args);
         Assert.Contains("-progress", args); Assert.Equal("pipe:2", args[args.IndexOf("-progress") + 1]);
         Assert.Contains(args, a => a.StartsWith("scale=w='min(1280,iw)'", StringComparison.Ordinal));
         Assert.Contains("bgra", args); Assert.Contains("rawvideo", args); Assert.Equal("pipe:1", args[^1]);
@@ -118,6 +121,21 @@ public class MediaTests
         Assert.Equal(2, copied.Version); Assert.Equal((byte)10, destination[0]); Assert.Equal((byte)17, destination[7]);
         Assert.False(frames.CopyLatest(new byte[4], out _));
         frames.Reset(); Assert.Null(frames.Peek());
+    }
+
+    [Fact]
+    public void Player_parses_ffmpeg_stats_and_progress_lines()
+    {
+        var stats = RtspVideoPlayer.ParseStats("frame=  123 fps= 24.9 q=28.0 size= 123kB time=00:00:04.93 bitrate= 204.5kbits/s speed=1x");
+        Assert.Equal(123, stats.Frames); Assert.Equal(24.9, stats.Fps!.Value, 3); Assert.Equal(204.5, stats.BitrateKbps!.Value, 3);
+        var frames = RtspVideoPlayer.ParseStats("frame=7");
+        Assert.Equal(7, frames.Frames); Assert.Null(frames.Fps); Assert.Null(frames.BitrateKbps);
+        var fps = RtspVideoPlayer.ParseStats("fps=25.5");
+        Assert.Null(fps.Frames); Assert.Equal(25.5, fps.Fps!.Value, 3);
+        var bitrate = RtspVideoPlayer.ParseStats("bitrate=N/A");
+        Assert.Null(bitrate.BitrateKbps);
+        var megabits = RtspVideoPlayer.ParseStats("frame=1 fps=1 bitrate=2.5Mbits/s");
+        Assert.Equal(2500, megabits.BitrateKbps!.Value, 3);
     }
 
     private static async Task<byte[]> ReadHeaderAsync(Stream stream, int maximum = 65536)
@@ -237,6 +255,8 @@ public class MediaTests
             Assert.Equal(640, latest.Width); Assert.Equal(360, latest.Height); Assert.Equal(42, latest.Generation);
             Assert.True(latest.Version >= 30, $"Quadros insuficientes: {latest.Version}");
             Assert.True(player.PositionMs >= 1500, $"Posição final inesperada: {player.PositionMs}");
+            Assert.True(player.DecodedFrames >= 30, $"Quadros decodificados insuficientes: {player.DecodedFrames}");
+            Assert.True(player.BitrateKbps > 0, $"Bitrate não reportado pelo FFmpeg: {player.BitrateKbps}");
             var pixels = new byte[latest.ByteCount]; Assert.True(player.Frames.CopyLatest(pixels, out _));
             Assert.Contains(pixels, b => b != 0);
         }

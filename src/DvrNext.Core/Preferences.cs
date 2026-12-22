@@ -27,6 +27,7 @@ public sealed class ViewPreferences
     [JsonPropertyName("layout_preset")] public int? LayoutPreset { get; set; }
     [JsonPropertyName("selected")] public int Selected { get; set; }
     [JsonPropertyName("expanded")] public bool Expanded { get; set; }
+    [JsonPropertyName("panel_width")] public double PanelWidth { get; set; } = 252;
     [JsonPropertyName("slots")] public List<SavedSlot?> Slots { get; set; } = [];
 
     [JsonIgnore]

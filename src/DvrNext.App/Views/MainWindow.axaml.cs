@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     private DispatcherTimer? _timer;
     private MainWindowViewModel? _vm;
     private bool _syncingNav;
+    private ColumnDefinition PaneColumn => ContentRoot.ColumnDefinitions[0];
 
     public MainWindow()
     {
@@ -27,6 +28,7 @@ public partial class MainWindow : Window
         Closed += (_, _) => StopTimer();
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         Navigation.DisplayModeChanged += (_, args) => UpdatePaneHeader(args.DisplayMode);
+        PaneSplitter.DragCompleted += OnPaneSplitterDragCompleted;
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -36,6 +38,7 @@ public partial class MainWindow : Window
         if (_vm is null) return;
         _vm.PropertyChanged += OnViewModelPropertyChanged;
         for (var i = 0; i < Mosaic.Children.Count && i < _vm.Slots.Count; i++) Mosaic.Children[i].DataContext = _vm.Slots[i];
+        ApplyPanelWidth();
         SyncNavigationSelection();
     }
 
@@ -44,6 +47,7 @@ public partial class MainWindow : Window
         if (e.PropertyName is nameof(MainWindowViewModel.IsViewPage) or nameof(MainWindowViewModel.IsPlaybackPage)
             or nameof(MainWindowViewModel.IsDevicesPage) or nameof(MainWindowViewModel.IsOptionsPage))
             SyncNavigationSelection();
+        if (e.PropertyName == nameof(MainWindowViewModel.PanelWidth)) ApplyPanelWidth();
     }
 
     private void SyncNavigationSelection()
@@ -92,6 +96,7 @@ public partial class MainWindow : Window
         if (vm is null) return;
         foreach (var slot in vm.Slots) if (slot.IsVisible) slot.PullFrame();
         if (vm.IsPlaybackPage) vm.Playback.PullFrame();
+        vm.UpdateLiveSummary();
         foreach (var surface in this.GetVisualDescendants().OfType<VideoSurface>())
             if (surface.IsEffectivelyVisible) surface.InvalidateVisual();
     }
@@ -171,5 +176,19 @@ public partial class MainWindow : Window
         PaneHeaderLogo.HorizontalAlignment = compact ? Avalonia.Layout.HorizontalAlignment.Center : Avalonia.Layout.HorizontalAlignment.Left;
         PaneHeaderLogo.Width = compact ? 26 : 32;
         PaneHeaderLogo.Height = compact ? 26 : 32;
+    }
+
+    private void OnPaneSplitterDragCompleted(object? sender, VectorEventArgs e)
+    {
+        if (_vm is null) return;
+        _vm.PanelWidth = Math.Clamp(PaneColumn.ActualWidth, 200, 480);
+    }
+
+    private void ApplyPanelWidth()
+    {
+        if (_vm is null) return;
+        var width = Math.Clamp(_vm.PanelWidth, 200, 460);
+        if (Math.Abs(PaneColumn.Width.Value - width) < 0.5) return;
+        PaneColumn.Width = new GridLength(width);
     }
 }
