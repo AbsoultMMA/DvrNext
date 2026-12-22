@@ -4,33 +4,33 @@
              x:Class="DvrNext.App.Views.ExportDialog"
              x:DataType="vm:ExportViewModel"
              IsVisible="{Binding IsOpen}">
-  <Grid Background="#66000000">
+  <Grid Background="{DynamicResource DvrBackdropBrush}">
     <Border Classes="dialog" Width="600" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
       <StackPanel Spacing="14">
         <StackPanel Spacing="3">
-          <TextBlock Text="Exportar Video" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource DvrTextBrush}" />
+          <TextBlock Text="Exportar Video" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
           <TextBlock Text="{Binding ChannelName}" Classes="label" TextTrimming="CharacterEllipsis" />
         </StackPanel>
         <Rectangle Classes="divider" />
         <Grid ColumnDefinitions="*,*">
           <StackPanel Spacing="4">
             <TextBlock Text="Hora inicial" Classes="label" />
-            <TextBox Classes="field" Text="{Binding From, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}" />
+            <TextBox Classes="field" Text="{Binding From, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="Hora inicial" />
           </StackPanel>
           <StackPanel Grid.Column="1" Spacing="4" Margin="12,0,0,0">
             <TextBlock Text="Hora final" Classes="label" />
-            <TextBox Classes="field" Text="{Binding To, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}" />
+            <TextBox Classes="field" Text="{Binding To, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="Hora final" />
           </StackPanel>
         </Grid>
         <StackPanel Orientation="Horizontal" Spacing="12">
           <TextBlock Text="Qualidade" Classes="label" VerticalAlignment="Center" />
-          <ComboBox Classes="combo" ItemsSource="{Binding QualityOptions}" SelectedIndex="{Binding QualityIndex, Mode=TwoWay}" Width="90" IsEnabled="{Binding !IsBusy}" />
+          <ComboBox Classes="combo" ItemsSource="{Binding QualityOptions}" SelectedIndex="{Binding QualityIndex, Mode=TwoWay}" Width="90" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="Qualidade da exportação" />
           <TextBlock Text="Resolução original da gravação" Classes="label" VerticalAlignment="Center" />
         </StackPanel>
         <StackPanel Spacing="4">
           <TextBlock Text="Salvar em" Classes="label" />
           <Grid ColumnDefinitions="*,Auto">
-            <TextBox Classes="field" Text="{Binding ExportPath, Mode=TwoWay}" PlaceholderText="Arquivo de destino.mp4" IsEnabled="{Binding !IsBusy}" />
+            <TextBox Classes="field" Text="{Binding ExportPath, Mode=TwoWay}" PlaceholderText="Arquivo de destino.mp4" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="Arquivo de destino" />
             <Button Grid.Column="1" Classes="action" Content="Escolher…" Command="{Binding BrowseCommand}" Width="100" Margin="8,0,0,0" IsEnabled="{Binding !IsBusy}" />
           </Grid>
         </StackPanel>

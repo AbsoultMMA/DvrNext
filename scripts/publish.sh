@@ -2,7 +2,7 @@
 # Publica o DvrNext self-contained para Linux (tar.gz) em dist/.
 set -euo pipefail
 
-VERSION="${1:-0.26.2}"
+VERSION="${1:-0.27.0}"
 RID="${2:-linux-x64}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -50,3 +50,9 @@ tar -C "$ROOT/dist" -czf "$TAR" "DvrNext-$VERSION-$RID"
 (cd "$ROOT/dist" && sha256sum "$(basename "$TAR")" > "$(basename "$TAR").sha256")
 echo "Pacote: $TAR"
 echo "Tamanho: $(du -h "$TAR" | cut -f1)"
+
+if command -v ar >/dev/null 2>&1; then
+  "$ROOT/scripts/build-deb.sh" "$VERSION" "$RID"
+else
+  echo "ar (binutils) não encontrado; .deb não gerado."
+fi

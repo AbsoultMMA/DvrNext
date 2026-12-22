@@ -7,7 +7,7 @@
              IsVisible="{Binding IsVisible}">
   <UserControl.Styles>
     <Style Selector="Border.tile.selected">
-      <Setter Property="BorderBrush" Value="{StaticResource DvrAccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DvrAccentBrush}" />
       <Setter Property="BorderThickness" Value="2" />
     </Style>
     <Style Selector="Border.tile:pointerover Border.tileBar">
@@ -15,17 +15,20 @@
     </Style>
   </UserControl.Styles>
   <Border Classes="tile"
-          Background="{StaticResource DvrVideoBrush}"
-          BorderBrush="#3A4A5E"
+          Focusable="True"
+          AutomationProperties.Name="{Binding Title}"
+          KeyDown="OnTileKeyDown"
+          Background="{DynamicResource DvrVideoBrush}"
+          BorderBrush="{DynamicResource DvrTileBorderBrush}"
           BorderThickness="1"
           ClipToBounds="True"
           Classes.selected="{Binding IsSelected}"
           PointerPressed="OnTilePressed">
     <Grid>
       <controls:VideoSurface Source="{Binding Bitmap}" Margin="1" IsVisible="{Binding IsPlaying}" IsHitTestVisible="False" />
-      <TextBlock Text="{Binding NumberText}" Foreground="#7F90A6" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowNumber}" />
+      <TextBlock Text="{Binding NumberText}" Foreground="{DynamicResource DvrTileNumberBrush}" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowNumber}" />
       <TextBlock Text="{Binding Status}" Foreground="White" FontSize="13" TextWrapping="Wrap" TextAlignment="Center" Margin="18,10" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowStatus}" />
-      <Border Classes="tileBar" IsVisible="False" VerticalAlignment="Bottom" Height="26" Margin="1,0,1,1" Background="#CC111827">
+      <Border Classes="tileBar" IsVisible="False" VerticalAlignment="Bottom" Height="26" Margin="1,0,1,1" Background="{DynamicResource DvrTileBarBrush}">
         <Grid ColumnDefinitions="*,Auto,28">
           <TextBlock Grid.Column="0" Text="{Binding Title}" Foreground="White" FontSize="12" VerticalAlignment="Center" Margin="7,0,0,0" TextTrimming="CharacterEllipsis" />
           <TextBlock Grid.Column="1" Text="{Binding Details}" Foreground="White" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />

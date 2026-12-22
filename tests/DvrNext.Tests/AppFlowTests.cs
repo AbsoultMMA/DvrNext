@@ -75,7 +75,7 @@ public class AppFlowTests
         Assert.Equal(3, vm.Playback.Channels.Count);
         Assert.Equal("Entrada", vm.Playback.Channels[0].Name);
         Assert.Equal(4, vm.LayoutSize);
-        Assert.Equal("v0.26.2", vm.AppVersion);
+        Assert.Equal("v0.27.0", vm.AppVersion);
         Assert.Equal(64, vm.Slots.Count);
         Assert.True(vm.Slots[0].IsVisible); Assert.True(vm.Slots[3].IsVisible); Assert.False(vm.Slots[4].IsVisible);
         vm.Search = "loja";
@@ -255,6 +255,23 @@ public class AppFlowTests
         await playback.SearchCommand.ExecuteAsync(null);
         Assert.Equal("O horário final deve ser posterior ao inicial.", playback.Message);
         Assert.False(playback.IsBusy); Assert.False(playback.IsReady); Assert.True(playback.CanStop == false);
+    }
+
+    [Fact]
+    public async Task Escape_closes_open_dialogs_and_layout_chooser()
+    {
+        var db = TempDb();
+        Seed(db, ("DVR A", "192.0.2.10", "pw", ["Entrada"]));
+        await using var vm = await LoadedVmAsync(db);
+        Assert.False(vm.HandleEscape());
+        vm.OpenLayoutChooserCommand.Execute(null);
+        Assert.True(vm.IsLayoutChooserOpen); Assert.True(vm.HandleEscape()); Assert.False(vm.IsLayoutChooserOpen);
+        vm.NewDeviceCommand.Execute(null);
+        Assert.True(vm.DeviceDialog.IsOpen); Assert.True(vm.HandleEscape()); Assert.False(vm.DeviceDialog.IsOpen);
+        vm.SelectedIndex = 0; vm.RequestDeleteCommand.Execute(null);
+        Assert.True(vm.DeleteDialogOpen); Assert.True(vm.HandleEscape()); Assert.False(vm.DeleteDialogOpen);
+        vm.ShowPlaybackCommand.Execute(null); vm.Playback.OpenCalendarCommand.Execute(null);
+        Assert.True(vm.Playback.Calendar.IsOpen); Assert.True(vm.HandleEscape()); Assert.False(vm.Playback.Calendar.IsOpen);
     }
 
     [Fact]

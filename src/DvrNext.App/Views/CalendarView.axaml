@@ -4,21 +4,21 @@
              x:Class="DvrNext.App.Views.CalendarView"
              x:DataType="vm:CalendarViewModel"
              Width="244">
-  <Border Background="{StaticResource DvrSurfaceBrush}" BorderBrush="{StaticResource DvrBorderBrush}" BorderThickness="1" CornerRadius="8" BoxShadow="0 8 24 0 #30000000" Padding="10,8,10,10">
+  <Border Background="{DynamicResource DvrSurfaceBrush}" BorderBrush="{DynamicResource DvrBorderBrush}" BorderThickness="1" CornerRadius="8" BoxShadow="0 8 24 0 #30000000" Padding="10,8,10,10">
     <StackPanel Spacing="4">
       <Grid ColumnDefinitions="28,*,28">
-        <Button Grid.Column="0" Classes="calendarNav" Command="{Binding PreviousCommand}" Content="‹" FontSize="16" Foreground="{StaticResource DvrTextBrush}" />
-        <TextBlock Grid.Column="1" Text="{Binding Title}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource DvrTextBrush}" />
-        <Button Grid.Column="2" Classes="calendarNav" Command="{Binding NextCommand}" Content="›" FontSize="16" Foreground="{StaticResource DvrTextBrush}" />
+        <Button Grid.Column="0" Classes="calendarNav" Command="{Binding PreviousCommand}" Content="‹" FontSize="16" Foreground="{DynamicResource DvrTextBrush}" AutomationProperties.Name="Mês anterior" />
+        <TextBlock Grid.Column="1" Text="{Binding Title}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
+        <Button Grid.Column="2" Classes="calendarNav" Command="{Binding NextCommand}" Content="›" FontSize="16" Foreground="{DynamicResource DvrTextBrush}" AutomationProperties.Name="Próximo mês" />
       </Grid>
       <UniformGrid Columns="7">
-        <TextBlock Text="D" HorizontalAlignment="Center" FontSize="11" Foreground="{StaticResource DvrTextSecondaryBrush}" />
-        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="11" Foreground="{StaticResource DvrTextSecondaryBrush}" />
-        <TextBlock Text="T" HorizontalAlignment="Center" FontSize="11" Foreground="{StaticResource DvrTextSecondaryBrush}" />
-        <TextBlock Text="Q" HorizontalAlignment="Center" FontSize="11" Foreground="{StaticResource DvrTextSecondaryBrush}" />
-        <TextBlock Text="Q" HorizontalAlignment="Center" FontSize="11" Foreground="{StaticResource DvrTextSecondaryBrush}" />
-        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="11" Foreground="{StaticResource DvrTextSecondaryBrush}" />
-        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="11" Foreground="{StaticResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="D" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="T" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="Q" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="Q" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
       </UniformGrid>
       <ItemsControl ItemsSource="{Binding Days}">
         <ItemsControl.ItemsPanel>

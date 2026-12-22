@@ -12,7 +12,7 @@ namespace DvrNext.App.ViewModels;
 /// <summary>Estado principal da janela: cadastro, navegação, mosaico ao vivo, preferências e diálogos.</summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
 {
-    public const string Version = "0.26.2";
+    public const string Version = "0.27.0";
     private readonly AppOptions _options;
     private readonly IFilePickerService _filePicker;
     private readonly StartupService _startup;
@@ -355,6 +355,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     {
         if (slot is < 0 or >= Layouts.Capacity) return;
         SelectedSlot = slot;
+    }
+
+    /// <summary>Fecha o diálogo/overlay mais recente com Esc; retorna true se algo foi fechado.</summary>
+    public bool HandleEscape()
+    {
+        if (IsLayoutChooserOpen) { IsLayoutChooserOpen = false; return true; }
+        if (DeleteDialogOpen) { DeleteDialogOpen = false; return true; }
+        if (ImportDialog.IsOpen) { ImportDialog.Close(); return true; }
+        if (DeviceDialog.IsOpen) { DeviceDialog.Cancel(); return true; }
+        if (Playback.Export.IsOpen) { Playback.Export.CloseOrCancelCommand.Execute(null); return true; }
+        if (Playback.Calendar.IsOpen) { Playback.Calendar.Close(); return true; }
+        return false;
     }
 
     [RelayCommand] private void ToggleExpand() => TileExpanded = !TileExpanded;

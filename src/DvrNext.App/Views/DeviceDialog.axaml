@@ -4,14 +4,14 @@
              x:Class="DvrNext.App.Views.DeviceDialog"
              x:DataType="vm:DeviceFormViewModel"
              IsVisible="{Binding IsOpen}">
-  <Grid Background="#66000000">
+  <Grid Background="{DynamicResource DvrBackdropBrush}">
     <Border Classes="dialog" Width="600" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
       <StackPanel Spacing="10">
-        <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource DvrTextBrush}" />
+        <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
         <Rectangle Classes="divider" />
         <Grid ColumnDefinitions="150,*">
           <TextBlock Text="Nome" Classes="label" VerticalAlignment="Center" />
-          <TextBox Grid.Column="1" Classes="field" Text="{Binding Name, Mode=TwoWay}" />
+          <TextBox Grid.Column="1" Classes="field" Text="{Binding Name, Mode=TwoWay}" AutomationProperties.Name="Nome do dispositivo" />
         </Grid>
         <Grid ColumnDefinitions="150,*">
           <TextBlock Text="Conexão" Classes="label" VerticalAlignment="Center" />
@@ -22,16 +22,16 @@
         </Grid>
         <Grid ColumnDefinitions="150,*" IsVisible="{Binding ShowIpField}">
           <TextBlock Text="IP / domínio" Classes="label" VerticalAlignment="Center" />
-          <TextBox Grid.Column="1" Classes="field" Text="{Binding Address, Mode=TwoWay}" PlaceholderText="192.168.0.10 ou câmera.exemplo" />
+          <TextBox Grid.Column="1" Classes="field" Text="{Binding Address, Mode=TwoWay}" PlaceholderText="192.168.0.10 ou câmera.exemplo" AutomationProperties.Name="Endereço IP ou domínio" />
         </Grid>
         <Grid ColumnDefinitions="150,*" IsVisible="{Binding ShowSerialField}">
           <TextBlock Text="Serial (Cloud)" Classes="label" VerticalAlignment="Center" />
-          <TextBox Grid.Column="1" Classes="field" Text="{Binding Serial, Mode=TwoWay}" />
+          <TextBox Grid.Column="1" Classes="field" Text="{Binding Serial, Mode=TwoWay}" AutomationProperties.Name="Serial" />
         </Grid>
-        <TextBlock Text="Marque IP, serial ou ambos para continuar." Foreground="#C42B1C" TextWrapping="Wrap" Classes="label" IsVisible="{Binding ShowNoConnectionHint}" />
+        <TextBlock Text="Marque IP, serial ou ambos para continuar." Foreground="{DynamicResource DvrErrorBrush}" TextWrapping="Wrap" Classes="label" IsVisible="{Binding ShowNoConnectionHint}" />
         <Grid ColumnDefinitions="150,*">
           <TextBlock Text="Porta de serviço" Classes="label" VerticalAlignment="Center" />
-          <TextBox Grid.Column="1" Classes="field" Text="{Binding Port, Mode=TwoWay}" />
+          <TextBox Grid.Column="1" Classes="field" Text="{Binding Port, Mode=TwoWay}" AutomationProperties.Name="Porta de serviço" />
         </Grid>
         <Grid ColumnDefinitions="150,*">
           <TextBlock Text="Fabricante" Classes="label" VerticalAlignment="Center" />
@@ -39,15 +39,15 @@
         </Grid>
         <Grid ColumnDefinitions="150,*">
           <TextBlock Text="Usuário" Classes="label" VerticalAlignment="Center" />
-          <TextBox Grid.Column="1" Classes="field" Text="{Binding Username, Mode=TwoWay}" />
+          <TextBox Grid.Column="1" Classes="field" Text="{Binding Username, Mode=TwoWay}" AutomationProperties.Name="Usuário" />
         </Grid>
         <Grid ColumnDefinitions="150,*">
           <TextBlock Text="Senha" Classes="label" VerticalAlignment="Center" />
-          <TextBox Grid.Column="1" Classes="field" Text="{Binding Password, Mode=TwoWay}" PasswordChar="●" PlaceholderText="{Binding PasswordPlaceholder}" />
+          <TextBox Grid.Column="1" Classes="field" Text="{Binding Password, Mode=TwoWay}" PasswordChar="●" PlaceholderText="{Binding PasswordPlaceholder}" AutomationProperties.Name="Senha" />
         </Grid>
         <Grid ColumnDefinitions="150,*">
           <TextBlock Text="Número de canais" Classes="label" VerticalAlignment="Center" />
-          <TextBox Grid.Column="1" Classes="field" Text="{Binding ChannelCount, Mode=TwoWay}" />
+          <TextBox Grid.Column="1" Classes="field" Text="{Binding ChannelCount, Mode=TwoWay}" AutomationProperties.Name="Número de canais" />
         </Grid>
         <TextBlock Text="{Binding ProbeMessage}" TextWrapping="Wrap" Classes="label" IsVisible="{Binding HasProbeMessage}" />
         <Rectangle Classes="divider" />

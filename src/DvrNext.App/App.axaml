@@ -2,46 +2,109 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:sty="using:FluentAvalonia.Styling"
              x:Class="DvrNext.App.App"
-             RequestedThemeVariant="Light">
+             RequestedThemeVariant="Default">
   <Application.Resources>
-    <StreamGeometry x:Key="IconChevronDown">M4,7 L10,12 L16,7</StreamGeometry>
-    <StreamGeometry x:Key="IconChevronRight">M7,4 L12,10 L7,16</StreamGeometry>
-    <StreamGeometry x:Key="IconClose">M5,5 L15,15 M15,5 L5,15</StreamGeometry>
-    <SolidColorBrush x:Key="DvrAccentBrush" Color="#0E9F4D" />
-    <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#E6F4EA" />
-    <SolidColorBrush x:Key="DvrTextBrush" Color="#1F2328" />
-    <SolidColorBrush x:Key="DvrTextSecondaryBrush" Color="#59636E" />
-    <SolidColorBrush x:Key="DvrBorderBrush" Color="#E1E4E8" />
-    <SolidColorBrush x:Key="DvrSurfaceBrush" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="DvrPaneBrush" Color="#F7F8FA" />
-    <SolidColorBrush x:Key="DvrBackgroundBrush" Color="#F3F4F6" />
-    <SolidColorBrush x:Key="DvrVideoBrush" Color="#202A36" />
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="DvrAccentBrush" Color="#0E9F4D" />
+          <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#E6F4EA" />
+          <SolidColorBrush x:Key="DvrTextBrush" Color="#1F2328" />
+          <SolidColorBrush x:Key="DvrTextSecondaryBrush" Color="#59636E" />
+          <SolidColorBrush x:Key="DvrBorderBrush" Color="#E1E4E8" />
+          <SolidColorBrush x:Key="DvrSurfaceBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="DvrPaneBrush" Color="#F7F8FA" />
+          <SolidColorBrush x:Key="DvrBackgroundBrush" Color="#F3F4F6" />
+          <SolidColorBrush x:Key="DvrVideoBrush" Color="#202A36" />
+          <SolidColorBrush x:Key="DvrVideoBorderBrush" Color="#2B3948" />
+          <SolidColorBrush x:Key="DvrOverlayTextBrush" Color="#E5E7EB" />
+          <SolidColorBrush x:Key="DvrBackdropBrush" Color="#66000000" />
+          <SolidColorBrush x:Key="DvrErrorBrush" Color="#C42B1C" />
+          <SolidColorBrush x:Key="DvrRowSelectedBrush" Color="#E6F4EA" />
+          <SolidColorBrush x:Key="DvrRowEvenBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="DvrRowOddBrush" Color="#FAFBFD" />
+          <SolidColorBrush x:Key="DvrSidebarSelectedBrush" Color="#EAF3EF" />
+          <SolidColorBrush x:Key="DvrTileBorderBrush" Color="#3A4A5E" />
+          <SolidColorBrush x:Key="DvrTileNumberBrush" Color="#7F90A6" />
+          <SolidColorBrush x:Key="DvrTileBarBrush" Color="#CC111827" />
+          <SolidColorBrush x:Key="DvrTimelineNameBackgroundBrush" Color="#F3F4F6" />
+          <SolidColorBrush x:Key="DvrTimelineNameSelectedBrush" Color="#E6F4EA" />
+          <SolidColorBrush x:Key="DvrTimelineNameForegroundBrush" Color="#1F2328" />
+          <SolidColorBrush x:Key="DvrTimelineTrackBrush" Color="#1F2937" />
+          <SolidColorBrush x:Key="DvrTimelineTickBrush" Color="#4B5563" />
+          <SolidColorBrush x:Key="DvrTimelineCursorBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="DvrTimelineNormalBrush" Color="#0E9F4D" />
+          <SolidColorBrush x:Key="DvrTimelineAlarmBrush" Color="#E5484D" />
+          <SolidColorBrush x:Key="DvrTimelineMotionBrush" Color="#EAB308" />
+          <SolidColorBrush x:Key="DvrPreviewBackgroundBrush" Color="#E5E7EB" />
+          <SolidColorBrush x:Key="DvrPreviewCellBrush" Color="#64748B" />
+          <SolidColorBrush x:Key="DvrPreviewCellBorderBrush" Color="#F8FAFC" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="DvrAccentBrush" Color="#16B05F" />
+          <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#173B28" />
+          <SolidColorBrush x:Key="DvrTextBrush" Color="#F0F2F4" />
+          <SolidColorBrush x:Key="DvrTextSecondaryBrush" Color="#A5AEB8" />
+          <SolidColorBrush x:Key="DvrBorderBrush" Color="#343B44" />
+          <SolidColorBrush x:Key="DvrSurfaceBrush" Color="#20252B" />
+          <SolidColorBrush x:Key="DvrPaneBrush" Color="#1A1F24" />
+          <SolidColorBrush x:Key="DvrBackgroundBrush" Color="#14181C" />
+          <SolidColorBrush x:Key="DvrVideoBrush" Color="#151B22" />
+          <SolidColorBrush x:Key="DvrVideoBorderBrush" Color="#2B3948" />
+          <SolidColorBrush x:Key="DvrOverlayTextBrush" Color="#E5E7EB" />
+          <SolidColorBrush x:Key="DvrBackdropBrush" Color="#99000000" />
+          <SolidColorBrush x:Key="DvrErrorBrush" Color="#FF7B72" />
+          <SolidColorBrush x:Key="DvrRowSelectedBrush" Color="#1C3A2A" />
+          <SolidColorBrush x:Key="DvrRowEvenBrush" Color="#20252B" />
+          <SolidColorBrush x:Key="DvrRowOddBrush" Color="#1C2127" />
+          <SolidColorBrush x:Key="DvrSidebarSelectedBrush" Color="#1E3A2C" />
+          <SolidColorBrush x:Key="DvrTileBorderBrush" Color="#3A4A5E" />
+          <SolidColorBrush x:Key="DvrTileNumberBrush" Color="#8FA2BA" />
+          <SolidColorBrush x:Key="DvrTileBarBrush" Color="#CC111827" />
+          <SolidColorBrush x:Key="DvrTimelineNameBackgroundBrush" Color="#262C33" />
+          <SolidColorBrush x:Key="DvrTimelineNameSelectedBrush" Color="#1C3A2A" />
+          <SolidColorBrush x:Key="DvrTimelineNameForegroundBrush" Color="#F0F2F4" />
+          <SolidColorBrush x:Key="DvrTimelineTrackBrush" Color="#0F141A" />
+          <SolidColorBrush x:Key="DvrTimelineTickBrush" Color="#5B6673" />
+          <SolidColorBrush x:Key="DvrTimelineCursorBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="DvrTimelineNormalBrush" Color="#16B05F" />
+          <SolidColorBrush x:Key="DvrTimelineAlarmBrush" Color="#E5484D" />
+          <SolidColorBrush x:Key="DvrTimelineMotionBrush" Color="#EAB308" />
+          <SolidColorBrush x:Key="DvrPreviewBackgroundBrush" Color="#2A3138" />
+          <SolidColorBrush x:Key="DvrPreviewCellBrush" Color="#8A98AB" />
+          <SolidColorBrush x:Key="DvrPreviewCellBorderBrush" Color="#20252B" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <StreamGeometry x:Key="IconChevronDown">M4,7 L10,12 L16,7</StreamGeometry>
+      <StreamGeometry x:Key="IconChevronRight">M7,4 L12,10 L7,16</StreamGeometry>
+      <StreamGeometry x:Key="IconClose">M5,5 L15,15 M15,5 L5,15</StreamGeometry>
+    </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
     <sty:FluentAvaloniaTheme PreferSystemTheme="False" PreferUserAccentColor="False" CustomAccentColor="#0E9F4D" />
     <Style Selector="Window">
       <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Inter, Noto Sans, DejaVu Sans" />
       <Setter Property="FontSize" Value="14" />
-      <Setter Property="Foreground" Value="{StaticResource DvrTextBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource DvrTextBrush}" />
     </Style>
     <Style Selector="TextBlock.label">
-      <Setter Property="Foreground" Value="{StaticResource DvrTextSecondaryBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource DvrTextSecondaryBrush}" />
       <Setter Property="FontSize" Value="12" />
     </Style>
     <Style Selector="TextBlock.pageTitle">
       <Setter Property="FontSize" Value="26" />
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{StaticResource DvrTextBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource DvrTextBrush}" />
     </Style>
     <Style Selector="TextBlock.sectionTitle">
       <Setter Property="FontSize" Value="15" />
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{StaticResource DvrTextBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource DvrTextBrush}" />
     </Style>
     <Style Selector="TextBlock.panelTitle">
       <Setter Property="FontSize" Value="14" />
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{StaticResource DvrTextBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource DvrTextBrush}" />
     </Style>
     <Style Selector="TextBox.field">
       <Setter Property="Height" Value="36" />
@@ -68,7 +131,7 @@
     </Style>
     <Style Selector="Rectangle.divider">
       <Setter Property="Height" Value="1" />
-      <Setter Property="Fill" Value="{StaticResource DvrBorderBrush}" />
+      <Setter Property="Fill" Value="{DynamicResource DvrBorderBrush}" />
     </Style>
     <Style Selector="Ellipse.stateDot">
       <Setter Property="Width" Value="8" />
@@ -83,17 +146,32 @@
     </Style>
     <Style Selector="Border.card">
       <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Background" Value="{StaticResource DvrSurfaceBrush}" />
-      <Setter Property="BorderBrush" Value="{StaticResource DvrBorderBrush}" />
+      <Setter Property="Background" Value="{DynamicResource DvrSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DvrBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="BoxShadow" Value="0 2 6 0 #14000000" />
     </Style>
     <Style Selector="Border.dialog">
       <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Background" Value="{StaticResource DvrSurfaceBrush}" />
-      <Setter Property="BorderBrush" Value="{StaticResource DvrBorderBrush}" />
+      <Setter Property="Background" Value="{DynamicResource DvrSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DvrBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="BoxShadow" Value="0 16 40 0 #40000000" />
+    </Style>
+    <Style Selector="Border.sidebarRow">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.sidebarRow.selected">
+      <Setter Property="Background" Value="{DynamicResource DvrSidebarSelectedBrush}" />
+    </Style>
+    <Style Selector="Border.deviceRow">
+      <Setter Property="Background" Value="{DynamicResource DvrRowEvenBrush}" />
+    </Style>
+    <Style Selector="Border.deviceRow.odd">
+      <Setter Property="Background" Value="{DynamicResource DvrRowOddBrush}" />
+    </Style>
+    <Style Selector="Border.deviceRow.selected">
+      <Setter Property="Background" Value="{DynamicResource DvrRowSelectedBrush}" />
     </Style>
     <Style Selector="Button.layoutButton">
       <Setter Property="Height" Value="44" />
@@ -116,8 +194,8 @@
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.layoutOption.selected">
-      <Setter Property="Background" Value="{StaticResource DvrAccentSoftBrush}" />
-      <Setter Property="BorderBrush" Value="{StaticResource DvrAccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource DvrAccentSoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DvrAccentBrush}" />
     </Style>
     <Style Selector="Button.day">
       <Setter Property="Width" Value="30" />
@@ -134,11 +212,11 @@
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.day.selected">
-      <Setter Property="Background" Value="{StaticResource DvrAccentBrush}" />
+      <Setter Property="Background" Value="{DynamicResource DvrAccentBrush}" />
       <Setter Property="Foreground" Value="White" />
     </Style>
     <Style Selector="Button.day.today">
-      <Setter Property="BorderBrush" Value="{StaticResource DvrAccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DvrAccentBrush}" />
     </Style>
     <Style Selector="Button.day:disabled">
       <Setter Property="Opacity" Value="0" />

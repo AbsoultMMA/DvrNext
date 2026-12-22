@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.ComponentModel;
@@ -23,6 +25,8 @@ public partial class MainWindow : Window
         DataContextChanged += OnDataContextChanged;
         Opened += OnWindowOpened;
         Closed += (_, _) => StopTimer();
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        Navigation.DisplayModeChanged += (_, args) => UpdatePaneHeader(args.DisplayMode);
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -68,6 +72,7 @@ public partial class MainWindow : Window
     private void OnWindowOpened(object? sender, EventArgs e)
     {
         StopTimer();
+        UpdatePaneHeader(Navigation.DisplayMode);
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
         _timer.Tick += OnTimerTick;
         _timer.Start();
@@ -143,4 +148,28 @@ public partial class MainWindow : Window
     private void OnTimelineSeek(double fraction) => _vm?.Playback.Seek(fraction);
 
     private void OnTimelineSlotSelected(int slot) => _vm?.Playback.SelectTimelineSlot(slot);
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_vm is null) return;
+        if (e.Key == Key.Escape && _vm.HandleEscape()) { e.Handled = true; return; }
+        if ((e.KeyModifiers & KeyModifiers.Control) == 0) return;
+        switch (e.Key)
+        {
+            case Key.D1: _vm.ShowViewCommand.Execute(null); e.Handled = true; break;
+            case Key.D2: _vm.ShowPlaybackCommand.Execute(null); e.Handled = true; break;
+            case Key.D3: _vm.ShowDevicesCommand.Execute(null); e.Handled = true; break;
+            case Key.D4: _vm.ShowOptionsCommand.Execute(null); e.Handled = true; break;
+        }
+    }
+
+    private void UpdatePaneHeader(FANavigationViewDisplayMode mode)
+    {
+        var compact = mode == FANavigationViewDisplayMode.Compact;
+        PaneHeaderText.IsVisible = !compact;
+        PaneHeader.Padding = compact ? new Thickness(0, 20, 0, 14) : new Thickness(18, 20, 12, 14);
+        PaneHeaderLogo.HorizontalAlignment = compact ? Avalonia.Layout.HorizontalAlignment.Center : Avalonia.Layout.HorizontalAlignment.Left;
+        PaneHeaderLogo.Width = compact ? 26 : 32;
+        PaneHeaderLogo.Height = compact ? 26 : 32;
+    }
 }

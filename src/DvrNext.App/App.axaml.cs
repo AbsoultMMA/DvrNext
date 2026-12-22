@@ -4,9 +4,12 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using System.Text;
 using DvrNext.App.Services;
 using DvrNext.App.ViewModels;
 using DvrNext.App.Views;
+using DvrNext.Core;
 
 namespace DvrNext.App;
 
@@ -31,21 +34,61 @@ public partial class App : Application
                 base.OnFrameworkInitializationCompleted();
                 return;
             }
+            RequestedThemeVariant = options.Theme switch
+            {
+                "dark" => ThemeVariant.Dark,
+                "light" => ThemeVariant.Light,
+                _ => ThemeVariant.Default,
+            };
+            string? migrationNotice = null;
+            if (options.MigrateDatabase is { } migrationSource)
+            {
+                try
+                {
+                    var result = DatabaseMigration.MigrateSimNeoDatabase(migrationSource, options.DatabasePath);
+                    var notice = new StringBuilder($"Banco SIMNeo migrado de {migrationSource}: {result.DeviceCount} dispositivo(s).");
+                    if (result.BackupPath is not null) notice.Append($" Backup do banco anterior: {result.BackupPath}.");
+                    foreach (var warning in result.Warnings) notice.Append(' ').Append(warning);
+                    migrationNotice = notice.ToString();
+                }
+                catch (Exception ex)
+                {
+                    desktop.MainWindow = MessageWindow("Não foi possível migrar o banco: " + ex.Message);
+                    base.OnFrameworkInitializationCompleted();
+                    return;
+                }
+            }
+            var guard = SingleInstanceGuard.TryAcquire(options.DatabasePath);
+            if (guard is null)
+            {
+                desktop.MainWindow = MessageWindow("O DvrNext já está aberto para este banco de dados.");
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
+            desktop.Exit += (_, _) => guard.Dispose();
             var picker = new FilePickerService();
             var viewModel = new MainWindowViewModel(options, picker);
             var window = new MainWindow { DataContext = viewModel };
+            if (options.WindowSize is { } size) { window.Width = size.Width; window.Height = size.Height; }
             picker.Attach(window);
             desktop.MainWindow = window;
             var shutDown = false;
-            window.Closing += (_, _) => { if (shutDown) return; shutDown = true; viewModel.Shutdown(); };
+            window.Closing += (_, _) => { if (shutDown) return; shutDown = true; viewModel.Shutdown(); guard.Dispose(); };
             window.Opened += async (_, _) =>
             {
                 await viewModel.InitializeAsync();
+                if (migrationNotice is not null) viewModel.Status = migrationNotice;
                 await RunAutomationAsync(desktop, window, viewModel, options);
             };
         }
         base.OnFrameworkInitializationCompleted();
     }
+
+    private static Window MessageWindow(string message) => new()
+    {
+        Title = "DvrNext", Width = 620, Height = 220, WindowStartupLocation = WindowStartupLocation.CenterScreen,
+        Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24) },
+    };
 
     private static async Task RunAutomationAsync(IClassicDesktopStyleApplicationLifetime desktop, Window window, MainWindowViewModel vm, AppOptions options)
     {
