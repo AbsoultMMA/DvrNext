@@ -12,7 +12,7 @@ namespace DvrNext.App.ViewModels;
 /// <summary>Estado principal da janela: cadastro, navegação, mosaico ao vivo, preferências e diálogos.</summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
 {
-    public const string Version = "0.29.0";
+    public const string Version = "0.30.0";
     private readonly AppOptions _options;
     private readonly IFilePickerService _filePicker;
     private readonly StartupService _startup;
@@ -48,6 +48,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     [ObservableProperty] private int _globalQualityIndex;
     [ObservableProperty] private string _liveSummary = "Nenhum canal ao vivo";
+    [ObservableProperty] private string _selectedStreamState = "Livre";
+    [ObservableProperty] private string _selectedStreamTitle = "Nenhum canal selecionado";
+    [ObservableProperty] private string _selectedStreamTechnical = "";
+    [ObservableProperty] private bool _isSelectedStreamLive;
     [ObservableProperty] private double _panelWidth = 224;
     [ObservableProperty] private bool _isPanelVisible = true;
     [ObservableProperty] private int _customColumns = 3;
@@ -80,6 +84,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     public bool IsCustomLayout => LayoutIndex == Layouts.CustomPreset;
     public int LayoutSize => IsCustomLayout ? Layouts.CustomCount(CustomColumns, CustomRows) : Layouts.Counts[Math.Clamp(LayoutIndex, 0, Layouts.Counts.Length - 1)];
     public int ActiveVideos => Slots.Count(s => s.IsAssigned);
+    public LiveSlotViewModel SelectedStream => Slots[Math.Clamp(SelectedSlot, 0, Slots.Count - 1)];
     public bool CanCloseSelected => SelectedSlot >= 0 && SelectedSlot < Layouts.Capacity && Slots[SelectedSlot].IsAssigned;
     public bool CanStopAll => ActiveVideos > 0;
     public string ExpandButtonText => TileExpanded ? "Mosaico" : "Ampliar";
@@ -133,13 +138,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         _executablePath = ResolveExecutablePath();
         for (var i = 0; i < Layouts.Counts.Length; i++) LayoutPresets.Add(new LayoutPresetViewModel(i, ChooseLayout));
         LayoutPresets[1].IsSelected = true;
-        var context = new LiveStreamContext(_manager, GetPassword, () => _ffmpegPath, () => _gpuEnabled);
+        var context = new LiveStreamContext(_manager, GetPassword, () => _ffmpegPath, () => _gpuEnabled, _options.RtspPort);
         for (var i = 0; i < Layouts.Capacity; i++) Slots.Add(new LiveSlotViewModel(i, context));
         DeviceDialog = new DeviceFormViewModel(this);
         ImportDialog = new ImportDialogViewModel(this);
-        Playback = new PlaybackViewModel(GetPassword, _ffmpegPath, _ffprobePath, (name, path) => _filePicker.PickSaveMp4Async(name, path), () => _gpuEnabled);
+        Playback = new PlaybackViewModel(GetPassword, _ffmpegPath, _ffprobePath, (name, path) => _filePicker.PickSaveMp4Async(name, path), () => _gpuEnabled, _options.RtspPort);
         UpdateVisibility();
         UpdateSelection();
+        UpdateSelectedStreamStatus();
     }
 
     /// <summary>Prefere o apphost ao lado do assembly quando o app foi iniciado como `dotnet DvrNext.dll`.</summary>
@@ -404,6 +410,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     partial void OnSelectedSlotChanged(int value)
     {
+        OnPropertyChanged(nameof(SelectedStream));
         UpdateVisibility(); UpdateSelection(); RaiseLiveDerived();
     }
 
@@ -430,6 +437,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         OnPropertyChanged(nameof(CanCloseSelected));
         OnPropertyChanged(nameof(CanStopAll));
         OnPropertyChanged(nameof(ExpandButtonText));
+        UpdateSelectedStreamStatus();
     }
 
     // ---------- Qualidade, layouts e preferências da visualização ----------
@@ -554,6 +562,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     /// <summary>Atualiza o resumo de status em tempo real do cabeçalho (chamado pelo timer da janela).</summary>
     public void UpdateLiveSummary(bool force = false)
     {
+        UpdateSelectedStreamStatus();
         var now = DateTime.UtcNow;
         if (!force && (now - _lastSummaryAt).TotalMilliseconds < 400) return;
         _lastSummaryAt = now;
@@ -567,6 +576,30 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         if (kbps > 1) parts.Add(kbps >= 1000 ? $"{kbps / 1000:0.0} Mbps" : $"{kbps:0} kbps");
         if (active.Count > playing.Count) parts.Add($"{active.Count - playing.Count} sem imagem");
         LiveSummary = string.Join(" · ", parts);
+    }
+
+    private void UpdateSelectedStreamStatus()
+    {
+        if (Slots.Count == 0) return;
+        var slot = Slots[Math.Clamp(SelectedSlot, 0, Slots.Count - 1)];
+        IsSelectedStreamLive = slot.IsPlaying;
+        if (!slot.IsAssigned)
+        {
+            SelectedStreamState = "Livre";
+            SelectedStreamTitle = $"Posição {slot.Index + 1} · sem canal";
+            SelectedStreamTechnical = "Selecione um tile para ver codec, resolução, fps, bitrate e backend.";
+            return;
+        }
+        SelectedStreamTitle = slot.Title;
+        if (slot.IsPlaying)
+        {
+            SelectedStreamState = "Ao vivo";
+            SelectedStreamTechnical = slot.TechnicalDetails.Length > 0 ? slot.TechnicalDetails : "Aguardando estatísticas do FFmpeg…";
+            return;
+        }
+        var semSinal = slot.Status.StartsWith("Sem sinal", StringComparison.Ordinal) || slot.Status.StartsWith("Vídeo indisponível", StringComparison.Ordinal);
+        SelectedStreamState = semSinal ? "Sem sinal" : "Conectando";
+        SelectedStreamTechnical = slot.Status.Length > 0 ? slot.Status : "Aguardando conexão…";
     }
 
     private ViewPreferences SnapshotView()

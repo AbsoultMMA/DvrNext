@@ -2,7 +2,7 @@
 # Publica o DvrNext self-contained para Linux (tar.gz) em dist/.
 set -euo pipefail
 
-VERSION="${1:-0.29.0}"
+VERSION="${1:-0.30.0}"
 RID="${2:-linux-x64}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"

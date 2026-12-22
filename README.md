@@ -11,15 +11,16 @@
 - **Renomeação completa**: solução `DvrNext.slnx`, projetos `DvrNext.App`, `DvrNext.Core`, `DvrNext.Media` e `DvrNext.Tests`, executável `DvrNext`, novo ícone/logo, banco padrão `%LOCALAPPDATA%\DvrNext\dvrnext.db` no Windows, `~/.local/share/dvrnext/dvrnext.db` no Linux (respeitando `XDG_DATA_HOME`) e `~/Library/Application Support/DvrNext` no macOS.
 - **Cadastro de dispositivos**: IP/domínio, campos de serial Cloud/P2P, Intelbras/Dahua e Jufeng/Xiongmai, teste de conexão com contagem de canais, edição, exclusão, busca e keep-alive.
 - **Visualização ao vivo**: 18 layouts (grade de 1 a 64, destaque e faixa inferior) mais grade livre personalizável (1–8 colunas × 1–8 linhas), troca de câmeras arrastando um tile sobre outro, SD/HD, Ampliar/Mosaico, fechar canal, parar todos, reconexão com backoff, fallback HD→SD e aceleração por GPU com fallback automático para CPU (D3D11VA no Windows; VAAPI/CUDA/QSV no Linux; VideoToolbox no macOS).
-- **Qualidade e status em tempo real**: perfis de qualidade **SD** (substream), **HD** (até 720p), **HD+** (até 1080p) e **Auto** (HD+ para 1 câmera, HD até 4, SD acima); linha de status no topo e selo em cada tile com FPS/bitrate reais reportados pelo FFmpeg, além de backend (GPU/CPU), codec e resolução. O painel lateral é redimensionável (divisor arrastável, 160–460 px), pode ser recolhido pelo botão no cabeçalho e tem largura e visibilidade lembradas nas preferências.
+- **Qualidade e status em tempo real**: perfis de qualidade **SD** (substream), **HD** (até 720p), **HD+** (até 1080p) e **Auto** (HD+ para 1 câmera, HD até 4, SD acima); linha de status no topo e selo em cada tile com FPS e bitrate. Abaixo do mosaico, a **barra de status da transmissão** mostra estado (Ao vivo/Conectando/Sem sinal/Livre), canal selecionado, codec, resolução de origem, perfil de qualidade, backend (GPU/CPU), FPS, **bitrate real medido na rede** e quadros decodificados, além do resumo agregado. O bitrate vem do `RtspCountingProxy` local (o FFmpeg reporta o bitrate do rawvideo de saída, não o do stream). O painel lateral é redimensionável (divisor arrastável, 160–460 px), pode ser recolhido pelo botão no cabeçalho e tem largura e visibilidade lembradas nas preferências.
 - **Reprodução**: busca de gravações por câmera, dia e período; linha do tempo desenhada; clique para buscar; Reproduzir/Pausar/Parar; velocidades 1×, 2×, 4×, 8× e 16× via proxy RTSP que injeta `Scale` no PLAY.
 - **Exportação MP4**: cópia direta sem recodificar, normalização de proporção para 16:9 (VUI/SAR via `h264_metadata`/`hevc_metadata` + `-aspect`), progresso, cancelamento e validação de conclusão.
 - **Importação do SIM Next**: ZIP com exatamente um XML, senha legada AES-256-CBC, `EncryptedPassword`, limites de tamanho, DTD bloqueado e inserção atômica.
 - **Persistência**: SQLite no mesmo esquema v4 do SIMNeo (migrações v1→v4, WAL, chave `preferences`). No Windows a senha usa DPAPI; fora dele, AES-256-GCM com arquivo de chave local `credential.key` com permissão `600` (reforçada na leitura). Instância única por banco (`SingleInstanceGuard`) e migração explícita de `simneo.db` com backup (`--migrate-db`).
 - **Inicialização automática**: Registro no Windows, `~/.config/autostart/dvrnext.desktop` no Linux (respeitando `XDG_CONFIG_HOME`) e LaunchAgent no macOS.
+- **Fake DVR para demonstração**: `tools/FakeDvr` sobe o protocolo legado Dahua + RTSP H.264 com imagens aleatórias animadas por canal/substream; `scripts/run-fake-dvr.sh` cria o banco local, inicia o FakeDvr e abre o DvrNext apontado para ele.
 - **Linux/macOS**: compila, testa e empacota em Linux (`scripts/fetch-ffmpeg.sh`, `scripts/publish.sh`, `scripts/build-deb.sh`); CI em `ubuntu-latest` e `windows-latest`.
 - **Acessibilidade e teclado**: nomes de automação nos principais controles, navegação por teclado no mosaico e na linha do tempo, fechamento de diálogos com Esc e atalhos Ctrl+1–4 para as páginas.
-- **61 testes automatizados** passando, build com zero avisos e cenários de QA visual (`--scenario`, `--screenshot`, `--smoke-test`).
+- **62 testes automatizados** passando, build com zero avisos e cenários de QA visual (`--scenario`, `--screenshot`, `--smoke-test`).
 
 ## Executar no Linux
 
@@ -42,14 +43,16 @@ Para capturar telas ou rodar os cenários de QA sem abrir janela no desktop:
 export DOTNET_ROLL_FORWARD=Major   # apenas se só houver runtime 11+ instalado
 xvfb-run -a -s '-screen 0 1920x1080x24' dotnet src/DvrNext.App/bin/Release/net10.0/DvrNext.dll \
   --db /tmp/dvrnext-qa/demo.db --no-restore --theme dark --scenario view --screenshot /tmp/view.png --smoke-test
-./scripts/publish.sh                # gera dist/DvrNext-0.29.0-linux-x64.tar.gz + .sha256 e o .deb
+./scripts/publish.sh                # gera dist/DvrNext-0.30.0-linux-x64.tar.gz + .sha256 e o .deb
 ```
 
-Para testar sem tocar no banco real, use `--db /caminho/teste.db`. Opções de linha de comando: `--db <arquivo>`, `--theme system|light|dark`, `--window-size LARGURAxALTURA`, `--migrate-db <simneo.db>`, `--no-restore`, `--smoke-test`, `--screenshot <png>` e `--scenario <nome>` (`view`, `view-custom`, `panel-hidden`, `layout`, `layout-custom`, `layout-highlight`, `playback`, `calendar`, `devices`, `options`, `device-dialog`, `edit-dialog`, `device-dialog-both`, `import-dialog`, `delete-dialog`, `export-dialog`, `connect`). Atalhos: Esc fecha diálogos/overlays; Ctrl+1–4 alterna Visualização, Reprodução, Dispositivos e Opções; setas navegam nos tiles e na linha do tempo; arrastar um tile sobre outro troca as câmeras de posição.
+Para testar sem tocar no banco real, use `--db /caminho/teste.db`. Opções de linha de comando: `--db <arquivo>`, `--rtsp-port <porta>` (padrão 554), `--theme system|light|dark`, `--window-size LARGURAxALTURA`, `--migrate-db <simneo.db>`, `--no-restore`, `--smoke-test`, `--screenshot <png>` e `--scenario <nome>` (`view`, `view-custom`, `panel-hidden`, `fake-live`, `layout`, `layout-custom`, `layout-highlight`, `playback`, `calendar`, `devices`, `options`, `device-dialog`, `edit-dialog`, `device-dialog-both`, `import-dialog`, `delete-dialog`, `export-dialog`, `connect`). Atalhos: Esc fecha diálogos/overlays; Ctrl+1–4 alterna Visualização, Reprodução, Dispositivos e Opções; setas navegam nos tiles e na linha do tempo; arrastar um tile sobre outro troca as câmeras de posição.
+
+Para ver o app ao vivo sem DVR real, rode `./scripts/run-fake-dvr.sh`: ele cria o banco de demonstração local (`127.0.0.1:37777`), compila e sobe o `FakeDvr` com RTSP em `127.0.0.1:8554` (imagens aleatórias H.264 por canal/substream) e abre o DvrNext com `--rtsp-port 8554`. Clique em **DVR Local (teste)** na barra lateral para preencher o mosaico. Se a porta 8554 estiver ocupada, defina `FAKE_DVR_RTSP_PORT` e execute o app com o `--rtsp-port` correspondente; para DVRs reais o padrão continua 554.
 
 ## Executar no Windows
 
-O pacote autocontido x64 (gerado por `scripts\publish.ps1`) fica em `dist\DvrNext-0.29.0-win-x64.zip`: extraia e execute `DvrNext.exe`. A pasta `ffmpeg\` deve continuar ao lado do executável.
+O pacote autocontido x64 (gerado por `scripts\publish.ps1`) fica em `dist\DvrNext-0.30.0-win-x64.zip`: extraia e execute `DvrNext.exe`. A pasta `ffmpeg\` deve continuar ao lado do executável.
 
 Para testar sem tocar no banco real:
 
@@ -65,14 +68,14 @@ Requisitos: .NET SDK 10 (testado com 10.0.405 no Windows e 11.0.101 no Linux).
 .\scripts\fetch-ffmpeg.ps1          # baixa FFmpeg 8.1 LGPL shared (BtbN) para third_party\ffmpeg\win-x64
 dotnet build DvrNext.slnx -c Release
 dotnet test tests\DvrNext.Tests\DvrNext.Tests.csproj -c Release
-.\scripts\publish.ps1               # gera dist\DvrNext-0.29.0-win-x64 e o ZIP
+.\scripts\publish.ps1               # gera dist\DvrNext-0.30.0-win-x64 e o ZIP
 ```
 
 ```bash
 ./scripts/fetch-ffmpeg.sh           # baixa FFmpeg 8.1 LGPL estático (BtbN) para third_party/ffmpeg/linux-x64
 dotnet build DvrNext.slnx -c Release
 dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj -c Release
-./scripts/publish.sh                # gera dist/DvrNext-0.29.0-linux-x64.tar.gz, .sha256 e .deb
+./scripts/publish.sh                # gera dist/DvrNext-0.30.0-linux-x64.tar.gz, .sha256 e .deb
 ```
 
 `DVRNEXT_FFMPEG` e `DVRNEXT_FFPROBE` podem apontar para binários próprios; sem eles o app procura `ffmpeg/` ao lado do executável (ou `ffmpeg\` no Windows) e depois no `PATH`.
@@ -81,7 +84,7 @@ dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj -c Release
 
 1. **Dispositivos → Novo dispositivo**: nome, IP/domínio, porta (padrão 37777), fabricante, usuário, senha e nº de canais. **Testar conexão** consulta os canais no DVR; **Salvar** grava no SQLite.
 2. **Visualização**: clique em um dispositivo para conectar e preencher o layout; clique em um canal para colocá-lo na posição selecionada. O seletor inferior abre os 18 padrões e a grade **Livre** (1–8 colunas × 1–8 linhas). Qualidade SD/HD/HD+/Auto, Ampliar/Mosaico (duplo clique), Fechar canal e Parar todos ficam no cabeçalho.
-   Use o seletor **SD/HD/HD+/Auto** no cabeçalho para mudar a qualidade de todos os streams na hora; o status ao vivo (fps/bitrate) aparece na linha abaixo do título e no selo de cada tile. Arraste a divisória à direita da lista de dispositivos para redimensionar o painel lateral, use o botão ◧/◨ no cabeçalho para recolher ou reexibir o painel e arraste um tile sobre outro para trocar as câmeras de posição.
+   Use o seletor **SD/HD/HD+/Auto** no cabeçalho para mudar a qualidade de todos os streams na hora; o status ao vivo aparece na linha abaixo do título, no selo de cada tile e na barra de status inferior (clique em um tile para ver codec, resolução, perfil, backend, fps, bitrate real e quadros decodificados). Arraste a divisória à direita da lista de dispositivos para redimensionar o painel lateral, use o botão ◧/◨ no cabeçalho para recolher ou reexibir o painel e arraste um tile sobre outro para trocar as câmeras de posição.
 3. **Reprodução**: escolha dispositivo, câmera, data e período; **Buscar gravações**. Clique na linha do tempo para pular; use Reproduzir/Pausar, Parar, velocidade e **Exportar Video…**.
 4. **Importar ZIP…** na página Dispositivos ou na barra lateral.
 5. **Opções**: restaurar visualização, iniciar com o sistema e GPU; **Salvar opções** também guarda o layout atual.
@@ -94,6 +97,8 @@ dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj -c Release
 | ![Visualização](docs/screenshots/view.png) | ![Layouts](docs/screenshots/layout.png) |
 | **Grade livre (4×2)** | **Seletor com grade livre** |
 | ![Grade livre](docs/screenshots/view-custom.png) | ![Seletor com grade livre](docs/screenshots/layout-custom.png) |
+| **Fake DVR (imagens aleatórias)** | **Painel recolhido** |
+| ![Fake DVR](docs/screenshots/fake-live.png) | ![Painel recolhido](docs/screenshots/panel-hidden.png) |
 | **Reprodução** | **Calendário** |
 | ![Reprodução](docs/screenshots/playback.png) | ![Calendário](docs/screenshots/calendar.png) |
 | **Dispositivos** | **Novo dispositivo** |
@@ -109,7 +114,7 @@ dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj -c Release
 - **Vídeo apenas para Intelbras/Dahua**, como no upstream; Jufeng/Xiongmai tem login, consulta de canais e keep-alive.
 - Pipeline com processos filhos `ffmpeg`/`ffprobe` (LGPL, build BtbN compartilhada no Windows e estática no Linux) em vez de FFmpeg em processo.
 - **Validação com DVR real é parcial**: login legado, descoberta de canais/keep-alive, RTSP ao vivo HD/SD (CPU e VAAPI) e a renderização de 4 canais simultâneos na interface foram confirmados em um DVR Dahua; o DVR sintético cobre o restante (buscas de gravação, fluxos), mas ainda faltam DHIP, playback/exportação/reconexão em DVR real e câmeras Jufeng.
-- **Validado em Windows x64 e Linux x64** (build, 61 testes e capturas via Xvfb/X11). Ainda faltam: QA manual da interface em Wayland nativo e escalas DPI 125/150%, teste interativo de seleção de arquivos (`StorageProvider`) em X11/Wayland/Flatpak, validação completa em DVR real e instaladores MSIX/Inno/AppImage assinados (o `.deb` é gerado por `scripts/build-deb.sh`).
+- **Validado em Windows x64 e Linux x64** (build, 62 testes e capturas via Xvfb/X11). Ainda faltam: QA manual da interface em Wayland nativo e escalas DPI 125/150%, teste interativo de seleção de arquivos (`StorageProvider`) em X11/Wayland/Flatpak, validação completa em DVR real e instaladores MSIX/Inno/AppImage assinados (o `.deb` é gerado por `scripts/build-deb.sh`).
 - **Credenciais fora do Windows**: usam AES-256-GCM com chave local em `credential.key` (`chmod 600`), sem Secret Service/libsecret nem Keychain do macOS.
 
 ## Arquitetura
@@ -117,18 +122,18 @@ dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj -c Release
 | Projeto | Responsabilidade |
 | --- | --- |
 | `src/DvrNext.Core` | Modelos e validações, `Stamp`, layouts, preferências, SQLite, DPAPI/AES, importação ZIP/XML, clientes Dahua/DHIP e DVRIP, sessões e gateway de gravações. |
-| `src/DvrNext.Media` | URLs RTSP, buffer de quadros, proxy `Scale`, player FFmpeg (processo filho), localização do FFmpeg, aceleração por GPU (`HardwareAcceleration`) e exportador MP4. |
+| `src/DvrNext.Media` | URLs RTSP, buffer de quadros, proxies `Scale` e `RtspCountingProxy` (bitrate real), player FFmpeg (processo filho), localização do FFmpeg, aceleração por GPU (`HardwareAcceleration`) e exportador MP4. |
 | `src/DvrNext.App` | Aplicativo Avalonia: shell `FANavigationView`, páginas, diálogos, ViewModels, `MosaicPanel`, `TimelineControl`, `VideoSurface`, sessões de dispositivo e serviços de inicialização automática e seleção de arquivos. |
 | `tests/DvrNext.Tests` | Testes xUnit (domínio, storage, importação, protocolos, mídia, fluxos de ViewModel e plataforma: autostart, paths, permissões). |
-| `tools/SeedDemo`, `tools/FakeDvr` | Banco de demonstração/cópia local e DVR sintético para QA. |
+| `tools/SeedDemo`, `tools/FakeDvr` | Banco de demonstração/cópia local e DVR sintético para QA (protocolo legado + RTSP H.264 com imagens aleatórias). |
 
-Fluxo ao vivo: `DeviceSessionManager` abre a sessão de canais/keep-alive → `LiveSlotViewModel` gera a URL `rtsp://usuario:senha@ip:554/cam/realmonitor?channel=N&subtype=...` → `RtspVideoPlayer` resolve a aceleração (`HardwareAcceleration.Resolve`), inicia o FFmpeg com saída `rawvideo bgra` e publica em `VideoFrameBuffer` → o timer da janela copia para `WriteableBitmap` e redesenha `VideoSurface`.
+Fluxo ao vivo: `DeviceSessionManager` abre a sessão de canais/keep-alive → `LiveSlotViewModel` gera a URL `rtsp://usuario:senha@ip:554/cam/realmonitor?channel=N&subtype=...` e a passa pelo `RtspCountingProxy` local (que reescreve o endereço do servidor no DESCRIBE/SDP e mede os bytes RTP recebidos) → `RtspVideoPlayer` resolve a aceleração (`HardwareAcceleration.Resolve`), inicia o FFmpeg com saída `rawvideo bgra` e publica em `VideoFrameBuffer` → o timer da janela copia para `WriteableBitmap`, atualiza a barra de status e redesenha `VideoSurface`.
 
 Fluxo de reprodução: `ArchiveGateway` consulta `mediaFileFind` no DVR → `PlaybackViewModel` desenha os segmentos e chama `RtspVideoPlayer` na URL `/cam/playback?channel=...&starttime=...&endtime=...` (com `RtspSpeedProxy` local quando a velocidade é maior que 1×). O FFmpeg informa o progresso em `-progress`; pausa interrompe a leitura do pipe e o backpressure pausa o processo. A exportação usa o FFmpeg para copiar o stream RTSP para MP4 e normaliza o aspecto.
 
 ## Testes e QA
 
-- `tests/DvrNext.Tests`: 61 testes (domínio, storage, importação, protocolos com servidores TCP sintéticos, mídia com amostras H.264 geradas via FFmpeg local — incluindo fallback GPU→CPU, estatísticas de fps/bitrate e aceitação das opções de linha de comando pelo FFmpeg —, fluxos de ViewModel, perfis de qualidade, grade livre, painel recolhível, troca de posições, DVR sintético e plataforma: autostart XDG, permissões da chave AES, caminhos XDG, instância única, migração de banco, opções de tema/janela e Esc).
+- `tests/DvrNext.Tests`: 62 testes (domínio, storage, importação, protocolos com servidores TCP sintéticos, mídia com amostras H.264 geradas via FFmpeg local — incluindo fallback GPU→CPU, estatísticas de fps/bitrate, `RtspCountingProxy` e aceitação das opções de linha de comando pelo FFmpeg —, fluxos de ViewModel, perfis de qualidade, grade livre, painel recolhível, troca de posições, barra de status, opção `--rtsp-port`, DVR sintético e plataforma: autostart XDG, permissões da chave AES, caminhos XDG, instância única, migração de banco, opções de tema/janela e Esc).
 - Cenários de QA: `--scenario <nome> --screenshot <arquivo.png> --smoke-test`.
 - Para o cenário `connect` (DVR sintético), no Windows:
 

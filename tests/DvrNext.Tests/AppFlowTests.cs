@@ -75,7 +75,7 @@ public class AppFlowTests
         Assert.Equal(3, vm.Playback.Channels.Count);
         Assert.Equal("Entrada", vm.Playback.Channels[0].Name);
         Assert.Equal(4, vm.LayoutSize);
-        Assert.Equal("v0.29.0", vm.AppVersion);
+        Assert.Equal("v0.30.0", vm.AppVersion);
         Assert.Equal(64, vm.Slots.Count);
         Assert.True(vm.Slots[0].IsVisible); Assert.True(vm.Slots[3].IsVisible); Assert.False(vm.Slots[4].IsVisible);
         vm.Search = "loja";
@@ -345,11 +345,18 @@ public class AppFlowTests
         Seed(db, ("DVR A", "192.0.2.10", "pw", ["Entrada", "Garagem", "Pátio"]));
         await using var vm = await LoadedVmAsync(db);
         var device = vm.Devices[0].Device;
+        Assert.Equal("Livre", vm.SelectedStreamState);
+        Assert.Equal("Posição 1 · sem canal", vm.SelectedStreamTitle);
+        Assert.False(vm.IsSelectedStreamLive);
         vm.AssignSlot(device, 0, 0);
         vm.AssignSlot(device, 1, 1);
         Assert.Equal("DVR A · Entrada", vm.Slots[0].Title);
         Assert.Equal("DVR A · Garagem", vm.Slots[1].Title);
         Assert.Equal(2, vm.ActiveVideos);
+        Assert.Equal("DVR A · Entrada", vm.SelectedStreamTitle);
+        Assert.Equal("Conectando", vm.SelectedStreamState);
+        Assert.False(vm.IsSelectedStreamLive);
+        Assert.Equal("Conectando…", vm.SelectedStreamTechnical);
 
         vm.SwapSlots(0, 0); vm.SwapSlots(-1, 1); vm.SwapSlots(0, 64); vm.SwapSlots(3, 4);
         Assert.Equal("Cadastro local pronto.", vm.Status);
@@ -359,6 +366,7 @@ public class AppFlowTests
         Assert.Equal("Câmeras trocadas de posição.", vm.Status);
         Assert.Equal("DVR A · Garagem", vm.Slots[0].Title);
         Assert.Equal("DVR A · Entrada", vm.Slots[1].Title);
+        Assert.Equal("DVR A · Garagem", vm.SelectedStreamTitle);
         Assert.True(vm.Slots[0].IsAssigned); Assert.True(vm.Slots[1].IsAssigned);
 
         vm.SwapSlots(1, 2);

@@ -10,7 +10,7 @@ using DvrNext.Media;
 
 namespace DvrNext.App.ViewModels;
 
-public sealed record LiveStreamContext(DeviceSessionManager Manager, Func<long, string?> PasswordProvider, Func<string> FfmpegPath, Func<bool> GpuEnabled);
+public sealed record LiveStreamContext(DeviceSessionManager Manager, Func<long, string?> PasswordProvider, Func<string> FfmpegPath, Func<bool> GpuEnabled, int RtspPort = 554);
 
 /// <summary>Uma posição do mosaico ao vivo. Mantém o decoder próprio, o quadro atual e o estado exibido no tile.</summary>
 public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
@@ -23,8 +23,14 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
     private WriteableBitmap? _writeBuffer;
     private long _lastVersion = -1;
     private volatile RtspVideoPlayer? _player;
+    private RtspCountingProxy? _proxy;
     private DateTime _lastStatsAt;
     private long _lastStatsVersion = -1;
+    private string _codec = "";
+    private string _backend = "";
+    private string _qualityLabel = "";
+    private int _sourceWidth;
+    private int _sourceHeight;
 
     public int Index { get; }
     public string NumberText => (Index + 1).ToString();
@@ -37,6 +43,8 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _status = "";
     [ObservableProperty] private string _details = "";
     [ObservableProperty] private string _liveStats = "";
+    [ObservableProperty] private string _technicalDetails = "";
+    [ObservableProperty] private long _frameCount;
     [ObservableProperty] private WriteableBitmap? _bitmap;
     public bool ShowNumber => !IsAssigned;
     public bool ShowStatus => IsAssigned && !IsPlaying;
@@ -51,6 +59,11 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
     public double CurrentFps { get; private set; }
     /// <summary>Bitrate do stream em kbps reportado pelo FFmpeg (atualizado pelo timer da janela).</summary>
     public double CurrentBitrateKbps { get; private set; }
+    public string Codec => _codec;
+    public string Backend => _backend;
+    public string QualityLabel => _qualityLabel;
+    public int SourceWidth => _sourceWidth;
+    public int SourceHeight => _sourceHeight;
 
     public LiveSlotViewModel(int index, LiveStreamContext context)
     {
@@ -65,7 +78,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
         CancelInternal();
         IsAssigned = true;
         Title = binding.Title; Status = "Conectando…"; Details = ""; IsPlaying = false; Bitmap = null;
-        _player = null; ResetStats();
+        _player = null; _proxy = null; ResetStats();
         _writeBuffer = null; _currentFrames = null; _framesRef = null; _lastVersion = -1; _copyBuffer = null;
         var cts = new CancellationTokenSource();
         _cts = cts;
@@ -76,7 +89,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
     {
         CancelInternal();
         IsAssigned = false; IsPlaying = false; Title = ""; Status = ""; Details = ""; Bitmap = null;
-        _player = null; ResetStats();
+        _player = null; _proxy = null; ResetStats();
         _writeBuffer = null; _currentFrames = null; _framesRef = null; _lastVersion = -1; _copyBuffer = null;
     }
 
@@ -85,6 +98,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
     private void CancelInternal()
     {
         _player = null;
+        _proxy = null;
         if (_cts is { } cts)
         {
             _cts = null;
@@ -129,11 +143,12 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                 }
                 var password = _context.PasswordProvider(device.Id) ?? throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
                 var ip = await DeviceEndpoints.ResolveAsync(device.Config, ct).ConfigureAwait(false);
-                var url = RtspUrls.Live(new System.Net.IPEndPoint(ip, 554), device.Config.Username, password, channel, quality.IsMainStream());
+                var url = RtspUrls.Live(new System.Net.IPEndPoint(ip, _context.RtspPort), device.Config.Username, password, channel, quality.IsMainStream());
+                await using var proxy = RtspCountingProxy.Start(url);
                 var (maxWidth, maxHeight) = quality.MaxDecodeSize();
                 // O RtspVideoPlayer resolve o método (D3D11VA/VAAPI/CUDA/QSV) e tenta CPU de novo em caso de falha.
                 var useGpu = gpu;
-                await using var player = new RtspVideoPlayer(_context.FfmpegPath(), url, useGpu, playback: false, generation: generation, maxWidth: maxWidth, maxHeight: maxHeight);
+                await using var player = new RtspVideoPlayer(_context.FfmpegPath(), proxy.Url, useGpu, playback: false, generation: generation, maxWidth: maxWidth, maxHeight: maxHeight);
                 _player = player;
                 var frames = player.Frames;
                 player.Started += info =>
@@ -142,15 +157,22 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                     {
                         var qualityText = quality.Label();
                         var suffix = fallback ? " (fallback SD)" : "";
+                        _codec = info.Codec;
+                        _sourceWidth = info.SourceWidth;
+                        _sourceHeight = info.SourceHeight;
+                        _backend = info.Backend;
+                        _qualityLabel = $"{qualityText}{suffix}";
                         IsPlaying = true;
                         Status = $"{info.Codec} · {info.SourceWidth}×{info.SourceHeight} · {qualityText}{suffix} · {info.Backend}";
                         Details = $"{info.SourceWidth}×{info.SourceHeight} · {qualityText}{suffix} · {info.Backend}";
+                        RebuildTechnicalDetails();
                     });
                 };
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (!ReferenceEquals(_cts, cts)) return;
                     _currentFrames = frames; _framesRef = null; _lastVersion = -1; _copyBuffer = null; _writeBuffer = null;
+                    _proxy = proxy;
                 });
                 if (!ReferenceEquals(_cts, cts)) return;
                 try
@@ -227,7 +249,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
         if (elapsed < 0.4) return;
         var player = _player;
         var fps = player?.Fps ?? 0;
-        var kbps = player?.BitrateKbps ?? 0;
+        var kbps = _proxy is { } proxy ? proxy.SampleKbps() : player?.BitrateKbps ?? 0;
         if (fps <= 0.01)
         {
             var delta = meta.Version - _lastStatsVersion;
@@ -236,12 +258,30 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
         _lastStatsAt = now; _lastStatsVersion = meta.Version;
         CurrentFps = Math.Max(0, fps);
         CurrentBitrateKbps = Math.Max(0, kbps);
+        FrameCount = player?.DecodedFrames ?? meta.Version;
         var parts = new List<string>(2);
         if (CurrentFps > 0.05) parts.Add($"{CurrentFps:0.#} fps");
-        if (CurrentBitrateKbps > 1)
-            parts.Add(CurrentBitrateKbps >= 1000 ? $"{CurrentBitrateKbps / 1000:0.0} Mbps" : $"{CurrentBitrateKbps:0} kbps");
+        if (CurrentBitrateKbps > 1) parts.Add(FormatBitrate(CurrentBitrateKbps));
         LiveStats = parts.Count > 0 ? string.Join(" · ", parts) : $"{meta.Width}×{meta.Height}";
+        RebuildTechnicalDetails();
     }
+
+    private void RebuildTechnicalDetails()
+    {
+        if (!IsPlaying) { TechnicalDetails = ""; return; }
+        var parts = new List<string>(7);
+        if (_codec.Length > 0) parts.Add(_codec);
+        if (_sourceWidth > 0 && _sourceHeight > 0) parts.Add($"{_sourceWidth}×{_sourceHeight}");
+        if (_qualityLabel.Length > 0) parts.Add(_qualityLabel);
+        if (_backend.Length > 0) parts.Add(_backend);
+        if (CurrentFps > 0.05) parts.Add($"{CurrentFps:0.#} fps");
+        if (CurrentBitrateKbps > 1) parts.Add(FormatBitrate(CurrentBitrateKbps));
+        if (FrameCount > 0) parts.Add($"{FrameCount} quadros");
+        TechnicalDetails = string.Join(" · ", parts);
+    }
+
+    private static string FormatBitrate(double kbps) =>
+        kbps >= 1000 ? $"{kbps / 1000:0.0} Mbps" : $"{kbps:0} kbps";
 
     private void ResetStats()
     {
@@ -249,7 +289,10 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
         _lastStatsVersion = -1;
         CurrentFps = 0;
         CurrentBitrateKbps = 0;
+        FrameCount = 0;
+        _codec = ""; _backend = ""; _qualityLabel = ""; _sourceWidth = 0; _sourceHeight = 0;
         if (LiveStats.Length != 0) LiveStats = "";
+        if (TechnicalDetails.Length != 0) TechnicalDetails = "";
     }
 
     public void Dispose() => CancelInternal();

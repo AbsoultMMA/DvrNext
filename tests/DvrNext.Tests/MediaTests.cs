@@ -202,6 +202,62 @@ public class MediaTests
         Assert.Throws<ArgumentOutOfRangeException>(() => RtspSpeedProxy.Start((IPEndPoint)listener.LocalEndpoint, 3));
     }
 
+    [Fact]
+    public async Task Rtsp_counting_proxy_rewrites_control_urls_and_measures_received_bytes()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start();
+        var upstreamPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var sdp = $"v=0\r\nm=video 0 RTP/AVP 96\r\na=control:rtsp://127.0.0.1:{upstreamPort}/cam/track1\r\n";
+        var rtpBody = Enumerable.Repeat((byte)0xAB, 20).ToArray();
+        var rtpPacket = new byte[4 + 12 + rtpBody.Length];
+        rtpPacket[0] = (byte)'$'; rtpPacket[1] = 0; rtpPacket[2] = 0; rtpPacket[3] = (byte)(12 + rtpBody.Length);
+        rtpPacket[4] = 0x80; rtpPacket[5] = 96;
+        rtpBody.CopyTo(rtpPacket, 16);
+        var server = Task.Run(async () =>
+        {
+            using var connection = await listener.AcceptTcpClientAsync();
+            var stream = connection.GetStream();
+            var describe = Encoding.UTF8.GetString(await ReadHeaderAsync(stream));
+            Assert.StartsWith("DESCRIBE ", describe);
+            var response = $"RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Base: rtsp://127.0.0.1:{upstreamPort}/cam/realmonitor?channel=1&subtype=0/\r\nContent-Type: application/sdp\r\nContent-Length: {Encoding.UTF8.GetByteCount(sdp)}\r\n\r\n{sdp}";
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(response));
+            await stream.FlushAsync();
+            var play = Encoding.UTF8.GetString(await ReadHeaderAsync(stream));
+            Assert.StartsWith("PLAY ", play);
+            await stream.WriteAsync(Encoding.ASCII.GetBytes("RTSP/1.0 200 OK\r\nCSeq: 2\r\n\r\n"));
+            for (var i = 0; i < 4; i++) await stream.WriteAsync(rtpPacket);
+            await stream.FlushAsync();
+            await Task.Delay(900);
+        });
+        await using var proxy = RtspCountingProxy.Start($"rtsp://admin:pw@127.0.0.1:{upstreamPort}/cam/realmonitor?channel=1&subtype=0");
+        Assert.DoesNotContain($"127.0.0.1:{upstreamPort}", proxy.Url);
+        Assert.Contains($"@127.0.0.1:{proxy.Port}/cam/realmonitor", proxy.Url);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, proxy.Port);
+        var clientStream = client.GetStream();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await clientStream.WriteAsync(Encoding.UTF8.GetBytes($"DESCRIBE rtsp://127.0.0.1:{proxy.Port}/cam/realmonitor?channel=1&subtype=0 RTSP/1.0\r\nCSeq: 1\r\n\r\n"), timeout.Token);
+        var describeHeader = Encoding.UTF8.GetString(await ReadHeaderAsync(clientStream));
+        Assert.Contains($"Content-Base: rtsp://127.0.0.1:{proxy.Port}/cam/realmonitor?channel=1&subtype=0/", describeHeader);
+        var contentLength = 0;
+        foreach (var line in describeHeader.Split("\r\n"))
+            if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) contentLength = int.Parse(line.Split(':')[1].Trim());
+        var body = new byte[contentLength]; await clientStream.ReadExactlyAsync(body, timeout.Token);
+        var sdpReceived = Encoding.UTF8.GetString(body);
+        Assert.Contains($"a=control:rtsp://127.0.0.1:{proxy.Port}/cam/track1", sdpReceived);
+        Assert.DoesNotContain($":{upstreamPort}", describeHeader + sdpReceived);
+        await clientStream.WriteAsync(Encoding.UTF8.GetBytes($"PLAY rtsp://127.0.0.1:{proxy.Port}/cam/realmonitor?channel=1&subtype=0 RTSP/1.0\r\nCSeq: 2\r\n\r\n"), timeout.Token);
+        var playResponse = Encoding.UTF8.GetString(await ReadHeaderAsync(clientStream));
+        Assert.Contains("200 OK", playResponse);
+        var receivedPacket = new byte[rtpPacket.Length];
+        await clientStream.ReadExactlyAsync(receivedPacket, timeout.Token);
+        Assert.Equal(rtpPacket, receivedPacket);
+        await WaitUntilAsync(() => proxy.SampleKbps() > 0, 3000);
+        Assert.True(proxy.SampleKbps() > 0);
+        await server.WaitAsync(TimeSpan.FromSeconds(10));
+        listener.Stop();
+    }
+
     private static async Task CreateSampleAsync(string path, int width, int height, int seconds = 2)
     {
         var startInfo = new ProcessStartInfo { FileName = Ffmpeg, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, CreateNoWindow = true };

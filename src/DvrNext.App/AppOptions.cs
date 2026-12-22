@@ -2,12 +2,12 @@ using DvrNext.Core;
 
 namespace DvrNext.App;
 
-public sealed record AppOptions(string DatabasePath, bool SmokeTest, string? ScreenshotPath, bool SkipRestore, string? Scenario = null, string Theme = "system", string? MigrateDatabase = null, (int Width, int Height)? WindowSize = null)
+public sealed record AppOptions(string DatabasePath, bool SmokeTest, string? ScreenshotPath, bool SkipRestore, string? Scenario = null, string Theme = "system", string? MigrateDatabase = null, (int Width, int Height)? WindowSize = null, int RtspPort = 554)
 {
     public static AppOptions Parse(string[] args)
     {
         var path = DvrNextPaths.DefaultDatabasePath();
-        var smoke = false; var screenshot = (string?)null; var skipRestore = false; string? scenario = null; var theme = "system"; string? migrate = null; (int Width, int Height)? windowSize = null;
+        var smoke = false; var screenshot = (string?)null; var skipRestore = false; string? scenario = null; var theme = "system"; string? migrate = null; (int Width, int Height)? windowSize = null; var rtspPort = 554;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -44,9 +44,14 @@ public sealed record AppOptions(string DatabasePath, bool SmokeTest, string? Scr
                         throw new ArgumentException("Tamanho de janela inválido. Use LARGURAxALTURA, por exemplo 1000x660.");
                     windowSize = (width, height);
                     break;
+                case "--rtsp-port":
+                    if (i + 1 >= args.Length) throw new ArgumentException("Informe a porta RTSP após --rtsp-port (ex.: 8554).");
+                    if (!int.TryParse(args[++i], out rtspPort) || rtspPort is < 1 or > 65535)
+                        throw new ArgumentException("Porta RTSP inválida. Use um número entre 1 e 65535.");
+                    break;
                 default: throw new ArgumentException($"Argumento desconhecido: {args[i]}. Uso: DvrNext [--db caminho] [--theme system|light|dark] [--smoke-test] [--screenshot arquivo.png]");
             }
         }
-        return new AppOptions(Path.GetFullPath(path), smoke, screenshot, skipRestore, scenario, theme, migrate, windowSize);
+        return new AppOptions(Path.GetFullPath(path), smoke, screenshot, skipRestore, scenario, theme, migrate, windowSize, rtspPort);
     }
 }

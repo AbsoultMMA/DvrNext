@@ -37,6 +37,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     private readonly string _ffprobePath;
     private readonly Func<string, string?, Task<string?>> _pickSave;
     private readonly Func<bool> _gpuEnabled;
+    private readonly int _rtspPort;
 
     private List<Device> _devices = [];
     private bool _updatingChannels;
@@ -82,9 +83,10 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     [ObservableProperty] private string _tileStatus = "";
     [ObservableProperty] private WriteableBitmap? _bitmap;
 
-    public PlaybackViewModel(Func<long, string?> passwordProvider, string ffmpegPath, string ffprobePath, Func<string, string?, Task<string?>> pickSave, Func<bool> gpuEnabled)
+    public PlaybackViewModel(Func<long, string?> passwordProvider, string ffmpegPath, string ffprobePath, Func<string, string?, Task<string?>> pickSave, Func<bool> gpuEnabled, int rtspPort = 554)
     {
         _passwordProvider = passwordProvider; _ffmpegPath = ffmpegPath; _ffprobePath = ffprobePath; _pickSave = pickSave; _gpuEnabled = gpuEnabled;
+        _rtspPort = rtspPort;
         var today = DateOnly.FromDateTime(DateTime.Today);
         Date = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         DateLabel = today.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
@@ -304,7 +306,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         {
             var password = _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
             var ip = await DeviceEndpoints.ResolveAsync(search.Device.Config, ct).ConfigureAwait(false);
-            var upstream = new IPEndPoint(ip, 554);
+            var upstream = new IPEndPoint(ip, _rtspPort);
             var endpoint = upstream;
             if (speed > 1) { proxy = RtspSpeedProxy.Start(upstream, speed); endpoint = proxy.LocalEndpoint; }
             var start = search.Start.AtSecond(startSecond);
@@ -505,7 +507,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
                 if (records.Count == 0)
                     throw new ExportException($"Não há gravações {label} neste canal e período. Essa qualidade precisa estar gravada no DVR.");
                 var ip = await DeviceEndpoints.ResolveAsync(device.Config, cts.Token).ConfigureAwait(false);
-                var url = RtspUrls.Export(new IPEndPoint(ip, 554), device.Config.Username, password, channel, start, end, hd);
+                var url = RtspUrls.Export(new IPEndPoint(ip, _rtspPort), device.Config.Username, password, channel, start, end, hd);
                 var progress = new CallbackProgress(value =>
                 {
                     Dispatcher.UIThread.Post(() => { if (token == _exportToken) export.Message = $"Exportando MP4… {value}%"; });

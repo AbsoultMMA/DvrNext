@@ -177,9 +177,13 @@ public class PlatformTests
         Assert.Equal("system", AppOptions.Parse(["--db", database]).Theme);
         var sized = AppOptions.Parse(["--db", database, "--window-size", "1000x660"]);
         Assert.Equal((1000, 660), sized.WindowSize);
+        Assert.Equal(554, AppOptions.Parse(["--db", database]).RtspPort);
+        Assert.Equal(8554, AppOptions.Parse(["--db", database, "--rtsp-port", "8554"]).RtspPort);
         Assert.Throws<ArgumentException>(() => AppOptions.Parse(["--theme", "azul"]));
         Assert.Throws<ArgumentException>(() => AppOptions.Parse(["--theme"]));
         Assert.Throws<ArgumentException>(() => AppOptions.Parse(["--window-size", "abc"]));
         Assert.Throws<ArgumentException>(() => AppOptions.Parse(["--window-size", "100x50"]));
+        Assert.Throws<ArgumentException>(() => AppOptions.Parse(["--rtsp-port", "0"]));
+        Assert.Throws<ArgumentException>(() => AppOptions.Parse(["--rtsp-port"]));
     }
 }

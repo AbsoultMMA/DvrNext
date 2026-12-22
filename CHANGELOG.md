@@ -3,6 +3,26 @@
 O DvrNext segue [SemVer](https://semver.org/lang/pt-BR/) (`MAJOR.MINOR.PATCH`). A versão fica em
 `src/DvrNext.App/DvrNext.App.csproj` e em `MainWindowViewModel.Version`; cada release recebe uma tag `vX.Y.Z`.
 
+## 0.30.0 — 2026-12-22
+
+### Visualização
+- Barra de status da transmissão abaixo do mosaico: estado (Ao vivo/Conectando/Sem sinal/Livre), canal selecionado,
+  codec, resolução de origem, perfil de qualidade, backend (GPU/CPU), FPS, bitrate real e quadros decodificados,
+  com o resumo agregado à direita; a seleção do tile atualiza a barra na hora.
+- Bitrate real da transmissão: novo `RtspCountingProxy` local mede os bytes RTP recebidos (o FFmpeg reporta o
+  bitrate do rawvideo de saída), reescrevendo `Content-Base`/SDP para o endereço local e contando após o `PLAY`.
+
+### Fake DVR e QA
+- `FakeDvr` agora também serve RTSP sobre TCP interleaved com H.264 gerado pelo FFmpeg a partir de imagens
+  aleatórias animadas por canal/substream (SPS/PPS no SDP, empacotamento RTP single-NAL/FU-A e `SETUP` em nova
+  conexão de controle).
+- Nova opção `--rtsp-port` (padrão 554) aplicada ao ao vivo, reprodução e exportação; o script
+  `scripts/run-fake-dvr.sh` sobe SeedDemo + FakeDvr (RTSP 8554) + DvrNext e o cenário `fake-live` valida a captura.
+
+### Testes
+- 62 testes (novos: reescrita de URLs e medição de bytes no `RtspCountingProxy`, parsing de `--rtsp-port` e estado da
+  barra de status no ViewModel).
+
 ## 0.29.0 — 2026-12-22
 
 ### Visualização

@@ -138,6 +138,20 @@ public partial class App : Application
                 return assigned.Count > 0 && assigned.Any(s => s.Status.StartsWith("Sem sinal", StringComparison.Ordinal) || s.Status.StartsWith("Vídeo indisponível", StringComparison.Ordinal));
             }
             case "view": break;
+            case "fake-live":
+            {
+                vm.SelectedIndex = 0;
+                if (vm.SelectedRow is { } fakeRow) vm.OnSidebarDeviceClicked(fakeRow);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                while (watch.Elapsed < TimeSpan.FromSeconds(20))
+                {
+                    var tiles = vm.Slots.Take(vm.LayoutSize).ToList();
+                    if (tiles.Count > 0 && tiles.All(s => s.IsAssigned && s.IsPlaying)) break;
+                    await Task.Delay(150);
+                }
+                var live = vm.Slots.Take(vm.LayoutSize).ToList();
+                return live.Count > 0 && live.All(s => s.IsAssigned && s.IsPlaying);
+            }
             case "layout": vm.OpenLayoutChooserCommand.Execute(null); break;
             case "layout-custom":
                 vm.ChooseCustomLayoutCommand.Execute(null);

@@ -179,7 +179,7 @@
         <GridSplitter x:Name="PaneSplitter" Grid.Column="1" Width="4" ResizeDirection="Columns"
                       Background="{DynamicResource DvrBorderBrush}" AutomationProperties.Name="Redimensionar painel lateral" />
         <Grid Grid.Column="2">
-          <Grid RowDefinitions="Auto,Auto,*" IsVisible="{Binding IsViewPage}">
+          <Grid RowDefinitions="Auto,Auto,*,Auto" IsVisible="{Binding IsViewPage}">
             <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="24,18,20,12">
               <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
                 <Button Classes="panelToggle" Command="{Binding TogglePanelCommand}" Content="{Binding PanelToggleGlyph}" ToolTip.Tip="Mostrar ou ocultar painel lateral" AutomationProperties.Name="Mostrar ou ocultar painel lateral" />
@@ -195,9 +195,24 @@
               <Button Grid.Column="5" Classes="action" Content="Parar todos" Command="{Binding StopAllSlotsCommand}" IsEnabled="{Binding CanStopAll}" Margin="8,0,0,0" />
             </Grid>
             <TextBlock Grid.Row="1" Text="{Binding LiveSummary}" Classes="label" ToolTip.Tip="{Binding LiveSummary}" Margin="24,0,20,8" TextTrimming="CharacterEllipsis" />
-            <Border Grid.Row="2" Classes="card" Margin="20,0,20,20" ClipToBounds="True" Background="{DynamicResource DvrVideoBrush}" BorderBrush="{DynamicResource DvrVideoBorderBrush}">
+            <Border Grid.Row="2" Classes="card" Margin="20,0,20,10" ClipToBounds="True" Background="{DynamicResource DvrVideoBrush}" BorderBrush="{DynamicResource DvrVideoBorderBrush}">
               <controls:MosaicPanel x:Name="Mosaic" PresetIndex="{Binding LayoutIndex}" IsExpanded="{Binding TileExpanded}"
                                     CustomColumns="{Binding CustomColumns}" CustomRows="{Binding CustomRows}" />
+            </Border>
+            <Border Grid.Row="3" Classes="statusBar" Margin="20,0,20,16" AutomationProperties.Name="Status da transmissão">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <Border Grid.Column="0" Classes="statusPill" Classes.live="{Binding IsSelectedStreamLive}" Margin="0,0,10,0">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Ellipse Width="6" Height="6" Fill="{DynamicResource DvrAccentBrush}" VerticalAlignment="Center" IsVisible="{Binding IsSelectedStreamLive}" />
+                    <TextBlock Text="{Binding SelectedStreamState}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding SelectedStreamTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding SelectedStreamTechnical}" Classes="technical" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedStreamTechnical}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding LiveSummary}" Classes="label" VerticalAlignment="Center" TextAlignment="Right" MaxWidth="260" TextWrapping="Wrap" Margin="10,0,0,0" ToolTip.Tip="{Binding LiveSummary}" />
+              </Grid>
             </Border>
           </Grid>
           <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" IsVisible="{Binding IsPlaybackPage}">
