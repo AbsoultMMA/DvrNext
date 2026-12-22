@@ -15,7 +15,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     public const string Version = "0.26.2";
     private readonly AppOptions _options;
     private readonly IFilePickerService _filePicker;
-    private readonly StartupService _startup = new();
+    private readonly StartupService _startup;
     private readonly DeviceSessionManager _manager;
     private readonly string _executablePath;
     private readonly string _ffmpegPath;
@@ -80,17 +80,30 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     public bool CanEditSelected => !Busy && SelectedRow is not null;
     public string DeleteConfirmationText => $"Excluir “{SelectedName}” do cadastro? Os vídeos deste dispositivo serão encerrados.";
     public string VersionNote => _mediaError is null ? "" : "Mídia indisponível: " + _mediaError;
+    public string StartupTitle => "Iniciar com o sistema";
+    public string StartupDescription => OperatingSystem.IsWindows()
+        ? "Abre o DvrNext ao entrar neste usuário do Windows."
+        : OperatingSystem.IsMacOS()
+            ? "Adiciona um LaunchAgent para abrir o DvrNext ao entrar no macOS."
+            : "Adiciona o DvrNext à inicialização automática da sessão (autostart XDG).";
+    public string GpuDescription => OperatingSystem.IsWindows()
+        ? "Usa D3D11VA no FFmpeg para decodificar H.264/H.265. Se indisponível, usa CPU."
+        : "Usa aceleração VAAPI/CUDA/QSV (Linux) ou VideoToolbox (macOS) no FFmpeg, com fallback para CPU. DVRNEXT_HWACCEL=auto|vaapi|cuda|qsv|none.";
+    public string CredentialNote => OperatingSystem.IsWindows()
+        ? "O cadastro fica salvo localmente em SQLite; as senhas usam a proteção do Windows (DPAPI)."
+        : "O cadastro fica salvo localmente em SQLite; as senhas usam AES-256-GCM com uma chave local restrita ao usuário.";
 
-    public MainWindowViewModel(AppOptions options, IFilePickerService filePicker)
+    public MainWindowViewModel(AppOptions options, IFilePickerService filePicker, StartupService? startup = null)
     {
         _options = options;
         _filePicker = filePicker;
+        _startup = startup ?? new StartupService();
         _manager = new DeviceSessionManager(GetPassword);
         _manager.StateChanged += OnManagerStateChanged;
         _manager.ChannelsDiscovered += OnManagerChannelsDiscovered;
         try { _ffmpegPath = FfmpegLocator.FindFfmpeg(); _ffprobePath = FfmpegLocator.FindFfprobe(); }
         catch (Exception ex) { _mediaError = ex.Message; _ffmpegPath = ""; _ffprobePath = ""; }
-        _executablePath = Environment.ProcessPath ?? Environment.GetCommandLineArgs()[0];
+        _executablePath = ResolveExecutablePath();
         for (var i = 0; i < Layouts.Counts.Length; i++) LayoutPresets.Add(new LayoutPresetViewModel(i, ChooseLayout));
         LayoutPresets[1].IsSelected = true;
         var context = new LiveStreamContext(_manager, GetPassword, () => _ffmpegPath, () => _gpuEnabled);
@@ -100,6 +113,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         Playback = new PlaybackViewModel(GetPassword, _ffmpegPath, _ffprobePath, (name, path) => _filePicker.PickSaveMp4Async(name, path), () => _gpuEnabled);
         UpdateVisibility();
         UpdateSelection();
+    }
+
+    /// <summary>Prefere o apphost ao lado do assembly quando o app foi iniciado como `dotnet DvrNext.dll`.</summary>
+    private static string ResolveExecutablePath()
+    {
+        var process = Environment.ProcessPath ?? Environment.GetCommandLineArgs()[0];
+        if (Path.GetFileNameWithoutExtension(process).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            var apphost = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "DvrNext.exe" : "DvrNext");
+            if (File.Exists(apphost)) return apphost;
+        }
+        return process;
     }
 
     public async Task InitializeAsync()

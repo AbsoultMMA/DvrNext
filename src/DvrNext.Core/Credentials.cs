@@ -43,6 +43,7 @@ public sealed class AesFileCredentialProtector : ICredentialProtector, IDisposab
         {
             var existing = File.ReadAllBytes(path);
             if (existing.Length != 32) throw new InvalidOperationException("Chave local de credenciais inválida.");
+            if (!OperatingSystem.IsWindows()) RestrictPermissions(path);
             return existing;
         }
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
@@ -51,6 +52,20 @@ public sealed class AesFileCredentialProtector : ICredentialProtector, IDisposab
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         using (var stream = new FileStream(path, options)) stream.Write(key);
         return key;
+    }
+
+    private static void RestrictPermissions(string path)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var wanted = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        try
+        {
+            if ((File.GetUnixFileMode(path) & ~wanted) != 0) File.SetUnixFileMode(path, wanted);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException("Não foi possível restringir as permissões da chave local de credenciais (chmod 600).", ex);
+        }
     }
 
     public byte[] Protect(string password)
@@ -85,18 +100,20 @@ public sealed class AesFileCredentialProtector : ICredentialProtector, IDisposab
 
 public static class DvrNextPaths
 {
-    public static string DataDirectory()
+    public static string DataDirectory(string? xdgDataHome = null, string? userProfile = null)
     {
         if (OperatingSystem.IsWindows())
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DvrNext");
+        var home = string.IsNullOrWhiteSpace(userProfile) ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : userProfile!;
         if (OperatingSystem.IsMacOS())
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "DvrNext");
-        var xdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+            return Path.Combine(home, "Library", "Application Support", "DvrNext");
+        var xdg = xdgDataHome ?? Environment.GetEnvironmentVariable("XDG_DATA_HOME");
         if (!string.IsNullOrWhiteSpace(xdg)) return Path.Combine(xdg, "dvrnext");
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "dvrnext");
+        return Path.Combine(home, ".local", "share", "dvrnext");
     }
 
-    public static string DefaultDatabasePath() => Path.Combine(DataDirectory(), "dvrnext.db");
+    public static string DefaultDatabasePath(string? xdgDataHome = null, string? userProfile = null) =>
+        Path.Combine(DataDirectory(xdgDataHome, userProfile), "dvrnext.db");
 
     public static ICredentialProtector CreateDefaultProtector(string databasePath)
     {

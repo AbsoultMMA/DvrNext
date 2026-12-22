@@ -20,7 +20,7 @@
   <Application.Styles>
     <sty:FluentAvaloniaTheme PreferSystemTheme="False" PreferUserAccentColor="False" CustomAccentColor="#0E9F4D" />
     <Style Selector="Window">
-      <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Inter, DejaVu Sans" />
+      <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Inter, Noto Sans, DejaVu Sans" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="Foreground" Value="{StaticResource DvrTextBrush}" />
     </Style>

@@ -156,7 +156,7 @@
             <Button Classes="action accent" Content="Novo dispositivo" Command="{Binding NewDeviceCommand}" IsEnabled="{Binding !Busy}" HorizontalAlignment="Stretch" Margin="0,4,0,0" />
             <Button Classes="action" Content="Importar ZIP…" Command="{Binding BrowseZipCommand}" IsEnabled="{Binding !Busy}" HorizontalAlignment="Stretch" />
             <Rectangle Classes="divider" Margin="0,4" />
-            <TextBlock Classes="label" Text="O cadastro fica salvo localmente em SQLite; as senhas usam proteção do Windows." TextWrapping="Wrap" />
+            <TextBlock Classes="label" Text="{Binding CredentialNote}" TextWrapping="Wrap" />
           </StackPanel>
           <!-- Opções -->
           <StackPanel IsVisible="{Binding IsOptionsPage}" Margin="14,16,14,14" Spacing="8">
@@ -287,12 +287,12 @@
                 <TextBlock Text="Inicialização" Classes="sectionTitle" />
                 <CheckBox Content="Iniciar com a última visualização usada" IsChecked="{Binding OptionRestore, Mode=TwoWay}" />
                 <TextBlock Text="Reabre o layout e as câmeras ao iniciar o DvrNext." Classes="label" TextWrapping="Wrap" Margin="28,0,0,0" />
-                <CheckBox Content="Iniciar com o Windows" IsChecked="{Binding OptionStartup, Mode=TwoWay}" IsVisible="{Binding StartupSupported}" />
-                <TextBlock Text="Abre o DvrNext ao entrar neste usuário do Windows." Classes="label" TextWrapping="Wrap" Margin="28,0,0,0" IsVisible="{Binding StartupSupported}" />
+                <CheckBox Content="{Binding StartupTitle}" IsChecked="{Binding OptionStartup, Mode=TwoWay}" IsVisible="{Binding StartupSupported}" />
+                <TextBlock Text="{Binding StartupDescription}" Classes="label" TextWrapping="Wrap" Margin="28,0,0,0" IsVisible="{Binding StartupSupported}" />
                 <Rectangle Classes="divider" Margin="0,8" />
                 <TextBlock Text="Vídeo" Classes="sectionTitle" />
                 <CheckBox Content="Ativar aceleração por GPU" IsChecked="{Binding OptionGpu, Mode=TwoWay}" />
-                <TextBlock Text="Usa D3D11VA no FFmpeg para decodificar H.264/H.265. Se indisponível, usa CPU." Classes="label" TextWrapping="Wrap" Margin="28,0,0,0" />
+                <TextBlock Text="{Binding GpuDescription}" Classes="label" TextWrapping="Wrap" Margin="28,0,0,0" />
                 <Rectangle Classes="divider" Margin="0,8" />
                 <TextBlock Text="{Binding VersionNote}" Classes="label" TextWrapping="Wrap" />
                 <Border Background="{StaticResource DvrPaneBrush}" CornerRadius="6" Padding="12,8">

@@ -28,7 +28,7 @@ public class AppFlowTests
     }
 
     private static MainWindowViewModel NewVm(string db, bool skipRestore = true) =>
-        new(new AppOptions(db, false, null, skipRestore), new NullPicker());
+        new(new AppOptions(db, false, null, skipRestore), new NullPicker(), new StartupService(home: Path.GetDirectoryName(db), configHome: Path.GetDirectoryName(db)));
 
     private static async Task<MainWindowViewModel> LoadedVmAsync(string db)
     {
@@ -193,11 +193,21 @@ public class AppFlowTests
             vm.ChooseLayoutCommand.Execute(8); vm.SelectSlot(2); vm.ToggleExpandCommand.Execute(null);
             vm.GlobalQualityIndex = 1;
             vm.OptionRestore = false; vm.OptionGpu = false;
+            if (!OperatingSystem.IsWindows()) vm.OptionStartup = vm.StartupSupported;
             vm.SaveOptionsCommand.Execute(null);
             Assert.Equal("Opções salvas. A visualização atual será lembrada ao fechar.", vm.OptionsMessage);
             using var store = DvrNextStore.Open(db);
             var saved = Preferences.Parse(store.GetSetting("preferences"));
-            Assert.False(saved.Restore); Assert.False(saved.Gpu); Assert.False(saved.Startup);
+            Assert.False(saved.Restore); Assert.False(saved.Gpu);
+            if (OperatingSystem.IsWindows()) Assert.False(saved.Startup);
+            else
+            {
+                Assert.True(saved.Startup);
+                var autostart = OperatingSystem.IsLinux()
+                    ? Path.Combine(Path.GetDirectoryName(db)!, "autostart", "dvrnext.desktop")
+                    : Path.Combine(Path.GetDirectoryName(db)!, "Library", "LaunchAgents", "com.dvrnext.app.plist");
+                Assert.True(File.Exists(autostart));
+            }
             Assert.Equal(6, saved.View.Layout); Assert.Equal(8, saved.View.LayoutPreset); Assert.Equal(2, saved.View.Selected); Assert.True(saved.View.Expanded);
             Assert.Equal(64, saved.View.Slots.Count); Assert.All(saved.View.Slots, s => Assert.Null(s));
             Assert.Equal(QualityMode.Hd, saved.View.ResolvedQuality);
@@ -210,6 +220,7 @@ public class AppFlowTests
             await restored.InitializeAsync();
             Assert.Equal(8, restored.LayoutIndex); Assert.Equal(6, restored.LayoutSize); Assert.Equal(2, restored.SelectedSlot); Assert.False(restored.TileExpanded);
             Assert.Equal(1, restored.GlobalQualityIndex); Assert.True(restored.OptionRestore); Assert.True(restored.OptionGpu);
+            if (OperatingSystem.IsWindows()) Assert.False(restored.OptionStartup); else Assert.True(restored.OptionStartup);
             Assert.True(restored.Slots[0].IsVisible); Assert.True(restored.Slots[5].IsVisible); Assert.False(restored.Slots[6].IsVisible);
         }
     }
