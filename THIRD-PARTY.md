@@ -5,7 +5,7 @@ Este projeto é um port derivado do SIMNeo 0.26.2 (AGPL-3.0-only) e mantém a me
 ## SIMNeo (upstream)
 
 - Código e textos de interface: https://github.com/malfacine/SIMNeo — AGPL-3.0-only.
-- Ícone, logotipo e capturas de marca do projeto original; consulte o NOTICE.md.
+- Textos de interface e regras de negócio herdados do projeto original (AGPL-3.0); o ícone e o logotipo atuais são novos (consulte o NOTICE.md).
 
 ## FFmpeg 8.1 (LGPL)
 
@@ -16,7 +16,9 @@ Este projeto é um port derivado do SIMNeo 0.26.2 (AGPL-3.0-only) e mantém a me
 
 ## Pacotes NuGet
 
-- Avalonia 12.2.2, Avalonia.Desktop, Avalonia.Themes.Fluent2 — MIT.
+- **FluentAvaloniaUI 3.1.0** — MIT (https://github.com/amwx/FluentAvalonia), com FluentAvaloniaTheme, FANavigationView e demais controles Fluent.
+- Avalonia 12.2.2, Avalonia.Desktop, Avalonia.Controls.ColorPicker 12.1.0, Avalonia.Controls.DataGrid 12.1.0 (dependências transitivas do FluentAvaloniaUI) — MIT.
+- MicroCom.Runtime 0.11.6 (transitiva) — MIT.
 - CommunityToolkit.Mvvm 8.4.2 — MIT.
 - Microsoft.Data.Sqlite 10.0.16 e SQLitePCLRaw — MIT / domínio público (SQLite).
 - SharpZipLib 1.4.2 — MIT.
