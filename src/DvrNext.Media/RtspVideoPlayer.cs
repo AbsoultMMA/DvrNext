@@ -120,12 +120,34 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
             throw new MediaException("Não foi possível iniciar o FFmpeg. Verifique se o executável está disponível.");
         }
         _process = process;
+        Interlocked.Exchange(ref _killRequested, 0);
         using var registration = ct.Register(() => TryKill(process));
         var stderrTask = PumpStderrAsync(process);
         var stdoutTask = PumpStdoutAsync(process, ct);
-        try { await process.WaitForExitAsync(ct).ConfigureAwait(false); }
-        catch (OperationCanceledException) { TryKill(process); }
         Exception? stdoutError = null;
+        try
+        {
+            var exitTask = process.WaitForExitAsync(ct);
+            var first = await Task.WhenAny(exitTask, stdoutTask).ConfigureAwait(false);
+            if (ReferenceEquals(first, stdoutTask))
+            {
+                // Se a leitura do stdout falhar (codec não suportado, resolução inválida etc.), o processo
+                // pode continuar escrevendo para sempre: encerra-o e propaga a exceção original.
+                try { await stdoutTask.ConfigureAwait(false); }
+                catch (Exception ex) { stdoutError = ex; }
+                if (stdoutError is not null) TryKill(process);
+                try { await exitTask.ConfigureAwait(false); }
+                catch (OperationCanceledException) { TryKill(process); }
+            }
+            else
+            {
+                try { await exitTask.ConfigureAwait(false); }
+                catch (OperationCanceledException) { TryKill(process); }
+                try { await stdoutTask.ConfigureAwait(false); }
+                catch (Exception ex) { stdoutError ??= ex; }
+            }
+        }
+        catch (OperationCanceledException) { TryKill(process); }
         try { await stderrTask.ConfigureAwait(false); } catch (Exception ex) { stdoutError ??= ex; }
         try { await stdoutTask.ConfigureAwait(false); } catch (Exception ex) { stdoutError ??= ex; }
         ct.ThrowIfCancellationRequested();

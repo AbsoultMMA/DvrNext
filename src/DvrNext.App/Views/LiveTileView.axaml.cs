@@ -1,7 +1,10 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using DvrNext.Core;
 using DvrNext.App.ViewModels;
 
 namespace DvrNext.App.Views;
@@ -25,6 +28,8 @@ public partial class LiveTileView : UserControl
         var control = sender as Control;
         control?.Focus();
         owner.SelectSlot(slot.Index);
+        if (control is not null && e.GetCurrentPoint(control).Properties.IsRightButtonPressed) return;
+        if (control is not null && !e.GetCurrentPoint(control).Properties.IsLeftButtonPressed) return;
         if (e.ClickCount == 2)
         {
             owner.ToggleExpandCommand.Execute(null);
@@ -106,11 +111,96 @@ public partial class LiveTileView : UserControl
         e.Handled = true;
     }
 
+    private void OnTileContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (DataContext is LiveSlotViewModel slot) Owner?.SelectSlot(slot.Index);
+    }
+
+    private void OnTileMenuOpening(object? sender, CancelEventArgs e)
+    {
+        if (DataContext is not LiveSlotViewModel slot || Owner is not { } owner) { e.Cancel = true; return; }
+        var assigned = slot.IsAssigned;
+        TileExpandItem.Header = owner.TileExpanded ? "Restaurar" : "Ampliar";
+        TileExpandItem.IsEnabled = assigned && (owner.TileExpanded || owner.LayoutSize > 1);
+        TilePhotoItem.IsEnabled = slot.CanSavePhoto;
+        TileQualityItem.IsEnabled = assigned;
+        var selected = owner.SlotQualityOverride(slot.Index);
+        TileQualityGlobalItem.IsChecked = selected is null;
+        TileQualitySdItem.IsChecked = selected == QualityMode.Sd;
+        TileQualityHdItem.IsChecked = selected == QualityMode.Hd;
+        TileQualityHdFullItem.IsChecked = selected == QualityMode.HdFull;
+        TileReconnectItem.IsEnabled = assigned;
+        TileRecordingItem.IsEnabled = assigned;
+        TileCloseItem.IsEnabled = assigned;
+    }
+
+    private void OnTileMenuExpandClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not LiveSlotViewModel slot || Owner is not { } owner) return;
+        owner.SelectSlot(slot.Index);
+        owner.ToggleExpandCommand.Execute(null);
+        e.Handled = true;
+    }
+
+    private async void OnTileMenuPhotoClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not LiveSlotViewModel slot || Owner is not { } owner) return;
+        owner.SelectSlot(slot.Index);
+        e.Handled = true;
+        await owner.SaveLivePhotoAsync(slot.Index);
+    }
+
+    private void OnTileMenuQualityClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not LiveSlotViewModel slot || Owner is not { } owner) return;
+        var quality = ReferenceEquals(sender, TileQualitySdItem) ? QualityMode.Sd
+            : ReferenceEquals(sender, TileQualityHdItem) ? QualityMode.Hd
+            : ReferenceEquals(sender, TileQualityHdFullItem) ? QualityMode.HdFull
+            : (QualityMode?)null;
+        owner.SetSlotQuality(slot.Index, quality);
+        e.Handled = true;
+    }
+
+    private void OnTileMenuReconnectClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is LiveSlotViewModel slot && Owner is { } owner) owner.ReconnectSlot(slot.Index);
+        e.Handled = true;
+    }
+
+    private void OnTileMenuRecordingClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is LiveSlotViewModel slot && Owner is { } owner) owner.OpenRecordingForSlot(slot.Index);
+        e.Handled = true;
+    }
+
+    private void OnTileMenuCloseClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is LiveSlotViewModel slot && Owner is { } owner) owner.CloseSlot(slot.Index);
+        e.Handled = true;
+    }
+
+    private async void OnPhotoPressed(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not LiveSlotViewModel slot) return;
+        var owner = Owner;
+        if (owner is null) return;
+        owner.SelectSlot(slot.Index);
+        e.Handled = true;
+        await owner.SaveLivePhotoAsync(slot.Index);
+    }
+
     private void OnTileKeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not LiveSlotViewModel slot) return;
         var owner = Owner;
         if (owner is null) return;
+        if (e.Key == Key.Apps || (e.Key == Key.F10 && (e.KeyModifiers & KeyModifiers.Shift) != 0))
+        {
+            owner.SelectSlot(slot.Index);
+            TileMenu.Open(sender as Control ?? this);
+            e.Handled = true;
+            return;
+        }
         if (e.Key is Key.Enter or Key.Space)
         {
             owner.SelectSlot(slot.Index);

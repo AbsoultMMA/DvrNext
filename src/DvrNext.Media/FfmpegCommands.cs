@@ -43,9 +43,8 @@ public static class FfmpegCommands
         args.AddRange(new[] { "-threads", "2" });
         if (hardwareDecode)
         {
-            // Windows mantém o D3D11VA implícito; nas demais plataformas o chamador resolve o método
-            // (HardwareAcceleration.Resolve) e o fallback para CPU é feito pelo RtspVideoPlayer.
-            var method = hardwareAccel ?? (OperatingSystem.IsWindows() ? "d3d11va" : null);
+            // O método é escolhido exclusivamente por HardwareAcceleration.Resolve; null significa CPU.
+            var method = hardwareAccel;
             if (!string.IsNullOrWhiteSpace(method)) args.AddRange(new[] { "-hwaccel", method });
         }
     }

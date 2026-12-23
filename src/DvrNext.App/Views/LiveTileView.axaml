@@ -4,37 +4,126 @@
              xmlns:controls="using:DvrNext.App.Controls"
              x:Class="DvrNext.App.Views.LiveTileView"
              x:DataType="vm:LiveSlotViewModel"
-             Classes.tv="{Binding IsTvMode}"
              IsVisible="{Binding IsVisible}">
   <UserControl.Styles>
     <Style Selector="Border.tile.selected">
       <Setter Property="BorderBrush" Value="{DynamicResource DvrAccentBrush}" />
       <Setter Property="BorderThickness" Value="2" />
     </Style>
+    <Style Selector="Border.tile.dropTarget">
+      <Setter Property="BorderBrush" Value="{DynamicResource DvrAccentBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BoxShadow" Value="0 0 0 2 #660E9F4D" />
+    </Style>
+    <Style Selector="Grid.tileOverlay">
+      <Setter Property="Margin" Value="8" />
+    </Style>
+    <Style Selector="Border.tileStats">
+      <Setter Property="Padding" Value="8,3" />
+    </Style>
+    <Style Selector="Border.cameraName">
+      <Setter Property="Padding" Value="7,2" />
+    </Style>
+    <Style Selector="TextBlock.cameraName">
+      <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style Selector="TextBlock.tileStats">
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="StackPanel.tileStatsPanel">
+      <Setter Property="Spacing" Value="6" />
+    </Style>
+    <Style Selector="TextBlock.tileNumber">
+      <Setter Property="FontSize" Value="24" />
+    </Style>
+    <Style Selector="TextBlock.tileStatus">
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="Border.tileBar">
+      <Setter Property="Height" Value="30" />
+    </Style>
+    <Style Selector="TextBlock.tileTitle">
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="TextBlock.tileDetails">
+      <Setter Property="FontSize" Value="12" />
+    </Style>
     <Style Selector="Border.tile:pointerover Border.tileBar">
       <Setter Property="IsVisible" Value="True" />
     </Style>
-    <Style Selector="UserControl.tv TextBlock.tileNumber">
+    <Style Selector="Border.tile.tv TextBlock.tileNumber">
       <Setter Property="FontSize" Value="34" />
     </Style>
-    <Style Selector="UserControl.tv TextBlock.tileStatus">
+    <Style Selector="Border.tile.tv TextBlock.tileStatus">
       <Setter Property="FontSize" Value="18" />
     </Style>
-    <Style Selector="UserControl.tv Border.tileStats">
+    <Style Selector="Border.tile.tv Grid.tileOverlay">
       <Setter Property="Margin" Value="10" />
+    </Style>
+    <Style Selector="Border.tile.tv Border.tileStats">
       <Setter Property="Padding" Value="9,4" />
     </Style>
-    <Style Selector="UserControl.tv TextBlock.tileStats">
-      <Setter Property="FontSize" Value="14" />
+    <Style Selector="Border.tile.tv Border.cameraName">
+      <Setter Property="Padding" Value="9,4" />
     </Style>
-    <Style Selector="UserControl.tv Border.tileBar">
-      <Setter Property="Height" Value="36" />
-    </Style>
-    <Style Selector="UserControl.tv TextBlock.tileTitle">
+    <Style Selector="Border.tile.tv TextBlock.cameraName">
       <Setter Property="FontSize" Value="15" />
     </Style>
-    <Style Selector="UserControl.tv TextBlock.tileDetails">
+    <Style Selector="Border.tile.tv TextBlock.tileStats">
       <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="Border.tile.tv Border.tileBar">
+      <Setter Property="Height" Value="36" />
+    </Style>
+    <Style Selector="Border.tile.tv TextBlock.tileTitle">
+      <Setter Property="FontSize" Value="15" />
+    </Style>
+    <Style Selector="Border.tile.tv TextBlock.tileDetails">
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="Border.tile.compact Border.tileStats">
+      <Setter Property="Padding" Value="4,2" />
+    </Style>
+    <Style Selector="Border.tile.compact Border.cameraName">
+      <Setter Property="Padding" Value="5,2" />
+    </Style>
+    <Style Selector="Border.tile.compact TextBlock.cameraName">
+      <Setter Property="FontSize" Value="10" />
+    </Style>
+    <Style Selector="Border.tile.compact TextBlock.tileStats">
+      <Setter Property="FontSize" Value="9.5" />
+    </Style>
+    <Style Selector="Border.tile.compact StackPanel.tileStatsPanel">
+      <Setter Property="Spacing" Value="0" />
+    </Style>
+    <Style Selector="Border.tile.compact Ellipse.tileStatsDot">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Border.tile.tv.compact Border.tileOverlay">
+      <Setter Property="Margin" Value="8" />
+    </Style>
+    <Style Selector="Border.tile.tv.compact Border.tileStats">
+      <Setter Property="Padding" Value="5,3" />
+    </Style>
+    <Style Selector="Border.tile.tv.compact Border.cameraName">
+      <Setter Property="Padding" Value="6,3" />
+    </Style>
+    <Style Selector="Border.tile.tv.compact TextBlock.cameraName">
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Border.tile.tv.compact TextBlock.tileStats">
+      <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style Selector="Button.tileAction">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Cursor" Value="Hand" />
     </Style>
   </UserControl.Styles>
   <Border Classes="tile"
@@ -46,25 +135,52 @@
           BorderThickness="1"
            ClipToBounds="True"
            Classes.selected="{Binding IsSelected}"
+           Classes.dropTarget="{Binding IsDropTarget}"
+           Classes.tv="{Binding IsTvMode}"
+           Classes.compact="{Binding IsCompact}"
            PointerPressed="OnTilePressed"
            PointerMoved="OnTilePointerMoved"
            PointerReleased="OnTilePointerReleased"
-           PointerCaptureLost="OnTileCaptureLost">
+           PointerCaptureLost="OnTileCaptureLost"
+           ContextRequested="OnTileContextRequested">
+    <Border.ContextMenu>
+      <ContextMenu x:Name="TileMenu" Opening="OnTileMenuOpening">
+        <MenuItem x:Name="TileExpandItem" Header="Ampliar" Click="OnTileMenuExpandClick" />
+        <MenuItem x:Name="TilePhotoItem" Header="Salvar foto" Click="OnTileMenuPhotoClick" />
+        <MenuItem x:Name="TileQualityItem" Header="Qualidade">
+          <MenuItem x:Name="TileQualityGlobalItem" Header="Igual ao geral" ToggleType="Radio" Click="OnTileMenuQualityClick" />
+          <MenuItem x:Name="TileQualitySdItem" Header="SD" ToggleType="Radio" Click="OnTileMenuQualityClick" />
+          <MenuItem x:Name="TileQualityHdItem" Header="HD" ToggleType="Radio" Click="OnTileMenuQualityClick" />
+          <MenuItem x:Name="TileQualityHdFullItem" Header="HD+" ToggleType="Radio" Click="OnTileMenuQualityClick" />
+        </MenuItem>
+        <MenuItem x:Name="TileReconnectItem" Header="Reconectar" Click="OnTileMenuReconnectClick" />
+        <MenuItem x:Name="TileRecordingItem" Header="Ver gravação" Click="OnTileMenuRecordingClick" />
+        <MenuItem x:Name="TileCloseItem" Header="Fechar canal" Click="OnTileMenuCloseClick" />
+      </ContextMenu>
+    </Border.ContextMenu>
     <Grid>
       <controls:VideoSurface Source="{Binding Bitmap}" Margin="1" IsVisible="{Binding IsPlaying}" IsHitTestVisible="False" />
-      <TextBlock Classes="tileNumber" Text="{Binding NumberText}" Foreground="{DynamicResource DvrTileNumberBrush}" FontSize="24" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowNumber}" />
-      <TextBlock Classes="tileStatus" Text="{Binding Status}" Foreground="White" FontSize="14" TextWrapping="Wrap" TextAlignment="Center" Margin="20,12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowStatus}" />
-      <Border Classes="tileStats" IsVisible="{Binding IsPlaying}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Background="{DynamicResource DvrTileBarBrush}" CornerRadius="5" Padding="8,3" IsHitTestVisible="False" ToolTip.Tip="{Binding Details}">
-        <StackPanel Orientation="Horizontal" Spacing="6">
-          <Ellipse Width="6" Height="6" Fill="{DynamicResource DvrAccentBrush}" VerticalAlignment="Center" />
-          <TextBlock Classes="tileStats" Text="{Binding LiveStats}" Foreground="White" FontSize="12" VerticalAlignment="Center" />
-        </StackPanel>
-      </Border>
-      <Border Classes="tileBar" IsVisible="False" VerticalAlignment="Bottom" Height="30" Margin="1,0,1,1" Background="{DynamicResource DvrTileBarBrush}">
-        <Grid ColumnDefinitions="*,Auto,32">
-          <TextBlock Classes="tileTitle" Grid.Column="0" Text="{Binding Title}" Foreground="White" FontSize="13" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
-          <TextBlock Classes="tileDetails" Grid.Column="1" Text="{Binding Details}" Foreground="White" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
-          <Border Grid.Column="2" Background="Transparent" Cursor="Hand" PointerPressed="OnClosePressed">
+      <TextBlock Classes="tileNumber" Text="{Binding NumberText}" Foreground="{DynamicResource DvrTileNumberBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowNumber}" />
+      <TextBlock Classes="tileStatus" Text="{Binding Status}" Foreground="White" TextWrapping="Wrap" TextAlignment="Center" Margin="20,12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowStatus}" />
+      <Grid Classes="tileOverlay" VerticalAlignment="Top" ColumnDefinitions="*,6,Auto" IsHitTestVisible="False">
+        <Border Grid.Column="0" Classes="cameraName" IsVisible="{Binding ShowCameraTitle}" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource DvrTileBarBrush}" CornerRadius="5" ClipToBounds="True" ToolTip.Tip="{Binding Title}">
+          <TextBlock Classes="cameraName" Text="{Binding Title}" Foreground="White" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+        </Border>
+        <Border Grid.Column="2" Classes="tileStats" IsVisible="{Binding IsPlaying}" HorizontalAlignment="Right" VerticalAlignment="Top" Background="{DynamicResource DvrTileBarBrush}" CornerRadius="5" ToolTip.Tip="{Binding Details}">
+          <StackPanel Classes="tileStatsPanel" Orientation="Horizontal">
+            <Ellipse Classes="tileStatsDot" Width="6" Height="6" Fill="{DynamicResource DvrAccentBrush}" VerticalAlignment="Center" />
+            <TextBlock Classes="tileStats" Text="{Binding LiveStats}" Foreground="White" VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+      </Grid>
+      <Border Classes="tileBar" IsVisible="False" VerticalAlignment="Bottom" Margin="1,0,1,1" Background="{DynamicResource DvrTileBarBrush}">
+        <Grid ColumnDefinitions="*,Auto,32,32">
+          <TextBlock Classes="tileTitle" Grid.Column="0" Text="{Binding Title}" Foreground="White" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
+          <TextBlock Classes="tileDetails" Grid.Column="1" Text="{Binding Details}" Foreground="White" VerticalAlignment="Center" Margin="12,0,0,0" />
+          <Button Grid.Column="2" Classes="tileAction" Click="OnPhotoPressed" IsEnabled="{Binding CanSavePhoto}" ToolTip.Tip="Salvar foto (S)" AutomationProperties.Name="Salvar foto da câmera">
+            <Path Data="{StaticResource IconPhoto}" Stroke="White" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="16" Height="16" Stretch="Uniform" />
+          </Button>
+          <Border Grid.Column="3" Background="Transparent" Cursor="Hand" PointerPressed="OnClosePressed">
             <Path Data="{StaticResource IconClose}" Stroke="White" StrokeThickness="1.6" StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="13" Height="13" Stretch="Uniform" />
           </Border>
         </Grid>

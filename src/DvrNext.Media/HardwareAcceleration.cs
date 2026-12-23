@@ -11,17 +11,18 @@ namespace DvrNext.Media;
 public static class HardwareAcceleration
 {
     private static readonly ConcurrentDictionary<string, IReadOnlyCollection<string>> ProbeCache = new(StringComparer.Ordinal);
-    private static readonly string[] KnownMethods = ["vaapi", "cuda", "qsv", "videotoolbox"];
+    private static readonly string[] KnownMethods = ["d3d11va", "vaapi", "cuda", "qsv", "videotoolbox"];
 
     public static string? Resolve(string ffmpegPath, bool requested, string? configured = null)
     {
         if (!requested) return null;
-        if (OperatingSystem.IsWindows()) return "d3d11va";
         configured ??= Environment.GetEnvironmentVariable("DVRNEXT_HWACCEL");
         var value = configured?.Trim().ToLowerInvariant();
         if (value is "none" or "cpu" or "off" or "0" or "false") return null;
         if (value == "nvdec" || value == "nvidia") return "cuda";
         if (value is not (null or "" or "auto")) return KnownMethods.Contains(value) ? value : null;
+        // No Windows o padrão (auto/vazio) é D3D11VA; uma configuração explícita acima é respeitada.
+        if (OperatingSystem.IsWindows()) return "d3d11va";
 
         // Automático: só liga se o FFmpeg suportar e o dispositivo existir.
         if (OperatingSystem.IsMacOS())

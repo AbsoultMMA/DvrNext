@@ -19,6 +19,7 @@ public sealed class DeviceSessionManager : IAsyncDisposable
         public Task? Loop { get; set; }
         public DeviceConnectionState State { get; set; }
         public string Message { get; set; } = "";
+        public bool AuthenticationBlocked { get; set; }
     }
 
     private readonly object _gate = new();
@@ -39,8 +40,8 @@ public sealed class DeviceSessionManager : IAsyncDisposable
         }
     }
 
-    /// <summary>Idempotente: ignora se a sessão já está conectando, online ou reconectando.</summary>
-    public void Connect(Device device)
+    /// <summary>Idempotente: ignora se a sessão já está conectando, online ou reconectando. Depois de uma recusa de autenticação, só uma ação do usuário (userInitiated) volta a tentar.</summary>
+    public void Connect(Device device, bool userInitiated = false)
     {
         DeviceStateChange change;
         Entry entry;
@@ -49,6 +50,7 @@ public sealed class DeviceSessionManager : IAsyncDisposable
             if (_entries.TryGetValue(device.Id, out var existing))
             {
                 if (existing.State is DeviceConnectionState.Connecting or DeviceConnectionState.Online or DeviceConnectionState.Reconnecting) return;
+                if (existing.AuthenticationBlocked && !userInitiated) return;
                 existing.Cts.Cancel();
             }
             entry = new Entry { Device = device, Cts = new CancellationTokenSource(), State = DeviceConnectionState.Connecting, Message = "Conectando ao dispositivo…" };
@@ -127,6 +129,14 @@ public sealed class DeviceSessionManager : IAsyncDisposable
                 {
                     if (ct.IsCancellationRequested) break;
                     var message = Friendly(ex);
+                    if (ex is ProtocolException { Kind: ProtocolErrorKind.Authentication })
+                    {
+                        // Credenciais erradas não podem virar uma tempestade de logins: mantém o erro terminal
+                        // (sem remover a entrada) até o usuário clicar no dispositivo, verificar canais ou salvar.
+                        entry.AuthenticationBlocked = true;
+                        Publish(entry, DeviceConnectionState.Error, message);
+                        return;
+                    }
                     if (!everOnline)
                     {
                         Publish(entry, DeviceConnectionState.Error, message);
@@ -146,6 +156,12 @@ public sealed class DeviceSessionManager : IAsyncDisposable
         }
         catch (Exception ex)
         {
+            if (ex is ProtocolException { Kind: ProtocolErrorKind.Authentication })
+            {
+                entry.AuthenticationBlocked = true;
+                Publish(entry, DeviceConnectionState.Error, Friendly(ex));
+                return;
+            }
             Publish(entry, DeviceConnectionState.Error, Friendly(ex));
             RemoveEntry(entry);
         }

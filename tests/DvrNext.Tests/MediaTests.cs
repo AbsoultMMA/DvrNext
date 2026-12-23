@@ -46,6 +46,22 @@ public class MediaTests
     private static string Ffmpeg => FindTool("ffmpeg");
     private static string Ffprobe => FindTool("ffprobe");
 
+    /// <summary>Copia o processo auxiliar de testes com um sufixo que seleciona o modo simulado.</summary>
+    private static string CopyFakeFfmpeg(string mode)
+    {
+        var source = Path.Combine(AppContext.BaseDirectory, "fakeffmpeg");
+        var directory = Path.Combine(Path.GetTempPath(), "dvrnext-fake-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        foreach (var file in Directory.GetFiles(source)) File.Copy(file, Path.Combine(directory, Path.GetFileName(file)));
+        var extension = OperatingSystem.IsWindows() ? ".exe" : "";
+        var original = Path.Combine(directory, "FakeFfmpeg" + extension);
+        var destination = Path.Combine(directory, $"fake-ffmpeg-{mode}{extension}");
+        File.Move(original, destination);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(destination, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return destination;
+    }
+
     private static string SampleEncoder()
     {
         var info = new ProcessStartInfo { FileName = Ffmpeg, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
@@ -83,7 +99,7 @@ public class MediaTests
         Assert.Contains(args, a => a.StartsWith("scale=w='min(1280,iw)'", StringComparison.Ordinal));
         Assert.Contains("bgra", args); Assert.Contains("rawvideo", args); Assert.Equal("pipe:1", args[^1]);
         Assert.DoesNotContain("-hwaccel", args);
-        if (OperatingSystem.IsWindows()) Assert.Contains("-hwaccel", FfmpegCommands.Video("rtsp://x", true, playback: false));
+        Assert.DoesNotContain("-hwaccel", FfmpegCommands.Video("rtsp://x", true, playback: false));
         var vaapi = FfmpegCommands.Video("rtsp://x", true, playback: false, hardwareAccel: "vaapi");
         Assert.Contains("-hwaccel", vaapi);
         Assert.Equal("vaapi", vaapi[vaapi.IndexOf("-hwaccel") + 1]);
@@ -330,25 +346,66 @@ public class MediaTests
     [Fact]
     public async Task Player_falls_back_to_cpu_when_hardware_decode_fails_before_first_frame()
     {
-        Assert.True(File.Exists(Ffmpeg), "FFmpeg local não encontrado para o teste.");
-        if (OperatingSystem.IsWindows()) return; // o invólucro shell abaixo é específico de Unix
-        var directory = Path.Combine(Path.GetTempPath(), "simneo-fallback-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        var sample = Path.Combine(directory, "sample.mp4");
-        await CreateSampleAsync(sample, 320, 240, seconds: 1);
-        var wrapper = Path.Combine(directory, "ffmpeg-gpu-fail");
-        var script = $"#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = \"-hwaccel\" ]; then\n    echo \"Failed to initialise VAAPI\" >&2\n    exit 1\n  fi\ndone\nexec \"{Ffmpeg}\" \"$@\"\n";
-        await File.WriteAllTextAsync(wrapper, script);
-        File.SetUnixFileMode(wrapper, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-
+        // Processo auxiliar multiplataforma: falha quando recebe -hwaccel e gera quadros válidos em CPU.
+        var wrapper = CopyFakeFfmpeg("gpu-fail");
         PlayerStartedInfo? started = null;
-        await using var player = new RtspVideoPlayer(wrapper, sample, hardwareDecode: true, playback: true, generation: 7, rtspInput: false, hardwareAccelOverride: "vaapi");
+        await using var player = new RtspVideoPlayer(wrapper, "rtsp://127.0.0.1:1/fake", hardwareDecode: true, playback: true, generation: 7, hardwareAccelOverride: "vaapi");
         player.Started += info => started = info;
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await player.RunAsync(cts.Token);
         Assert.NotNull(started);
         Assert.Equal("CPU", started!.Backend);
         Assert.True(player.Frames.Peek()?.Version >= 1);
+    }
+
+    [Fact]
+    public async Task Player_kills_ffmpeg_and_reports_unsupported_codec_quickly()
+    {
+        var fake = CopyFakeFfmpeg("unsupported");
+        await using var player = new RtspVideoPlayer(fake, "rtsp://127.0.0.1:1/fake", hardwareDecode: false, playback: false, generation: 1);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var watch = Stopwatch.StartNew();
+        var error = await Assert.ThrowsAsync<VideoPipelineException>(() => player.RunAsync(cts.Token));
+        Assert.Equal(VideoFailureKind.Unsupported, error.Kind);
+        Assert.Contains("H.264", error.Message);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(4), $"O player demorou {watch.Elapsed.TotalSeconds:0.0} s para encerrar um codec não suportado.");
+    }
+
+    [Fact]
+    public async Task Player_kills_ffmpeg_and_reports_invalid_resolution_quickly()
+    {
+        var fake = CopyFakeFfmpeg("bad-size");
+        await using var player = new RtspVideoPlayer(fake, "rtsp://127.0.0.1:1/fake", hardwareDecode: false, playback: false, generation: 1);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var watch = Stopwatch.StartNew();
+        var error = await Assert.ThrowsAsync<VideoPipelineException>(() => player.RunAsync(cts.Token));
+        Assert.Equal(VideoFailureKind.Other, error.Kind);
+        Assert.Contains("resolução não suportada", error.Message);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(4), $"O player demorou {watch.Elapsed.TotalSeconds:0.0} s para encerrar uma resolução inválida.");
+    }
+
+    [Fact]
+    public void Hardware_acceleration_respects_environment_and_configured_value_before_windows_default()
+    {
+        var previous = Environment.GetEnvironmentVariable("DVRNEXT_HWACCEL");
+        try
+        {
+            Environment.SetEnvironmentVariable("DVRNEXT_HWACCEL", "none");
+            Assert.Null(HardwareAcceleration.Resolve(Ffmpeg, requested: true));
+            Assert.Null(HardwareAcceleration.Resolve(Ffmpeg, requested: true, configured: "none"));
+            Environment.SetEnvironmentVariable("DVRNEXT_HWACCEL", "vaapi");
+            Assert.Equal("vaapi", HardwareAcceleration.Resolve(Ffmpeg, requested: true));
+            Assert.Equal("vaapi", HardwareAcceleration.Resolve(Ffmpeg, requested: true, configured: "vaapi"));
+            if (OperatingSystem.IsWindows())
+            {
+                Environment.SetEnvironmentVariable("DVRNEXT_HWACCEL", null);
+                Assert.Equal("d3d11va", HardwareAcceleration.Resolve(Ffmpeg, requested: true));
+                Assert.Equal("d3d11va", HardwareAcceleration.Resolve(Ffmpeg, requested: true, configured: "auto"));
+                Assert.Equal("d3d11va", HardwareAcceleration.Resolve(Ffmpeg, requested: true, configured: ""));
+                Assert.Equal("d3d11va", HardwareAcceleration.Resolve(Ffmpeg, requested: true, configured: "d3d11va"));
+            }
+        }
+        finally { Environment.SetEnvironmentVariable("DVRNEXT_HWACCEL", previous); }
     }
 
     [Fact]

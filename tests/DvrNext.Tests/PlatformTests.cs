@@ -174,7 +174,8 @@ public class PlatformTests
         Assert.Equal(Path.GetFullPath(database), options.DatabasePath);
         Assert.Equal("dark", options.Theme);
         Assert.Equal(Path.GetFullPath(legacy), options.MigrateDatabase);
-        Assert.Equal("system", AppOptions.Parse(["--db", database]).Theme);
+        Assert.Null(AppOptions.Parse(["--db", database]).Theme);
+        Assert.Equal("dark", AppOptions.Parse(["--db", database, "--theme", "dark"]).Theme);
         var sized = AppOptions.Parse(["--db", database, "--window-size", "1000x660"]);
         Assert.Equal((1000, 660), sized.WindowSize);
         Assert.Equal(554, AppOptions.Parse(["--db", database]).RtspPort);

@@ -5,6 +5,8 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
+using Avalonia.Platform;
+using System.Runtime.InteropServices;
 using System.Text;
 using DvrNext.App.Services;
 using DvrNext.App.ViewModels;
@@ -136,6 +138,48 @@ public partial class App : Application
                 }
                 var assigned = vm.Slots.Take(vm.LayoutSize).Where(s => s.IsAssigned).ToList();
                 return assigned.Count > 0 && assigned.Any(s => s.Status.StartsWith("Sem sinal", StringComparison.Ordinal) || s.Status.StartsWith("Vídeo indisponível", StringComparison.Ordinal));
+            }
+            case "photo-writer":
+            {
+                var folder = Path.Combine(Path.GetTempPath(), "dvrnext-qa-photo");
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+                var service = new CameraPhotoService(new PngPhotoWriter(), folder);
+                var frame = new PhotoFrame(new byte[32 * 18 * 4], 32, 18);
+                var path = await service.SaveAsync(frame, "QA", "Foto", new DateTime(2026, 12, 23, 13, 45, 9));
+                using var file = File.OpenRead(path);
+                var header = new byte[8];
+                await file.ReadExactlyAsync(header);
+                return header.SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+            }
+            case "names-8x8":
+            {
+                vm.ShowViewCommand.Execute(null);
+                vm.ChooseLayoutCommand.Execute(7);
+                var channels = vm.Devices.SelectMany(row => row.Device.Config.Channels.Select(channel => (Row: row, Channel: channel))).ToList();
+                if (channels.Count == 0) return false;
+                var picture = new WriteableBitmap(new PixelSize(320, 180), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+                var pixels = new byte[320 * 180 * 4];
+                for (var y = 0; y < 180; y++)
+                for (var x = 0; x < 320; x++)
+                {
+                    var i = (y * 320 + x) * 4;
+                    pixels[i] = (byte)(72 + x / 4); pixels[i + 1] = (byte)(86 + y / 3); pixels[i + 2] = 112; pixels[i + 3] = 255;
+                }
+                using (var locked = picture.Lock())
+                for (var y = 0; y < 180; y++) Marshal.Copy(pixels, y * 320 * 4, locked.Address + y * locked.RowBytes, 320 * 4);
+                for (var i = 0; i < 64; i++)
+                {
+                    var entry = channels[i % channels.Count];
+                    var slot = vm.Slots[i];
+                    slot.IsAssigned = true;
+                    slot.Title = $"{entry.Row.Name} · {entry.Channel.Name}";
+                    slot.LiveStats = i % 2 == 0 ? "25 fps · 2.4 Mbps" : "12.5 fps · 640 kbps";
+                    slot.Details = "1280×720 · HD · CPU";
+                    slot.Bitmap = picture;
+                    slot.IsPlaying = true;
+                }
+                vm.SelectSlot(0);
+                break;
             }
             case "view": break;
             case "fake-live":

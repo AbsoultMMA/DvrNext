@@ -115,6 +115,21 @@ public class DomainTests
         Assert.Equal(3, second.Binding!.Channel);
         var qualitySlot = new MosaicSlot(); qualitySlot.Assign(new Binding(1, 0, "Q"), QualityMode.Sd);
         Assert.True(qualitySlot.SetQuality(QualityMode.Hd)); Assert.False(qualitySlot.SetQuality(QualityMode.Hd));
+        var overridden = new MosaicSlot();
+        overridden.Assign(new Binding(1, 0, "Override"), QualityMode.Sd, QualityMode.Hd);
+        Assert.Equal(QualityMode.Hd, overridden.Mode);
+        Assert.Equal(QualityMode.Hd, overridden.QualityOverride);
+        Assert.False(overridden.SetQualityOverride(QualityMode.Hd, QualityMode.Sd));
+        Assert.Equal(QualityMode.Hd, overridden.QualityOverride);
+        Assert.True(overridden.SetQualityOverride(QualityMode.Sd, QualityMode.Hd));
+        Assert.Equal(QualityMode.Sd, overridden.Mode);
+        Assert.False(overridden.SetQualityOverride(null, QualityMode.Sd));
+        Assert.Null(overridden.QualityOverride);
+        Assert.True(overridden.SetQualityOverride(null, QualityMode.Hd));
+        overridden.SetQualityOverride(QualityMode.HdFull, QualityMode.Hd);
+        overridden.Assign(new Binding(1, 0, "Outro"), QualityMode.Sd);
+        Assert.Null(overridden.QualityOverride);
+        Assert.Equal(QualityMode.Sd, overridden.Mode);
         Assert.Equal(QualityMode.Sd, QualityModes.FromSavedIndex(0));
         Assert.Equal(QualityMode.Hd, QualityModes.FromSavedIndex(2));
         Assert.Equal(1, QualityMode.Sd.SavedIndex()); Assert.Equal(2, QualityMode.Hd.SavedIndex());
@@ -190,9 +205,12 @@ public class DomainTests
         Assert.Equal(0, roundTrip.SelectedClamped());
         Assert.Equal(4, roundTrip.Slots.Count(s => s is not null));
         Assert.True(roundTrip.Expanded);
+        Assert.True(roundTrip.ShowCameraName);
+        Assert.False(Preferences.Parse("{\"view\":{\"show_camera_name\":false}}").View.ShowCameraName);
         var defaults = Preferences.Parse("{}");
         Assert.True(defaults.Gpu); Assert.True(defaults.Restore); Assert.False(defaults.Startup); Assert.Equal(4, defaults.View.Layout);
         Assert.True(defaults.View.PanelVisible); Assert.Equal(224, defaults.View.PanelWidth);
+        Assert.True(defaults.View.ShowCameraName);
         Assert.Equal(3, defaults.View.CustomColumns); Assert.Equal(3, defaults.View.CustomRows);
         var custom = new ViewPreferences
         {
@@ -212,6 +230,11 @@ public class DomainTests
         Assert.Equal(4, bounded.View.LayoutSize()); Assert.Equal(3, bounded.View.SelectedClamped());
         var legacy = Preferences.Parse("{\"view\":{\"slots\":[null,{\"device\":1,\"address\":\"x\",\"channel\":0,\"quality\":2}]}}");
         Assert.Equal(QualityMode.Hd, legacy.View.ResolvedQuality);
+        Assert.Equal(2, legacy.View.Slots[1]!.Quality);
+        Assert.Null(legacy.View.Slots[1]!.QualityOverride);
+        var overrideRoundTrip = Preferences.Parse(new Preferences { View = new ViewPreferences { Slots = [new SavedSlot { Device = 1, Address = "x", Channel = 2, Quality = 2, QualityOverride = 3 }] } }.Serialize()).View;
+        Assert.Equal(3, overrideRoundTrip.Slots[0]!.QualityOverride);
+        Assert.Equal(2, overrideRoundTrip.Slots[0]!.Quality);
         legacy.View.Quality = 1; Assert.Equal(QualityMode.Sd, legacy.View.ResolvedQuality);
         legacy.View.Quality = 0; Assert.Equal(QualityMode.Sd, legacy.View.ResolvedQuality);
         var json = new Preferences { View = hidden }.Serialize();

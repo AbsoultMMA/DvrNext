@@ -29,6 +29,12 @@ public partial class MainWindow : Window
     private bool _paneOpenBeforeTv = true;
     private MainWindowViewModel? _vm;
     private bool _syncingNav;
+    private DeviceRowViewModel? _sidebarDragRow;
+    private SidebarChannelViewModel? _sidebarDragChannel;
+    private Control? _sidebarDragControl;
+    private IPointer? _sidebarDragPointer;
+    private Point _sidebarDragStart;
+    private bool _sidebarDragging;
     private ColumnDefinition PaneColumn => ContentRoot.ColumnDefinitions[0];
     private ColumnDefinition PaneSplitterColumn => ContentRoot.ColumnDefinitions[1];
 
@@ -156,14 +162,94 @@ public partial class MainWindow : Window
     {
         if (e.Handled || _vm is null) return;
         if (sender is not Control control || control.DataContext is not SidebarChannelViewModel channel) return;
-        DeviceRowViewModel? row = null;
-        foreach (var ancestor in control.GetVisualAncestors())
-        {
-            if (ancestor is Control ancestorControl && ancestorControl.DataContext is DeviceRowViewModel candidate) { row = candidate; break; }
-        }
+        if (!e.GetCurrentPoint(control).Properties.IsLeftButtonPressed) return;
+        var row = FindDeviceRow(control);
         if (row is null) return;
-        _vm.OnSidebarChannelClicked(row, channel);
+        EndSidebarDrag();
+        _sidebarDragRow = row;
+        _sidebarDragChannel = channel;
+        _sidebarDragControl = control;
+        _sidebarDragPointer = e.Pointer;
+        _sidebarDragStart = e.GetPosition(this);
+        _sidebarDragging = false;
+        control.Focus();
+        e.Pointer.Capture(control);
         e.Handled = true;
+    }
+
+    internal static bool ChannelDragExceeded(Point start, Point current)
+    {
+        var dx = current.X - start.X;
+        var dy = current.Y - start.Y;
+        return dx * dx + dy * dy >= 8 * 8;
+    }
+
+    private static DeviceRowViewModel? FindDeviceRow(Control control)
+    {
+        foreach (var ancestor in control.GetVisualAncestors())
+            if (ancestor is Control ancestorControl && ancestorControl.DataContext is DeviceRowViewModel candidate) return candidate;
+        return null;
+    }
+
+    private void OnSidebarChannelPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_vm is null || _sidebarDragControl is null || !ReferenceEquals(sender, _sidebarDragControl)) return;
+        if (!e.GetCurrentPoint(_sidebarDragControl).Properties.IsLeftButtonPressed) { EndSidebarDrag(); return; }
+        if (!_sidebarDragging && !ChannelDragExceeded(_sidebarDragStart, e.GetPosition(this))) return;
+        _sidebarDragging = true;
+        var target = _vm.IsViewPage ? FindDropTarget(e.GetPosition(Mosaic)) : -1;
+        SetDropTarget(target);
+        e.Handled = true;
+    }
+
+    private void OnSidebarChannelPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_sidebarDragControl is null || !ReferenceEquals(sender, _sidebarDragControl)) return;
+        var row = _sidebarDragRow;
+        var channel = _sidebarDragChannel;
+        var wasDragging = _sidebarDragging;
+        var target = wasDragging && _vm?.IsViewPage == true ? FindDropTarget(e.GetPosition(Mosaic)) : -1;
+        EndSidebarDrag();
+        if (_vm is null || row is null || channel is null) return;
+        if (wasDragging)
+        {
+            if (target >= 0) _vm.DropSidebarChannel(row, channel, target);
+        }
+        else _vm.OnSidebarChannelClicked(row, channel);
+        e.Handled = true;
+    }
+
+    private void OnSidebarChannelCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (_sidebarDragControl is not null && ReferenceEquals(sender, _sidebarDragControl)) EndSidebarDrag();
+    }
+
+    private int FindDropTarget(Point position)
+    {
+        if (_vm is null) return -1;
+        for (var i = 0; i < Mosaic.Children.Count && i < _vm.Slots.Count; i++)
+        {
+            if (Mosaic.Children[i] is Control control && _vm.Slots[i].IsVisible && control.Bounds.Contains(position)) return i;
+        }
+        return -1;
+    }
+
+    private void SetDropTarget(int index)
+    {
+        if (_vm is null) return;
+        for (var i = 0; i < _vm.Slots.Count; i++) _vm.Slots[i].IsDropTarget = i == index;
+    }
+
+    private void EndSidebarDrag()
+    {
+        var pointer = _sidebarDragPointer;
+        _sidebarDragRow = null;
+        _sidebarDragChannel = null;
+        _sidebarDragControl = null;
+        _sidebarDragPointer = null;
+        _sidebarDragging = false;
+        SetDropTarget(-1);
+        pointer?.Capture(null);
     }
 
     private void OnDeviceRowPressed(object? sender, PointerPressedEventArgs e)
@@ -182,8 +268,13 @@ public partial class MainWindow : Window
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
         if (_vm is null) return;
+        if (e.Key == Key.Escape && _sidebarDragControl is not null) { EndSidebarDrag(); e.Handled = true; return; }
         if (e.Key == Key.F11) { _vm.ToggleTvModeCommand.Execute(null); e.Handled = true; return; }
         if (e.Key == Key.Escape && _vm.HandleEscape()) { e.Handled = true; return; }
+        if (e.Key == Key.S && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt)) == 0
+            && !_vm.HasOpenDialog && !IsTextEntry(e.Source as IInputElement) && !IsTextEntry(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement())
+            && _vm.HandlePhotoShortcut())
+        { e.Handled = true; return; }
         if ((e.KeyModifiers & KeyModifiers.Control) == 0) return;
         switch (e.Key)
         {
@@ -302,5 +393,12 @@ public partial class MainWindow : Window
         if (_vm?.IsTvMode != true) return;
         ShowTvHint();
         ResetTvCursor();
+    }
+
+    private static bool IsTextEntry(IInputElement? element)
+    {
+        if (element is not Visual visual) return false;
+        if (visual is TextBox or ComboBox) return true;
+        return visual.GetVisualAncestors().Any(ancestor => ancestor is TextBox or ComboBox);
     }
 }

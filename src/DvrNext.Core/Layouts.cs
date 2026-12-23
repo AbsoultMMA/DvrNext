@@ -114,21 +114,34 @@ public sealed class MosaicSlot
     public Binding? Binding { get; private set; }
     public long Generation { get; private set; }
     public QualityMode Mode { get; private set; } = QualityMode.Sd;
+    public QualityMode? QualityOverride { get; private set; }
     public bool IsAssigned => Binding is not null;
 
-    public void Assign(Binding binding, QualityMode mode)
+    public void Assign(Binding binding, QualityMode mode, QualityMode? qualityOverride = null)
     {
         Binding = binding;
-        Mode = mode;
+        QualityOverride = qualityOverride;
+        Mode = qualityOverride ?? mode;
         Invalidate();
     }
 
-    public void Clear() { Binding = null; Invalidate(); }
+    public void Clear() { Binding = null; QualityOverride = null; Invalidate(); }
     public void Invalidate() => Generation = unchecked(Generation + 1);
 
     public bool SetQuality(QualityMode mode)
     {
         var changed = Binding is not null && Mode != mode;
+        Mode = mode;
+        if (changed) Invalidate();
+        return changed;
+    }
+
+    /// <summary>Atualiza a exceção da câmera sem descartar a herança global; invalida só se o modo efetivo mudar.</summary>
+    public bool SetQualityOverride(QualityMode? qualityOverride, QualityMode globalMode)
+    {
+        var mode = qualityOverride ?? globalMode;
+        var changed = Binding is not null && Mode != mode;
+        QualityOverride = qualityOverride;
         Mode = mode;
         if (changed) Invalidate();
         return changed;

@@ -3,6 +3,79 @@
 O DvrNext segue [SemVer](https://semver.org/lang/pt-BR/) (`MAJOR.MINOR.PATCH`). A versão fica em
 `src/DvrNext.App/DvrNext.App.csproj` e em `MainWindowViewModel.Version`; cada release recebe uma tag `vX.Y.Z`.
 
+## 0.33.0 — 2026-12-23
+
+### Novidades
+- **Foto da câmera**: botão na barra de ações do tile, botão na Reprodução e tecla `S` (na Visualização, usa o tile selecionado).
+  Salva direto em `Imagens/DvrNext` com nome `dispositivo-camera-aaaa-MM-dd-HH-mm-ss.png` (nomes limpos por
+  `ExportName.Component`); em caso de colisão acrescenta `-2`, `-3`… e nunca sobrescreve. Os pixels são copiados do
+  `WriteableBitmap` na thread da interface e o PNG é codificado pelo Avalonia e gravado em segundo plano por uma
+  interface pequena (`IPhotoWriter`/`PngPhotoWriter`). Ao vivo usa a hora do PC; na Reprodução usa `Date` e `Clock`
+  da gravação. Mostra “Foto salva: …” ou o erro por cerca de 3 s, inclusive no modo TV; sem imagem mostra
+  “Sem imagem para salvar.”. `S` é ignorado em TextBox/ComboBox, com diálogo aberto ou com Ctrl/Alt.
+- **Nome da câmera sempre visível**: etiqueta translúcida no canto superior esquerdo do tile com `Title` e
+  reticências, em uma grade própria que reserva o espaço do selo de estatísticas à direita; em grades densas
+  (7+ colunas, como 8×8) o selo e a etiqueta ficam compactos, sem sobreposição, e no modo TV usam tipografia maior.
+  A opção “Mostrar o nome da câmera nos vídeos” vem ligada por padrão, é persistida em `ViewPreferences.ShowCameraName`
+  e respeitada em todo o app.
+- **Menu do botão direito no tile**: Ampliar/Restaurar, Salvar foto, Qualidade (Igual ao geral, SD, HD, HD+),
+  Reconectar, Ver gravação e Fechar canal, com itens desabilitados conforme o estado; abre também pela tecla de menu
+  e por Shift+F10. O botão direito seleciona o tile sem arrastar nem ampliar. A qualidade por câmera fica em
+  `MosaicSlot.QualityOverride` e num campo opcional novo (`SavedSlot.QualityOverride`/`quality_override`) — o campo
+  `quality` legado continua sendo gravado para todos os tiles e não vira exceção. A exceção acompanha a câmera na
+  troca de posição, é limpa ao substituir a câmera ou fechar o canal e não é reiniciada quando outra câmera muda de
+  qualidade ou o seletor global muda. Reconectar reinicia só o tile e chama `DeviceSessionManager.Connect` com
+  `userInitiated: true`, voltando a tentar após uma recusa de autenticação.
+- **Ver gravação a partir do ao vivo**: o menu do tile abre a Reprodução com o dispositivo e a câmera atuais, data de
+  hoje, busca 00:00:00–23:59:59 e início 5 min antes da hora atual (mínimo 00:00:00). `HandleFound` aceita a posição
+  inicial opcional; a busca normal continua começando do início. Sem gravação no horário, abre a próxima do dia; se
+  não houver nenhuma depois, abre 5 min antes do fim da última gravação do dia sem passar do início dela e avisa. Sem
+  gravações, mantém “Nenhuma gravação neste período.”. O modo TV é encerrado antes de trocar de página e os streams ao
+  vivo continuam como antes.
+- **Arrastar canal da barra lateral para um tile**: o pressionar inicia captura de ponteiro e o soltar decide entre
+  clique (até 7,9 px de movimento) e arrasto (a partir de 8 px). O tile de destino fica destacado, a câmera substitui
+  a que estiver no tile e o destino é selecionado; soltar fora ou Esc cancela. O clique simples continua usando o
+  tile selecionado e o arrasto entre tiles para trocar posições continua funcionando.
+- **Limpeza da Visualização e tema**: a linha `LiveSummary` do topo foi removida (mantida na barra de status), assim
+  como o botão lateral de Modo TV (ficam o botão TV do cabeçalho e F11). Opções ganhou Tema (Sistema, Claro, Escuro),
+  aplicado ao clicar em Salvar opções e persistido em `Preferences.Theme`; `--theme` tem prioridade só na execução
+  (o padrão de `AppOptions.Theme` passou a ser nulo quando não informado). O cartão de Opções ficou rolável para o
+  botão Salvar continuar visível em 1000×660.
+
+### Testes e QA
+- 91 testes automatizados; novos testes cobrem o serviço de foto com gravador falso (nome, pasta, colisão, erro),
+  timestamp da Reprodução, fanout de mensagens, nome de câmera, menu/qualidade por câmera, restauração, troca e
+  reconexão, abertura de gravação (5 min antes, lacuna, última gravação, sem gravações, modo TV) e arrasto.
+- Cenários de QA novos: `photo-writer` (confere o PNG real gerado pelo Avalonia) e `names-8x8` (etiquetas e selo em
+  64 tiles). QA visual conferido com banco temporário nos temas claro e escuro, em 1000×660 e 1920×1080 (a janela
+  normal do Windows ficou limitada à área de trabalho em 1920×1061; o modo TV ocupou 1920×1080).
+
+## 0.32.1 — 2026-12-23
+
+### Correções
+- **Autenticação recusada**: uma recusa de autenticação (inclusive durante uma reconexão) encerra as tentativas
+  automáticas do dispositivo e mantém o motivo real no tile (“Autenticação recusada pelo DVR…”). Vários tiles do
+  mesmo DVR não multiplicam logins; apenas ação do usuário (clicar no dispositivo, verificar canais ou salvar o
+  cadastro) volta a tentar. Falhas de rede e timeout continuam reconectando com backoff.
+- **Player de vídeo**: se a leitura do stdout falhar (codec não suportado ou resolução inválida), o FFmpeg é encerrado
+  em poucos segundos e a exceção original é propagada, em vez de esperar indefinidamente pelo processo.
+- **Fallback para CPU**: `FfmpegCommands` só adiciona `-hwaccel` quando o método foi resolvido; `null` significa CPU
+  também no Windows. `HardwareAcceleration.Resolve` respeita `DVRNEXT_HWACCEL` e o parâmetro `configured` antes do
+  padrão do Windows (`none` = CPU; `auto`/vazio = `d3d11va`).
+- **Streams fora do layout**: reduzir o layout (predefinido ou grade livre) suspende a decodificação das posições
+  ocultas mantendo o vínculo; aumentar o layout retoma essas câmeras automaticamente. O modo Ampliar mantém os demais
+  streams ativos. Preferências continuam guardando as câmeras ocultas e a restauração não as inicia.
+- **Verificação de canais**: não reinicia tiles que já estão com o mesmo dispositivo, canal e qualidade; um canal
+  tocando ao vivo conta como funcionando mesmo que a sondagem expire por timeout; mudanças feitas pelo usuário no
+  mosaico durante a verificação são preservadas.
+- **Teste de fallback GPU→CPU** agora roda no Windows e no Linux com um processo auxiliar de teste (`tests/FakeFfmpeg`).
+
+### Testes
+- 75 testes passando no Windows; novas regressões para bloqueio de autenticação (gerenciador e múltiplos tiles),
+  encerramento do FFmpeg por codec/resolução inválida, fallback CPU, configuração de aceleração no Windows,
+  suspensão/retomada de streams fora do layout, restauração de layout salvo e reconciliação não destrutiva da
+  verificação de canais.
+
 ## 0.32.0 — 2026-12-23
 
 ### Canais

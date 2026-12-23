@@ -14,7 +14,14 @@
     <ProjectReference Include="..\..\src\DvrNext.Core\DvrNext.Core.csproj" />
     <ProjectReference Include="..\..\src\DvrNext.Media\DvrNext.Media.csproj" />
     <ProjectReference Include="..\..\src\DvrNext.App\DvrNext.App.csproj" />
+    <ProjectReference Include="..\FakeFfmpeg\FakeFfmpeg.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
+  <Target Name="CopyFakeFfmpegToOutput" AfterTargets="Build" DependsOnTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <_FakeFfmpegFiles Include="$(MSBuildProjectDirectory)\..\FakeFfmpeg\bin\$(Configuration)\$(TargetFramework)\FakeFfmpeg*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_FakeFfmpegFiles)" DestinationFolder="$(OutDir)fakeffmpeg" SkipUnchangedFiles="true" />
+  </Target>
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>

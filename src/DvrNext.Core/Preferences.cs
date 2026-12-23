@@ -9,6 +9,7 @@ public sealed class Preferences
     [JsonPropertyName("restore")] public bool Restore { get; set; } = true;
     [JsonPropertyName("startup")] public bool Startup { get; set; }
     [JsonPropertyName("gpu")] public bool Gpu { get; set; } = true;
+    [JsonPropertyName("theme")] public string Theme { get; set; } = "system";
     [JsonPropertyName("view")] public ViewPreferences View { get; set; } = new();
 
     public static Preferences Parse(string? json)
@@ -29,6 +30,7 @@ public sealed class ViewPreferences
     [JsonPropertyName("expanded")] public bool Expanded { get; set; }
     [JsonPropertyName("panel_width")] public double PanelWidth { get; set; } = 224;
     [JsonPropertyName("panel_visible")] public bool PanelVisible { get; set; } = true;
+    [JsonPropertyName("show_camera_name")] public bool ShowCameraName { get; set; } = true;
     [JsonPropertyName("custom_columns")] public int CustomColumns { get; set; } = 3;
     [JsonPropertyName("custom_rows")] public int CustomRows { get; set; } = 3;
     [JsonPropertyName("slots")] public List<SavedSlot?> Slots { get; set; } = [];
@@ -54,6 +56,7 @@ public sealed class SavedSlot
     [JsonPropertyName("address")] public string Address { get; set; } = "";
     [JsonPropertyName("channel")] public ushort Channel { get; set; }
     [JsonPropertyName("quality")] public int Quality { get; set; }
+    [JsonPropertyName("quality_override")] public int? QualityOverride { get; set; }
 
     public Device? Resolve(IEnumerable<Device> devices) => devices.FirstOrDefault(d =>
         d.Id == Device && d.Config.Address == Address && d.Config.Channels.Any(c => c.Number == Channel));

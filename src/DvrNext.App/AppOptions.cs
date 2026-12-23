@@ -2,12 +2,12 @@ using DvrNext.Core;
 
 namespace DvrNext.App;
 
-public sealed record AppOptions(string DatabasePath, bool SmokeTest, string? ScreenshotPath, bool SkipRestore, string? Scenario = null, string Theme = "system", string? MigrateDatabase = null, (int Width, int Height)? WindowSize = null, int RtspPort = 554, bool TvMode = false)
+public sealed record AppOptions(string DatabasePath, bool SmokeTest, string? ScreenshotPath, bool SkipRestore, string? Scenario = null, string? Theme = null, string? MigrateDatabase = null, (int Width, int Height)? WindowSize = null, int RtspPort = 554, bool TvMode = false)
 {
     public static AppOptions Parse(string[] args)
     {
         var path = DvrNextPaths.DefaultDatabasePath();
-        var smoke = false; var screenshot = (string?)null; var skipRestore = false; string? scenario = null; var theme = "system"; string? migrate = null; (int Width, int Height)? windowSize = null; var rtspPort = 554; var tvMode = false;
+        var smoke = false; var screenshot = (string?)null; var skipRestore = false; string? scenario = null; string? theme = null; string? migrate = null; (int Width, int Height)? windowSize = null; var rtspPort = 554; var tvMode = false;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])

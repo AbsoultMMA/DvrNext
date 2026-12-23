@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using Avalonia;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -12,7 +14,7 @@ namespace DvrNext.App.ViewModels;
 /// <summary>Estado principal da janela: cadastro, navegação, mosaico ao vivo, preferências e diálogos.</summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
 {
-    public const string Version = "0.32.0";
+    public const string Version = "0.33.0";
     private readonly AppOptions _options;
     private readonly IFilePickerService _filePicker;
     private readonly StartupService _startup;
@@ -22,6 +24,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     private readonly string _ffprobePath;
     private readonly string? _mediaError;
     private readonly IChannelProbe _channelProbe;
+    private readonly CameraPhotoService _photoService;
+    private CancellationTokenSource? _photoMessageCts;
+    internal static TimeSpan PhotoMessageDuration { get; set; } = TimeSpan.FromSeconds(3);
     private readonly object _scanGate = new();
     private readonly Dictionary<long, ChannelScanState> _channelScans = [];
     private readonly Dictionary<(long Device, ushort Channel), ChannelProbeResult> _channelHealth = [];
@@ -79,14 +84,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [ObservableProperty] private bool _optionRestore = true;
     [ObservableProperty] private bool _optionStartup;
     [ObservableProperty] private bool _optionGpu = true;
+    [ObservableProperty] private bool _optionShowCameraName = true;
+    [ObservableProperty] private int _optionThemeIndex;
     [ObservableProperty] private bool _startupSupported;
     [ObservableProperty] private string _optionsMessage = "";
     [ObservableProperty] private bool _deleteDialogOpen;
+    [ObservableProperty] private string _photoMessage = "";
+    [ObservableProperty] private bool _isPhotoMessageVisible;
+    [ObservableProperty] private bool _isPhotoMessageError;
 
     public bool IsInitialized { get; private set; }
     public string? InitializationError { get; private set; }
     public string AppVersion => "v" + Version;
     public IReadOnlyList<string> QualityOptions { get; } = ["SD", "HD", "HD+", "Auto"];
+    public IReadOnlyList<string> ThemeOptions { get; } = ["Sistema", "Claro", "Escuro"];
+    public string EffectiveTheme => NormalizeTheme(_options.Theme ?? _preferences.Theme);
 
     public bool IsViewPage => Page == "view";
     public bool IsPlaybackPage => Page == "playback";
@@ -110,7 +122,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     public string SelectedManufacturer => SelectedRow is { } row ? (row.Device.Config.Manufacturer == Manufacturer.Dahua ? "Intelbras / Dahua" : "Jufeng / Xiongmai") : "";
     public bool IsCustomLayout => LayoutIndex == Layouts.CustomPreset;
     public int LayoutSize => IsCustomLayout ? Layouts.CustomCount(CustomColumns, CustomRows) : Layouts.Counts[Math.Clamp(LayoutIndex, 0, Layouts.Counts.Length - 1)];
-    public int ActiveVideos => Slots.Count(s => s.IsAssigned);
+    public int ActiveVideos => Slots.Count(s => s.IsAssigned && s.Index < LayoutSize);
     public LiveSlotViewModel SelectedStream => Slots[Math.Clamp(SelectedSlot, 0, Slots.Count - 1)];
     public bool CanCloseSelected => SelectedSlot >= 0 && SelectedSlot < Layouts.Capacity && Slots[SelectedSlot].IsAssigned;
     public bool CanStopAll => ActiveVideos > 0;
@@ -152,11 +164,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     private static double ClampPanelWidth(double width) => double.IsFinite(width) ? Math.Clamp(width, 160, 460) : 224;
 
-    public MainWindowViewModel(AppOptions options, IFilePickerService filePicker, StartupService? startup = null, IChannelProbe? channelProbe = null)
+    public MainWindowViewModel(AppOptions options, IFilePickerService filePicker, StartupService? startup = null, IChannelProbe? channelProbe = null, CameraPhotoService? photoService = null)
     {
         _options = options;
         _filePicker = filePicker;
         _startup = startup ?? new StartupService();
+        _photoService = photoService ?? new CameraPhotoService(new PngPhotoWriter());
         _manager = new DeviceSessionManager(GetPassword);
         _manager.StateChanged += OnManagerStateChanged;
         _manager.ChannelsDiscovered += OnManagerChannelsDiscovered;
@@ -203,6 +216,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             CustomRows = Math.Clamp(_preferences.View.CustomRows, 1, 8);
             OptionRestore = _preferences.Restore;
             OptionGpu = _preferences.Gpu;
+            OptionShowCameraName = _preferences.View.ShowCameraName;
+            ApplyCameraNameOption();
+            OptionThemeIndex = ThemeIndex(_preferences.Theme);
+            ApplyTheme();
             StartupSupported = _startup.IsSupported;
             OptionStartup = StartupSupported && TryStartupEnabled();
             Status = loaded.Status;
@@ -348,9 +365,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     public void OnSidebarChannelClicked(DeviceRowViewModel row, SidebarChannelViewModel channel)
     {
+        PlaceSidebarChannel(row, channel, SelectedSlot);
+    }
+
+    /// <summary>Coloca o canal arrastado no tile de destino e o seleciona, substituindo o canal atual.</summary>
+    public void DropSidebarChannel(DeviceRowViewModel row, SidebarChannelViewModel channel, int targetSlot)
+    {
+        PlaceSidebarChannel(row, channel, targetSlot);
+    }
+
+    private void PlaceSidebarChannel(DeviceRowViewModel row, SidebarChannelViewModel channel, int targetSlot)
+    {
+        if (targetSlot is < 0 or >= Layouts.Capacity || !row.Channels.Contains(channel)) return;
         var index = Devices.IndexOf(row);
         if (index >= 0 && SelectedIndex != index) { SelectedIndex = index; TreeExpanded = true; UpdateRowsSelection(); RaiseSelectionChanged(); }
-        AssignSlot(row.Device, channel.Number, SelectedSlot);
+        SelectSlot(targetSlot);
+        AssignSlot(row.Device, channel.Number, targetSlot);
     }
 
     public void OnDeviceRowClicked(DeviceRowViewModel row)
@@ -376,7 +406,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             return;
         }
         _pendingBulk = (row.Id, LayoutSize);
-        _manager.Connect(row.Device);
+        _manager.Connect(row.Device, userInitiated: true);
         await Task.CompletedTask;
     }
 
@@ -465,12 +495,47 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         RaiseChannelScanUi();
     }
 
+    private Binding?[] CaptureSlotBindings()
+    {
+        var snapshot = new Binding?[Layouts.Capacity];
+        for (var slot = 0; slot < Layouts.Capacity; slot++) snapshot[slot] = _slotStates[slot].Binding;
+        return snapshot;
+    }
+
+    /// <summary>Conclui a verificação sem reiniciar tiles iguais, sem sobrescrever mudanças do usuário e preenchendo só posições livres.</summary>
+    private void ApplyScanResultsToLayout(long deviceId, Device device, IReadOnlyList<Channel> working, int limit, Binding?[] before)
+    {
+        var max = Math.Min(limit, LayoutSize);
+        if (max <= 0) return;
+        var workingNumbers = working.Select(c => c.Number).ToHashSet();
+        var protectedSlots = new bool[Layouts.Capacity];
+        for (var slot = 0; slot < max; slot++)
+        {
+            var current = _slotStates[slot].Binding;
+            protectedSlots[slot] = current != before[slot]; // mudança feita pelo usuário durante a verificação
+            if (protectedSlots[slot]) continue;
+            if (current is { } binding && binding.Device == deviceId && !workingNumbers.Contains(binding.Channel))
+                CloseSlotInternal(slot);
+        }
+        var placed = new HashSet<ushort>();
+        for (var slot = 0; slot < Layouts.Capacity; slot++)
+            if (_slotStates[slot].Binding is { } binding && binding.Device == deviceId) placed.Add(binding.Channel);
+        var remaining = working.Where(c => !placed.Contains(c.Number)).OrderBy(c => c.Number).ToList();
+        var next = 0;
+        for (var slot = 0; slot < max && next < remaining.Count; slot++)
+        {
+            if (protectedSlots[slot] || _slotStates[slot].IsAssigned) continue;
+            AssignSlotInternal(device, remaining[next++].Number, slot);
+        }
+    }
+
     /// <summary>Testa todos os canais informados (em paralelo limitado) e marca quais entregam vídeo.</summary>
     private async Task StartChannelScanAsync(long deviceId, IReadOnlyList<Channel> channels, int? autoFillLimit)
     {
         if (channels.Count == 0) return;
         var device = _allDevices.FirstOrDefault(d => d.Id == deviceId) ?? FindRow(deviceId)?.Device;
         if (device is null) return;
+        var layoutBeforeScan = CaptureSlotBindings();
         ChannelScanState? previous;
         lock (_scanGate) _channelScans.TryGetValue(deviceId, out previous);
         if (previous is not null && previous.Running)
@@ -522,14 +587,41 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             await Task.WhenAll(workers);
             if (cts.IsCancellationRequested) return;
             state.Running = false;
-            var working = queue.Where(c =>
+            var liveChannels = new HashSet<ushort>();
+            for (var slot = 0; slot < Layouts.Capacity; slot++)
             {
-                lock (_scanGate) return _channelHealth.TryGetValue((deviceId, c.Number), out var r) && r.Ok;
-            }).ToList();
+                if (!Slots[slot].IsAssigned || !Slots[slot].IsPlaying) continue;
+                if (_slotStates[slot].Binding is { } liveBinding && liveBinding.Device == deviceId) liveChannels.Add(liveBinding.Channel);
+            }
+            var workingSet = new HashSet<ushort>();
+            foreach (var channel in queue)
+            {
+                ChannelProbeResult? existing;
+                lock (_scanGate) _channelHealth.TryGetValue((deviceId, channel.Number), out existing);
+                var isWorking = existing?.Ok == true;
+                if (!isWorking && liveChannels.Contains(channel.Number))
+                {
+                    // Um canal que já está entregando imagem ao vivo está funcionando, mesmo que a sondagem tenha expirado.
+                    var liveResult = ChannelProbeResult.Success("Em exibição ao vivo.");
+                    lock (_scanGate) _channelHealth[(deviceId, channel.Number)] = liveResult;
+                    ApplyChannelHealth(deviceId, channel.Number, liveResult);
+                    if (existing is not null)
+                    {
+                        lock (state)
+                        {
+                            if (!existing.Ok) { if (state.Failed > 0) state.Failed--; state.Ok++; }
+                        }
+                    }
+                    isWorking = true;
+                }
+                if (isWorking) workingSet.Add(channel.Number);
+            }
+            RaiseChannelScanUi();
+            var working = queue.Where(c => workingSet.Contains(c.Number)).ToList();
             if (autoFillLimit is { } limit && working.Count > 0)
             {
                 var latest = _allDevices.FirstOrDefault(d => d.Id == deviceId) ?? device;
-                FillLayout(latest, working, limit);
+                ApplyScanResultsToLayout(deviceId, latest, working, limit, layoutBeforeScan);
             }
             var name = FindRow(deviceId)?.Name ?? device.Config.Name;
             Status = $"{name}: {state.Ok} de {state.Total} canais funcionando.";
@@ -571,7 +663,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             return;
         }
         _pendingBulk ??= (row.Id, LayoutSize);
-        _manager.Connect(row.Device);
+        _manager.Connect(row.Device, userInitiated: true);
     }
 
     private void FillLayout(Device device, IReadOnlyList<Channel> channels, int limit)
@@ -586,22 +678,86 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         RaiseLiveDerived();
     }
 
-    private void AssignSlotInternal(Device device, ushort channelNumber, int slot)
+    private void AssignSlotInternal(Device device, ushort channelNumber, int slot, QualityMode? qualityOverride = null)
     {
         if (slot is < 0 or >= Layouts.Capacity) return;
         var channel = device.Config.Channels.FirstOrDefault(c => c.Number == channelNumber);
         if (channel is null) { Status = "Canal não encontrado no cadastro."; return; }
-        _pendingBulk = null;
-        _manager.Connect(device);
-        var mode = EffectiveQuality;
         var state = _slotStates[slot];
-        state.Assign(new Binding(device.Id, channel.Number, $"{device.Config.Name} · {channel.Name}"), mode);
-        Slots[slot].Start(device, state.Binding!, mode, state.Generation);
+        var binding = new Binding(device.Id, channel.Number, $"{device.Config.Name} · {channel.Name}");
+        if (state.Binding != binding)
+        {
+            _pendingBulk = null;
+            state.Assign(binding, EffectiveQuality, qualityOverride);
+            if (slot < LayoutSize) { _manager.Connect(device); Slots[slot].Start(device, binding, state.Mode, state.Generation); }
+            else Slots[slot].Attach(binding);
+        }
+        else
+        {
+            var mode = state.QualityOverride ?? EffectiveQuality;
+            var modeChanged = state.SetQuality(mode);
+            if (slot >= LayoutSize)
+            {
+                if (!modeChanged && !Slots[slot].IsStreaming && Slots[slot].IsAssigned) return;
+                Slots[slot].Attach(binding);
+            }
+            else
+            {
+                if (!modeChanged && Slots[slot].IsStreaming) return; // mesmo dispositivo, canal e qualidade: não reinicia
+                _manager.Connect(device);
+                Slots[slot].Start(device, binding, state.Mode, state.Generation);
+            }
+        }
         UpdateVisibility(); UpdateSelection(); RaiseLiveDerived();
         OnPropertyChanged(nameof(ActiveVideos)); OnPropertyChanged(nameof(CanStopAll)); OnPropertyChanged(nameof(CanCloseSelected));
     }
 
     public void AssignSlot(Device device, ushort channelNumber, int slot) => AssignSlotInternal(device, channelNumber, slot);
+
+    public QualityMode? SlotQualityOverride(int slot) =>
+        slot is >= 0 and < Layouts.Capacity ? _slotStates[slot].QualityOverride : null;
+
+    /// <summary>Aplica ou remove a exceção de qualidade de uma única câmera, sem tocar nas demais.</summary>
+    public void SetSlotQuality(int slot, QualityMode? qualityOverride)
+    {
+        if (slot is < 0 or >= Layouts.Capacity) return;
+        var state = _slotStates[slot];
+        if (state.Binding is not { } binding) return;
+        if (!state.SetQualityOverride(qualityOverride, EffectiveQuality)) return;
+        if (slot >= LayoutSize) { Slots[slot].Attach(binding); return; }
+        var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
+        if (device is null) return;
+        Slots[slot].Start(device, binding, state.Mode, state.Generation);
+    }
+
+    /// <summary>Reinicia somente este tile e permite uma nova tentativa de login iniciada pelo usuário.</summary>
+    public void ReconnectSlot(int slotIndex)
+    {
+        if (slotIndex is < 0 or >= Layouts.Capacity) return;
+        var state = _slotStates[slotIndex];
+        if (state.Binding is not { } binding) return;
+        var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
+        if (device is null) return;
+        state.SetQualityOverride(state.QualityOverride, EffectiveQuality);
+        state.Invalidate();
+        _manager.Connect(device, userInitiated: true);
+        if (slotIndex < LayoutSize) Slots[slotIndex].Start(device, binding, state.Mode, state.Generation);
+        else Slots[slotIndex].Attach(binding);
+    }
+
+    /// <summary>Abre a Reprodução na câmera atual, buscando o dia inteiro e iniciando perto da hora atual.</summary>
+    public void OpenRecordingForSlot(int slotIndex, DateTime? localNow = null)
+    {
+        if (slotIndex is < 0 or >= Layouts.Capacity) return;
+        var state = _slotStates[slotIndex];
+        if (state.Binding is not { } binding) return;
+        var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
+        if (device is null) return;
+        if (IsTvMode) IsTvMode = false;
+        ShowPlayback();
+        Playback.UpdateDevices(_allDevices);
+        _ = Playback.OpenRecordingAsync(device, binding.Channel, localNow);
+    }
 
     private void CloseSlotInternal(int slot)
     {
@@ -654,6 +810,92 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         return false;
     }
 
+    public bool HasOpenDialog => IsLayoutChooserOpen || DeleteDialogOpen || ImportDialog.IsOpen
+        || DeviceDialog.IsOpen || Playback.Export.IsOpen || Playback.Calendar.IsOpen;
+
+    /// <summary>Atalho S: usa o tile selecionado na Visualização e a foto atual na Reprodução.</summary>
+    public bool HandlePhotoShortcut()
+    {
+        if (HasOpenDialog) return false;
+        if (IsViewPage) { _ = SaveLivePhotoAsync(SelectedSlot); return true; }
+        if (IsPlaybackPage) { _ = SavePlaybackPhotoAsync(); return true; }
+        return false;
+    }
+
+    /// <summary>Salva a imagem do tile indicado; o quadro é copiado antes de qualquer escrita em segundo plano.</summary>
+    public async Task SaveLivePhotoAsync(int slotIndex)
+    {
+        if (slotIndex < 0 || slotIndex >= Slots.Count) return;
+        var frame = Slots[slotIndex].CapturePhoto();
+        if (frame is null) { ShowPhotoMessage("Sem imagem para salvar.", true); return; }
+        var binding = _slotStates[slotIndex].Binding;
+        var device = binding is null ? null : _allDevices.FirstOrDefault(d => d.Id == binding.Device);
+        var channel = device is null || binding is null ? null : device.Config.Channels.FirstOrDefault(c => c.Number == binding.Channel);
+        var deviceName = device?.Config.Name ?? "Dispositivo";
+        var channelName = channel?.Name ?? (binding is null ? "Canal" : $"Canal {binding.Channel + 1}");
+        await SaveCapturedPhotoAsync(new CapturedPhoto(frame, deviceName, channelName, DateTime.Now));
+    }
+
+    /// <summary>Salva a imagem que a Reprodução está exibindo, com a data e o relógio da gravação.</summary>
+    public async Task SavePlaybackPhotoAsync()
+    {
+        var photo = Playback.CapturePhoto();
+        if (photo is null) { ShowPhotoMessage("Sem imagem para salvar.", true); return; }
+        await SaveCapturedPhotoAsync(photo);
+    }
+
+    [RelayCommand] private Task SavePlaybackPhoto() => SavePlaybackPhotoAsync();
+
+    internal async Task SaveCapturedPhotoAsync(CapturedPhoto photo)
+    {
+        try
+        {
+            var path = await _photoService.SaveAsync(photo.Frame, photo.DeviceName, photo.ChannelName, photo.TakenAt);
+            ShowPhotoMessage($"Foto salva: {path}", false);
+        }
+        catch (Exception ex)
+        {
+            ShowPhotoMessage($"Não foi possível salvar a foto: {ex.Message}", true);
+        }
+    }
+
+    private void ShowPhotoMessage(string message, bool error)
+    {
+        var previous = _photoMessageCts;
+        _photoMessageCts = null;
+        if (previous is not null) { try { previous.Cancel(); } catch { } previous.Dispose(); }
+        PhotoMessage = message;
+        IsPhotoMessageError = error;
+        IsPhotoMessageVisible = true;
+        var cts = new CancellationTokenSource();
+        _photoMessageCts = cts;
+        _ = ClearPhotoMessageAsync(cts);
+    }
+
+    private async Task ClearPhotoMessageAsync(CancellationTokenSource cts)
+    {
+        try { await Task.Delay(PhotoMessageDuration, cts.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return; }
+        UiDispatch.Post(() =>
+        {
+            if (!ReferenceEquals(_photoMessageCts, cts)) return;
+            _photoMessageCts = null;
+            IsPhotoMessageVisible = false;
+            PhotoMessage = "";
+            cts.Dispose();
+        });
+    }
+
+    private void CancelPhotoMessage()
+    {
+        var cts = _photoMessageCts;
+        _photoMessageCts = null;
+        if (cts is null) return;
+        try { cts.Cancel(); } catch { }
+        cts.Dispose();
+        IsPhotoMessageVisible = false;
+    }
+
     [RelayCommand] private void ToggleExpand() => TileExpanded = !TileExpanded;
 
     partial void OnSelectedSlotChanged(int value)
@@ -670,8 +912,34 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     private void UpdateVisibility()
     {
+        var compact = !TileExpanded && CurrentLayoutCells.Any(cell => cell.Width <= 1.0 / 7.0 + 0.0001);
         for (var i = 0; i < Layouts.Capacity; i++)
+        {
             Slots[i].IsVisible = TileExpanded ? i == SelectedSlot : i < LayoutSize;
+            Slots[i].IsCompact = compact;
+        }
+    }
+
+    /// <summary>Suspende posições fora do layout (mantendo o vínculo) e retoma as que voltaram a ficar dentro dele.</summary>
+    private void SyncStreamingToLayout()
+    {
+        var mode = EffectiveQuality;
+        for (var i = 0; i < Layouts.Capacity; i++)
+        {
+            var state = _slotStates[i];
+            if (!state.IsAssigned) continue;
+            if (i >= LayoutSize)
+            {
+                Slots[i].Suspend();
+                continue;
+            }
+            if (Slots[i].IsStreaming) continue;
+            var binding = state.Binding!;
+            var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
+            if (device is null) continue;
+            state.SetQuality(state.QualityOverride ?? mode);
+            Slots[i].Start(device, binding, state.Mode, state.Generation);
+        }
     }
 
     private void UpdateSelection()
@@ -695,7 +963,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         var requested = RequestedQuality;
         for (var i = 0; i < Layouts.Capacity; i++)
         {
+            if (i >= LayoutSize) continue;
             var state = _slotStates[i];
+            if (state.QualityOverride is not null) continue;
             var mode = requested.Resolve(LayoutSize);
             if (!state.SetQuality(mode) || state.Binding is not { } binding) continue;
             var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
@@ -710,7 +980,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         OnPropertyChanged(nameof(CurrentLayout));
         OnPropertyChanged(nameof(IsCustomLayout));
         OnPropertyChanged(nameof(CurrentLayoutCells));
-        UpdateVisibility(); RaiseLiveDerived();
+        UpdateVisibility(); SyncStreamingToLayout(); RaiseLiveDerived();
         if (RequestedQuality == QualityMode.Auto) RefreshAssignedQuality();
     }
 
@@ -736,7 +1006,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         OnPropertyChanged(nameof(CurrentLayoutCells));
         OnPropertyChanged(nameof(CustomLayoutCells));
         if (SelectedSlot >= LayoutSize) SelectedSlot = Math.Max(0, LayoutSize - 1);
-        UpdateVisibility(); RaiseLiveDerived();
+        UpdateVisibility(); SyncStreamingToLayout(); RaiseLiveDerived();
         if (RequestedQuality == QualityMode.Auto) RefreshAssignedQuality();
     }
 
@@ -745,8 +1015,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         var requested = RequestedQuality;
         for (var i = 0; i < Layouts.Capacity; i++)
         {
+            if (i >= LayoutSize) continue;
             var state = _slotStates[i];
             if (state.Binding is not { } binding) continue;
+            if (state.QualityOverride is not null) continue;
             var mode = requested.Resolve(LayoutSize);
             if (!state.SetQuality(mode)) continue;
             var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
@@ -773,9 +1045,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         if (state.Binding is not { } binding) return;
         var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
         if (device is null) return;
-        var mode = EffectiveQuality;
+        var mode = state.QualityOverride ?? EffectiveQuality;
         state.SetQuality(mode);
-        slot.Start(device, binding, mode, state.Generation);
+        if (index < LayoutSize) slot.Start(device, binding, mode, state.Generation);
+        else slot.Attach(binding);
     }
 
     [RelayCommand]
@@ -812,6 +1085,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         IsLayoutChooserOpen = false;
         TileExpanded = false;
         if (Page != "view") Page = "view";
+    }
+
+    partial void OnOptionShowCameraNameChanged(bool value) => ApplyCameraNameOption();
+
+    private void ApplyCameraNameOption()
+    {
+        foreach (var slot in Slots) slot.ShowCameraName = OptionShowCameraName;
     }
 
     [RelayCommand] private void OpenLayoutChooser() => IsLayoutChooserOpen = true;
@@ -870,7 +1150,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             if (binding is null) { slots.Add(null); continue; }
             var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
             if (device is null) { slots.Add(null); continue; }
-            slots.Add(new SavedSlot { Device = binding.Device, Address = device.Config.Address, Channel = binding.Channel, Quality = state.Mode.SavedIndex() });
+            slots.Add(new SavedSlot { Device = binding.Device, Address = device.Config.Address, Channel = binding.Channel, Quality = state.Mode.SavedIndex(), QualityOverride = state.QualityOverride?.SavedIndex() });
         }
         return new ViewPreferences
         {
@@ -881,6 +1161,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             Expanded = TileExpanded,
             PanelWidth = ClampPanelWidth(PanelWidth),
             PanelVisible = IsPanelVisible,
+            ShowCameraName = OptionShowCameraName,
             CustomColumns = Math.Clamp(CustomColumns, 1, 8),
             CustomRows = Math.Clamp(CustomRows, 1, 8),
             Slots = slots,
@@ -912,7 +1193,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             if (device is null) continue;
             var channel = device.Config.Channels.FirstOrDefault(c => c.Number == saved.Channel);
             if (channel is null) continue;
-            AssignSlotInternal(device, channel.Number, i);
+            var qualityOverride = saved.QualityOverride switch
+            {
+                1 => (QualityMode?)QualityMode.Sd,
+                2 => QualityMode.Hd,
+                3 => QualityMode.HdFull,
+                _ => null,
+            };
+            AssignSlotInternal(device, channel.Number, i, qualityOverride);
         }
         RaiseLiveDerived();
     }
@@ -920,7 +1208,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [RelayCommand]
     private void SaveOptions()
     {
-        var next = new Preferences { Restore = OptionRestore, Startup = StartupSupported && OptionStartup, Gpu = OptionGpu, View = SnapshotView() };
+        var next = new Preferences { Restore = OptionRestore, Startup = StartupSupported && OptionStartup, Gpu = OptionGpu, Theme = ThemeName(OptionThemeIndex), View = SnapshotView() };
         try
         {
             var oldStartup = StartupSupported && TryStartupEnabled();
@@ -938,6 +1226,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             }
             _preferences = next;
             ApplyGpu(next.Gpu);
+            ApplyTheme();
             OptionsMessage = "Opções salvas. A visualização atual será lembrada ao fechar.";
         }
         catch (Exception ex) { OptionsMessage = $"Não foi possível salvar as opções: {ex.Message}"; }
@@ -949,13 +1238,31 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         _gpuEnabled = enabled;
         for (var i = 0; i < Layouts.Capacity; i++)
         {
+            if (i >= LayoutSize) continue;
             var state = _slotStates[i];
             if (state.Binding is not { } binding) continue;
             var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
             if (device is null) continue;
+            if (!Slots[i].IsStreaming) continue;
             state.Invalidate();
             Slots[i].Start(device, binding, state.Mode, state.Generation);
         }
+    }
+
+    private static string NormalizeTheme(string? value) => value is "light" or "dark" ? value : "system";
+    private static string ThemeName(int index) => index switch { 1 => "light", 2 => "dark", _ => "system" };
+    private static int ThemeIndex(string? value) => NormalizeTheme(value) switch { "light" => 1, "dark" => 2, _ => 0 };
+
+    /// <summary>Aplica o tema efetivo (a linha de comando tem prioridade sobre a preferência salva).</summary>
+    private void ApplyTheme()
+    {
+        if (Application.Current is not { } app) return;
+        app.RequestedThemeVariant = EffectiveTheme switch
+        {
+            "dark" => ThemeVariant.Dark,
+            "light" => ThemeVariant.Light,
+            _ => ThemeVariant.Default,
+        };
     }
 
     // ---------- Navegação ----------
@@ -1113,7 +1420,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     // ---------- Eventos da sessão de dispositivos ----------
 
-    private void OnManagerStateChanged(DeviceStateChange change) => Dispatcher.UIThread.Post(() => ApplyDeviceState(change));
+    private void OnManagerStateChanged(DeviceStateChange change) => UiDispatch.Post(() => ApplyDeviceState(change));
 
     private void ApplyDeviceState(DeviceStateChange change)
     {
@@ -1126,7 +1433,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     }
 
     private void OnManagerChannelsDiscovered(long id, IReadOnlyList<Channel> channels) =>
-        Dispatcher.UIThread.Post(() => _ = HandleChannelsDiscoveredAsync(id, channels));
+        UiDispatch.Post(() => _ = HandleChannelsDiscoveredAsync(id, channels));
 
     /// <summary>Chamado quando o DVR informa a lista real de canais: sincroniza, preenche o mosaico e inicia a verificação.</summary>
     public async Task HandleChannelsDiscoveredAsync(long id, IReadOnlyList<Channel> channels)
@@ -1157,9 +1464,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     public void Shutdown()
     {
+        CancelPhotoMessage();
         try
         {
-            var next = new Preferences { Restore = _preferences.Restore, Startup = _preferences.Startup, Gpu = _preferences.Gpu, View = SnapshotView() };
+            var next = new Preferences { Restore = _preferences.Restore, Startup = _preferences.Startup, Gpu = _preferences.Gpu, Theme = _preferences.Theme, View = SnapshotView() };
             using var store = DvrNextStore.Open(_options.DatabasePath);
             store.SetSetting("preferences", next.Serialize());
         }
@@ -1172,6 +1480,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     public async ValueTask DisposeAsync()
     {
+        CancelPhotoMessage();
         CancelAllChannelScans();
         foreach (var slot in Slots) slot.Dispose();
         await _manager.DisposeAsync().ConfigureAwait(false);

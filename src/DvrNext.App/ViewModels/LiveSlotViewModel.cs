@@ -38,7 +38,10 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isAssigned;
     [ObservableProperty] private bool _isVisible = true;
     [ObservableProperty] private bool _isTvMode;
+    [ObservableProperty] private bool _isCompact;
+    [ObservableProperty] private bool _showCameraName = true;
     [ObservableProperty] private bool _isSelected;
+    [ObservableProperty] private bool _isDropTarget;
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private string _title = "";
     [ObservableProperty] private string _status = "";
@@ -49,10 +52,16 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
     [ObservableProperty] private WriteableBitmap? _bitmap;
     public bool ShowNumber => !IsAssigned;
     public bool ShowStatus => IsAssigned && !IsPlaying;
-    partial void OnIsAssignedChanged(bool value) { OnPropertyChanged(nameof(ShowNumber)); OnPropertyChanged(nameof(ShowStatus)); }
+    public bool ShowCameraTitle => ShowCameraName && IsAssigned && !string.IsNullOrWhiteSpace(Title);
+    public bool CanSavePhoto => IsPlaying && Bitmap is not null && _writeBuffer is not null;
+    partial void OnIsAssignedChanged(bool value) { OnPropertyChanged(nameof(ShowNumber)); OnPropertyChanged(nameof(ShowStatus)); OnPropertyChanged(nameof(ShowCameraTitle)); }
+    partial void OnTitleChanged(string value) => OnPropertyChanged(nameof(ShowCameraTitle));
+    partial void OnShowCameraNameChanged(bool value) => OnPropertyChanged(nameof(ShowCameraTitle));
+    partial void OnBitmapChanged(WriteableBitmap? value) => OnPropertyChanged(nameof(CanSavePhoto));
     partial void OnIsPlayingChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowStatus));
+        OnPropertyChanged(nameof(CanSavePhoto));
         if (!value) { ResetStats(); }
     }
 
@@ -65,6 +74,8 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
     public string QualityLabel => _qualityLabel;
     public int SourceWidth => _sourceWidth;
     public int SourceHeight => _sourceHeight;
+    /// <summary>Há uma sessão de decodificação ativa para esta posição (inclusive enquanto conecta).</summary>
+    public bool IsStreaming => _cts is not null;
 
     public LiveSlotViewModel(int index, LiveStreamContext context)
     {
@@ -94,7 +105,33 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
         _writeBuffer = null; _currentFrames = null; _framesRef = null; _lastVersion = -1; _copyBuffer = null;
     }
 
+    /// <summary>Suspende a decodificação sem perder o vínculo/título: usado para posições fora do layout.</summary>
+    public void Suspend()
+    {
+        if (_cts is null) return;
+        CancelInternal();
+        IsPlaying = false; Status = ""; Details = ""; Bitmap = null;
+        _player = null; _proxy = null; ResetStats();
+        _writeBuffer = null; _currentFrames = null; _framesRef = null; _lastVersion = -1; _copyBuffer = null;
+    }
+
+    /// <summary>Mantém a câmera vinculada e visível como atribuída, sem iniciar o decoder (posição fora do layout).</summary>
+    public void Attach(Binding binding)
+    {
+        CancelInternal();
+        IsAssigned = true; Title = binding.Title; Status = "Fora do layout."; Details = ""; IsPlaying = false; Bitmap = null;
+        _player = null; _proxy = null; ResetStats();
+        _writeBuffer = null; _currentFrames = null; _framesRef = null; _lastVersion = -1; _copyBuffer = null;
+    }
+
     public void CancelStreaming() => CancelInternal();
+
+    /// <summary>Copia o quadro exibido na thread da interface. Devolve null quando ainda não há imagem.</summary>
+    public PhotoFrame? CapturePhoto()
+    {
+        if (!CanSavePhoto || _writeBuffer is null) return null;
+        return PhotoCapture.Copy(_writeBuffer);
+    }
 
     private void CancelInternal()
     {
@@ -110,7 +147,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
 
     private void PostIfCurrent(CancellationTokenSource cts, Action action)
     {
-        Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_cts, cts)) action(); });
+        UiDispatch.Post(() => { if (ReferenceEquals(_cts, cts)) action(); });
     }
 
     private async Task StreamLoopAsync(Device device, ushort channel, QualityMode requestedQuality, long generation, CancellationTokenSource cts)
@@ -132,7 +169,8 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                     if (state is DeviceConnectionState.Error or DeviceConnectionState.Offline)
                     {
                         failures++;
-                        PostIfCurrent(cts, () => Status = $"Sem sinal: {message}");
+                        var authenticationRefused = message.StartsWith("Autenticação recusada", StringComparison.Ordinal);
+                        PostIfCurrent(cts, () => Status = authenticationRefused ? message : $"Sem sinal: {message}");
                         _context.Manager.Connect(device);
                         await Task.Delay(Mosaic.RetryDelay(failures), ct).ConfigureAwait(false);
                     }
@@ -169,7 +207,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                         RebuildTechnicalDetails();
                     });
                 };
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                await UiDispatch.InvokeAsync(() =>
                 {
                     if (!ReferenceEquals(_cts, cts)) return;
                     _currentFrames = frames; _framesRef = null; _lastVersion = -1; _copyBuffer = null; _writeBuffer = null;
