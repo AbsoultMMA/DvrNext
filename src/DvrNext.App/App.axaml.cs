@@ -139,6 +139,7 @@ public partial class App : Application
             }
             case "view": break;
             case "fake-live":
+            case "tv-live":
             {
                 vm.SelectedIndex = 0;
                 if (vm.SelectedRow is { } fakeRow) vm.OnSidebarDeviceClicked(fakeRow);
@@ -150,8 +151,15 @@ public partial class App : Application
                     await Task.Delay(150);
                 }
                 var live = vm.Slots.Take(vm.LayoutSize).ToList();
-                return live.Count > 0 && live.All(s => s.IsAssigned && s.IsPlaying);
+                var ok = live.Count > 0 && live.All(s => s.IsAssigned && s.IsPlaying);
+                if (scenario == "tv-live") vm.ToggleTvModeCommand.Execute(null);
+                return ok;
             }
+            case "tv": vm.ToggleTvModeCommand.Execute(null); break;
+            case "tv-cycle":
+                vm.ToggleTvModeCommand.Execute(null);
+                vm.ToggleTvModeCommand.Execute(null);
+                break;
             case "layout": vm.OpenLayoutChooserCommand.Execute(null); break;
             case "layout-custom":
                 vm.ChooseCustomLayoutCommand.Execute(null);

@@ -75,7 +75,7 @@ public class AppFlowTests
         Assert.Equal(3, vm.Playback.Channels.Count);
         Assert.Equal("Entrada", vm.Playback.Channels[0].Name);
         Assert.Equal(4, vm.LayoutSize);
-        Assert.Equal("v0.30.0", vm.AppVersion);
+        Assert.Equal("v0.31.0", vm.AppVersion);
         Assert.Equal(64, vm.Slots.Count);
         Assert.True(vm.Slots[0].IsVisible); Assert.True(vm.Slots[3].IsVisible); Assert.False(vm.Slots[4].IsVisible);
         vm.Search = "loja";
@@ -373,6 +373,37 @@ public class AppFlowTests
         Assert.False(vm.Slots[1].IsAssigned); Assert.Equal("", vm.Slots[1].Title);
         Assert.True(vm.Slots[2].IsAssigned); Assert.Equal("DVR A · Entrada", vm.Slots[2].Title);
         Assert.Equal(2, vm.ActiveVideos);
+    }
+
+    [Fact]
+    public async Task Tv_mode_command_forces_view_clears_expanded_state_and_cli_flag_starts_enabled()
+    {
+        var db = TempDb();
+        await using (var vm = await LoadedVmAsync(db))
+        {
+            vm.ShowPlaybackCommand.Execute(null);
+            vm.SelectSlot(2);
+            vm.ToggleExpandCommand.Execute(null);
+            Assert.True(vm.TileExpanded);
+            vm.ToggleTvModeCommand.Execute(null);
+            Assert.True(vm.IsTvMode);
+            Assert.True(vm.IsViewPage);
+            Assert.False(vm.TileExpanded);
+            Assert.All(vm.Slots, s => Assert.True(s.IsTvMode));
+            Assert.True(vm.HandleEscape());
+            Assert.False(vm.IsTvMode);
+            Assert.All(vm.Slots, s => Assert.False(s.IsTvMode));
+            Assert.False(vm.HandleEscape());
+        }
+        await using (var tv = new MainWindowViewModel(
+            new AppOptions(db, false, null, true, TvMode: true), new NullPicker(),
+            new StartupService(home: Path.GetDirectoryName(db), configHome: Path.GetDirectoryName(db))))
+        {
+            Assert.True(tv.IsTvMode);
+            await tv.InitializeAsync();
+            Assert.True(tv.IsTvMode);
+            Assert.All(tv.Slots, s => Assert.True(s.IsTvMode));
+        }
     }
 
     [Fact]

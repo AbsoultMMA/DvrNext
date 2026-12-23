@@ -3,6 +3,28 @@
 O DvrNext segue [SemVer](https://semver.org/lang/pt-BR/) (`MAJOR.MINOR.PATCH`). A versão fica em
 `src/DvrNext.App/DvrNext.App.csproj` e em `MainWindowViewModel.Version`; cada release recebe uma tag `vX.Y.Z`.
 
+## 0.31.0 — 2026-12-22
+
+### Modo TV, layout e espaçamento
+- **Modo TV**: botão no cabeçalho, botão na barra lateral, atalho `F11` e opção `--tv`; coloca a janela em tela cheia,
+  oculta navegação/painel/cabeçalho/resumo/barra de status e deixa o mosaico sem margens, bordas ou arredondamento;
+  `F11`/`Esc` restauram janela, painel e navegação. Força a Visualização e sai do modo Ampliar ao entrar.
+- Dica “Modo TV · F11 ou Esc para sair” surge ao entrar/mover o mouse e some após 4 s; o cursor fica oculto após 3 s
+  de inatividade e reaparece ao mover.
+- Tiles maiores no modo TV (números 34 px, status 18 px, selo técnico 14 px, barra de título 36 px) e espaçamentos
+  revisados no modo normal (linhas da barra lateral 48/32 px, padding/colunas, selo de estatísticas, barra de título e
+  ícone de fechar). Itens da navegação compacta ganharam `ToolTip` e nome de automação.
+- Levantamento documentado em [docs/layout-review.md](docs/layout-review.md), incluindo recomendações futuras
+  (monitor dedicado para TV, quiosque/autostart TV, escala 4K/DPI e wallboard).
+
+### FakeDvr
+- Imagens sintéticas suaves: paleta escura de baixo contraste por canal, fundo com deriva lenta, formas translúcidas
+  persistentes em movimento lento e número de canal estático, sem piscar nem ruído aleatório por quadro (menos
+  estímulo visual/epileptogênico).
+
+### Testes
+- 63 testes (novo: modo TV força Visualização, limpa Ampliar, propaga aos slots, sai com Esc e `--tv` inicia ativo).
+
 ## 0.30.0 — 2026-12-22
 
 ### Visualização

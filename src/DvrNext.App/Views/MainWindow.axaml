@@ -11,6 +11,17 @@
         Width="1240" Height="740" MinWidth="1000" MinHeight="660"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource DvrBackgroundBrush}">
+  <Window.Styles>
+    <Style Selector="Border.mosaicCard">
+      <Setter Property="Margin" Value="20,0,20,10" />
+    </Style>
+    <Style Selector="Border.mosaicCard.tv">
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+  </Window.Styles>
   <Grid>
     <ui:FANavigationView x:Name="Navigation"
         PaneDisplayMode="Auto" IsPaneOpen="True" OpenPaneLength="200" CompactPaneLength="44"
@@ -30,10 +41,10 @@
         </Border>
       </ui:FANavigationView.PaneHeader>
       <ui:FANavigationView.MenuItems>
-        <ui:FANavigationViewItem x:Name="NavView" Content="Visualização" IconSource="Video" Tag="view" />
-        <ui:FANavigationViewItem x:Name="NavPlayback" Content="Reprodução" IconSource="Play" Tag="playback" />
-        <ui:FANavigationViewItem x:Name="NavDevices" Content="Dispositivos" IconSource="MapDrive" Tag="devices" />
-        <ui:FANavigationViewItem x:Name="NavOptions" Content="Opções" IconSource="Setting" Tag="options" />
+        <ui:FANavigationViewItem x:Name="NavView" Content="Visualização" IconSource="Video" Tag="view" ToolTip.Tip="Visualização" AutomationProperties.Name="Visualização" />
+        <ui:FANavigationViewItem x:Name="NavPlayback" Content="Reprodução" IconSource="Play" Tag="playback" ToolTip.Tip="Reprodução" AutomationProperties.Name="Reprodução" />
+        <ui:FANavigationViewItem x:Name="NavDevices" Content="Dispositivos" IconSource="MapDrive" Tag="devices" ToolTip.Tip="Dispositivos" AutomationProperties.Name="Dispositivos" />
+        <ui:FANavigationViewItem x:Name="NavOptions" Content="Opções" IconSource="Setting" Tag="options" ToolTip.Tip="Opções" AutomationProperties.Name="Opções" />
       </ui:FANavigationView.MenuItems>
       <Grid x:Name="ContentRoot">
         <Grid.ColumnDefinitions>
@@ -57,16 +68,16 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:DeviceRowViewModel">
                       <StackPanel>
-                        <Border Height="46" CornerRadius="5" Classes="sidebarRow" Classes.selected="{Binding IsSelected}" Cursor="Hand" PointerPressed="OnSidebarDevicePressed">
-                          <Grid ColumnDefinitions="22,22,*,Auto">
+                        <Border Height="48" CornerRadius="6" Padding="6,0" Classes="sidebarRow" Classes.selected="{Binding IsSelected}" Cursor="Hand" PointerPressed="OnSidebarDevicePressed" ToolTip.Tip="{Binding Name}">
+                          <Grid ColumnDefinitions="22,24,*,Auto">
                             <Border Grid.Column="0" Background="Transparent" Cursor="Hand" PointerPressed="OnSidebarChevronPressed">
                               <Grid Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Path Data="{StaticResource IconChevronDown}" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsExpanded}" />
                                 <Path Data="{StaticResource IconChevronRight}" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsExpanded}" />
                               </Grid>
                             </Border>
-                            <Path Grid.Column="1" Data="M2,6 H7 L9,4 H15 L17,6 H22 V19 H2 Z M12,16 A3.5,3.5 0 1 0 12.01,16" Fill="Transparent" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1.5" StrokeJoin="Round" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" />
-                            <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="0" Margin="3,0,0,0">
+                            <Path Grid.Column="1" Data="M2,6 H7 L9,4 H15 L17,6 H22 V19 H2 Z M12,16 A3.5,3.5 0 1 0 12.01,16" Fill="Transparent" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1.5" StrokeJoin="Round" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Margin="2,0,0,0" />
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1" Margin="4,0,6,0">
                               <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource DvrTextBrush}" TextTrimming="CharacterEllipsis" />
                               <TextBlock Text="{Binding StateText}" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
@@ -76,8 +87,8 @@
                         <ItemsControl ItemsSource="{Binding Channels}" IsVisible="{Binding IsExpanded}">
                           <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:SidebarChannelViewModel">
-                              <Border Height="30" Background="Transparent" Margin="22,0,0,0" CornerRadius="5" Cursor="Hand" PointerPressed="OnSidebarChannelPressed">
-                                <Grid ColumnDefinitions="18,*,Auto">
+                              <Border Height="32" Background="Transparent" Margin="22,0,0,0" Padding="4,0" CornerRadius="5" Cursor="Hand" PointerPressed="OnSidebarChannelPressed" ToolTip.Tip="{Binding Text}">
+                                <Grid ColumnDefinitions="20,*,Auto">
                                   <Path Grid.Column="0" Data="M2,6 H7 L9,4 H15 L17,6 H22 V19 H2 Z M12,16 A3.5,3.5 0 1 0 12.01,16" Fill="Transparent" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1.5" StrokeJoin="Round" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" />
                                   <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" Foreground="{DynamicResource DvrTextBrush}" VerticalAlignment="Center" Margin="8,0,4,0" TextTrimming="CharacterEllipsis" />
                                 </Grid>
@@ -92,7 +103,7 @@
               </ScrollViewer>
               <TextBlock Text="Nenhum dispositivo encontrado." Classes="label" TextWrapping="Wrap" IsVisible="{Binding HasNoDevices}" VerticalAlignment="Top" />
             </Grid>
-            <StackPanel Grid.Row="3" Spacing="8" Margin="0,10,0,0">
+            <StackPanel Grid.Row="3" Spacing="10" Margin="0,10,0,0">
               <Rectangle Classes="divider" />
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Path Data="M2,2 H8 V8 H2 Z M12,2 H18 V8 H12 Z M2,12 H8 V18 H2 Z M12,12 H18 V18 H12 Z" Fill="{DynamicResource DvrTextSecondaryBrush}" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" />
@@ -105,6 +116,7 @@
                   <Path Grid.Column="3" Data="{StaticResource IconChevronDown}" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" />
                 </Grid>
               </Button>
+              <Button Classes="action" Content="Modo TV (F11)" Command="{Binding ToggleTvModeCommand}" HorizontalAlignment="Stretch" ToolTip.Tip="Tela cheia só com o mosaico, ideal para espelhar na TV" AutomationProperties.Name="Modo TV (F11)" />
               <TextBlock Classes="label" Text="Arraste um tile sobre outro para trocar as câmeras de posição." TextWrapping="Wrap" />
             </StackPanel>
           </Grid>
@@ -180,7 +192,7 @@
                       Background="{DynamicResource DvrBorderBrush}" AutomationProperties.Name="Redimensionar painel lateral" />
         <Grid Grid.Column="2">
           <Grid RowDefinitions="Auto,Auto,*,Auto" IsVisible="{Binding IsViewPage}">
-            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="24,18,20,12">
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" Margin="24,18,20,12" IsVisible="{Binding !IsTvMode}">
               <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
                 <Button Classes="panelToggle" Command="{Binding TogglePanelCommand}" Content="{Binding PanelToggleGlyph}" ToolTip.Tip="Mostrar ou ocultar painel lateral" AutomationProperties.Name="Mostrar ou ocultar painel lateral" />
                 <StackPanel Spacing="1">
@@ -193,13 +205,14 @@
               <Button Grid.Column="3" Classes="action" Content="{Binding ExpandButtonText}" Command="{Binding ToggleExpandCommand}" Margin="4,0,0,0" />
               <Button Grid.Column="4" Classes="action" Content="Fechar canal" Command="{Binding CloseSelectedCommand}" IsEnabled="{Binding CanCloseSelected}" Margin="8,0,0,0" />
               <Button Grid.Column="5" Classes="action" Content="Parar todos" Command="{Binding StopAllSlotsCommand}" IsEnabled="{Binding CanStopAll}" Margin="8,0,0,0" />
+              <Button Grid.Column="6" Classes="action" Content="TV" Command="{Binding ToggleTvModeCommand}" Margin="8,0,0,0" Padding="12,0" ToolTip.Tip="Modo TV: tela cheia só com o mosaico (F11)" AutomationProperties.Name="Modo TV" />
             </Grid>
-            <TextBlock Grid.Row="1" Text="{Binding LiveSummary}" Classes="label" ToolTip.Tip="{Binding LiveSummary}" Margin="24,0,20,8" TextTrimming="CharacterEllipsis" />
-            <Border Grid.Row="2" Classes="card" Margin="20,0,20,10" ClipToBounds="True" Background="{DynamicResource DvrVideoBrush}" BorderBrush="{DynamicResource DvrVideoBorderBrush}">
+            <TextBlock Grid.Row="1" Text="{Binding LiveSummary}" Classes="label" ToolTip.Tip="{Binding LiveSummary}" Margin="24,0,20,8" TextTrimming="CharacterEllipsis" IsVisible="{Binding !IsTvMode}" />
+            <Border Grid.Row="2" Classes="card mosaicCard" Classes.tv="{Binding IsTvMode}" ClipToBounds="True" Background="{DynamicResource DvrVideoBrush}" BorderBrush="{DynamicResource DvrVideoBorderBrush}">
               <controls:MosaicPanel x:Name="Mosaic" PresetIndex="{Binding LayoutIndex}" IsExpanded="{Binding TileExpanded}"
                                     CustomColumns="{Binding CustomColumns}" CustomRows="{Binding CustomRows}" />
             </Border>
-            <Border Grid.Row="3" Classes="statusBar" Margin="20,0,20,16" AutomationProperties.Name="Status da transmissão">
+            <Border Grid.Row="3" Classes="statusBar" Margin="20,0,20,16" AutomationProperties.Name="Status da transmissão" IsVisible="{Binding !IsTvMode}">
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <Border Grid.Column="0" Classes="statusPill" Classes.live="{Binding IsSelectedStreamLive}" Margin="0,0,10,0">
                   <StackPanel Orientation="Horizontal" Spacing="6">
@@ -346,6 +359,9 @@
         </Grid>
       </Grid>
     </ui:FANavigationView>
+    <Border x:Name="TvHint" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="20" Padding="12,8" CornerRadius="6" Background="#B0000000" IsHitTestVisible="False">
+      <TextBlock Text="Modo TV · F11 ou Esc para sair" Foreground="White" FontSize="13" />
+    </Border>
     <!-- Seletor de layouts -->
     <Grid IsVisible="{Binding IsLayoutChooserOpen}">
       <Border Background="{DynamicResource DvrBackdropBrush}" PointerPressed="OnLayoutBackdropPressed" />

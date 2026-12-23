@@ -37,6 +37,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private bool _isAssigned;
     [ObservableProperty] private bool _isVisible = true;
+    [ObservableProperty] private bool _isTvMode;
     [ObservableProperty] private bool _isSelected;
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private string _title = "";

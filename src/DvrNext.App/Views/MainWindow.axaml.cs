@@ -18,6 +18,15 @@ public partial class MainWindow : Window
     private const double MaxPanelWidth = 460;
     private const double SplitterWidth = 4;
     private DispatcherTimer? _timer;
+    private readonly DispatcherTimer _tvHintTimer;
+    private readonly DispatcherTimer _tvCursorTimer;
+    private readonly Cursor _arrowCursor = new(StandardCursorType.Arrow);
+    private readonly Cursor _hiddenCursor = new(StandardCursorType.None);
+    private WindowState _stateBeforeTv = WindowState.Normal;
+    private bool _opened;
+    private bool _inTvLayout;
+    private FANavigationViewPaneDisplayMode _paneDisplayBeforeTv = FANavigationViewPaneDisplayMode.Auto;
+    private bool _paneOpenBeforeTv = true;
     private MainWindowViewModel? _vm;
     private bool _syncingNav;
     private ColumnDefinition PaneColumn => ContentRoot.ColumnDefinitions[0];
@@ -29,10 +38,15 @@ public partial class MainWindow : Window
         for (var i = 0; i < Layouts.Capacity; i++) Mosaic.Children.Add(new LiveTileView());
         DataContextChanged += OnDataContextChanged;
         Opened += OnWindowOpened;
-        Closed += (_, _) => StopTimer();
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(PointerMovedEvent, OnWindowPointerMoved, RoutingStrategies.Tunnel);
         Navigation.DisplayModeChanged += (_, args) => UpdatePaneHeader(args.DisplayMode);
         PaneSplitter.DragCompleted += OnPaneSplitterDragCompleted;
+        _tvHintTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        _tvHintTimer.Tick += (_, _) => { _tvHintTimer.Stop(); if (_vm?.IsTvMode == true) TvHint.IsVisible = false; };
+        _tvCursorTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _tvCursorTimer.Tick += (_, _) => { _tvCursorTimer.Stop(); if (_vm?.IsTvMode == true) Cursor = _hiddenCursor; };
+        Closed += (_, _) => { StopTimer(); _tvHintTimer.Stop(); _tvCursorTimer.Stop(); };
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -45,6 +59,7 @@ public partial class MainWindow : Window
         ApplyPanelVisibility();
         ApplyPanelWidth();
         SyncNavigationSelection();
+        ApplyTvMode();
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -54,6 +69,7 @@ public partial class MainWindow : Window
             SyncNavigationSelection();
         if (e.PropertyName == nameof(MainWindowViewModel.PanelWidth)) ApplyPanelWidth();
         if (e.PropertyName == nameof(MainWindowViewModel.IsPanelVisible)) ApplyPanelVisibility();
+        if (e.PropertyName == nameof(MainWindowViewModel.IsTvMode)) ApplyTvMode();
         if (e.PropertyName == nameof(MainWindowViewModel.IsLayoutChooserOpen)) UpdateLayoutChooserPosition();
     }
 
@@ -82,8 +98,10 @@ public partial class MainWindow : Window
 
     private void OnWindowOpened(object? sender, EventArgs e)
     {
+        _opened = true;
         StopTimer();
         UpdatePaneHeader(Navigation.DisplayMode);
+        ApplyTvMode(forceFullScreen: true);
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
         _timer.Tick += OnTimerTick;
         _timer.Start();
@@ -164,6 +182,7 @@ public partial class MainWindow : Window
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
         if (_vm is null) return;
+        if (e.Key == Key.F11) { _vm.ToggleTvModeCommand.Execute(null); e.Handled = true; return; }
         if (e.Key == Key.Escape && _vm.HandleEscape()) { e.Handled = true; return; }
         if ((e.KeyModifiers & KeyModifiers.Control) == 0) return;
         switch (e.Key)
@@ -195,7 +214,7 @@ public partial class MainWindow : Window
     private void ApplyPanelVisibility()
     {
         if (_vm is null) return;
-        var visible = _vm.IsPanelVisible;
+        var visible = _vm.IsPanelVisible && !_vm.IsTvMode;
         SidePanel.IsVisible = visible;
         PaneSplitter.IsVisible = visible;
         PaneColumn.MinWidth = visible ? MinPanelWidth : 0;
@@ -207,7 +226,7 @@ public partial class MainWindow : Window
 
     private void ApplyPanelWidth()
     {
-        if (_vm is null || !_vm.IsPanelVisible) return;
+        if (_vm is null || !_vm.IsPanelVisible || _vm.IsTvMode) return;
         var width = Math.Clamp(_vm.PanelWidth, MinPanelWidth, MaxPanelWidth);
         if (Math.Abs(PaneColumn.Width.Value - width) < 0.5) return;
         PaneColumn.Width = new GridLength(width);
@@ -219,5 +238,69 @@ public partial class MainWindow : Window
         if (_vm is null || !_vm.IsLayoutChooserOpen) return;
         var contentX = ContentRoot.TranslatePoint(new Point(0, 0), this)?.X ?? 0;
         LayoutChooserDialog.Margin = new Thickness(Math.Max(12, contentX + 16), 0, 0, 92);
+    }
+
+    private void ApplyTvMode(bool forceFullScreen = false)
+    {
+        if (_vm is null) return;
+        if (_vm.IsTvMode)
+        {
+            if (_opened && (forceFullScreen || WindowState != WindowState.FullScreen))
+            {
+                _stateBeforeTv = WindowState == WindowState.Maximized ? WindowState.Maximized : WindowState.Normal;
+                WindowState = WindowState.FullScreen;
+            }
+            if (!_inTvLayout)
+            {
+                _paneDisplayBeforeTv = Navigation.PaneDisplayMode;
+                _paneOpenBeforeTv = Navigation.IsPaneOpen;
+                Navigation.PaneDisplayMode = FANavigationViewPaneDisplayMode.LeftMinimal;
+                Navigation.IsPaneOpen = false;
+                _inTvLayout = true;
+            }
+            ApplyPanelVisibility();
+            ShowTvHint();
+            ResetTvCursor();
+        }
+        else
+        {
+            if (WindowState == WindowState.FullScreen)
+                WindowState = _stateBeforeTv;
+            if (_inTvLayout)
+            {
+                Navigation.PaneDisplayMode = _paneDisplayBeforeTv;
+                Navigation.IsPaneOpen = _paneOpenBeforeTv;
+                _inTvLayout = false;
+            }
+            _tvHintTimer.Stop();
+            _tvCursorTimer.Stop();
+            TvHint.IsVisible = false;
+            Cursor = _arrowCursor;
+            ApplyPanelVisibility();
+        }
+        UpdateLayoutChooserPosition();
+    }
+
+    private void ShowTvHint()
+    {
+        if (_vm?.IsTvMode != true) return;
+        TvHint.IsVisible = true;
+        _tvHintTimer.Stop();
+        _tvHintTimer.Start();
+    }
+
+    private void ResetTvCursor()
+    {
+        if (_vm?.IsTvMode != true) return;
+        Cursor = _arrowCursor;
+        _tvCursorTimer.Stop();
+        _tvCursorTimer.Start();
+    }
+
+    private void OnWindowPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_vm?.IsTvMode != true) return;
+        ShowTvHint();
+        ResetTvCursor();
     }
 }

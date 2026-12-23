@@ -4,6 +4,7 @@
              xmlns:controls="using:DvrNext.App.Controls"
              x:Class="DvrNext.App.Views.LiveTileView"
              x:DataType="vm:LiveSlotViewModel"
+             Classes.tv="{Binding IsTvMode}"
              IsVisible="{Binding IsVisible}">
   <UserControl.Styles>
     <Style Selector="Border.tile.selected">
@@ -12,6 +13,28 @@
     </Style>
     <Style Selector="Border.tile:pointerover Border.tileBar">
       <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="UserControl.tv TextBlock.tileNumber">
+      <Setter Property="FontSize" Value="34" />
+    </Style>
+    <Style Selector="UserControl.tv TextBlock.tileStatus">
+      <Setter Property="FontSize" Value="18" />
+    </Style>
+    <Style Selector="UserControl.tv Border.tileStats">
+      <Setter Property="Margin" Value="10" />
+      <Setter Property="Padding" Value="9,4" />
+    </Style>
+    <Style Selector="UserControl.tv TextBlock.tileStats">
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="UserControl.tv Border.tileBar">
+      <Setter Property="Height" Value="36" />
+    </Style>
+    <Style Selector="UserControl.tv TextBlock.tileTitle">
+      <Setter Property="FontSize" Value="15" />
+    </Style>
+    <Style Selector="UserControl.tv TextBlock.tileDetails">
+      <Setter Property="FontSize" Value="14" />
     </Style>
   </UserControl.Styles>
   <Border Classes="tile"
@@ -29,20 +52,20 @@
            PointerCaptureLost="OnTileCaptureLost">
     <Grid>
       <controls:VideoSurface Source="{Binding Bitmap}" Margin="1" IsVisible="{Binding IsPlaying}" IsHitTestVisible="False" />
-      <TextBlock Text="{Binding NumberText}" Foreground="{DynamicResource DvrTileNumberBrush}" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowNumber}" />
-      <TextBlock Text="{Binding Status}" Foreground="White" FontSize="13" TextWrapping="Wrap" TextAlignment="Center" Margin="18,10" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowStatus}" />
-      <Border IsVisible="{Binding IsPlaying}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" Background="{DynamicResource DvrTileBarBrush}" CornerRadius="4" Padding="6,2" IsHitTestVisible="False" ToolTip.Tip="{Binding Details}">
-        <StackPanel Orientation="Horizontal" Spacing="5">
+      <TextBlock Classes="tileNumber" Text="{Binding NumberText}" Foreground="{DynamicResource DvrTileNumberBrush}" FontSize="24" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowNumber}" />
+      <TextBlock Classes="tileStatus" Text="{Binding Status}" Foreground="White" FontSize="14" TextWrapping="Wrap" TextAlignment="Center" Margin="20,12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowStatus}" />
+      <Border Classes="tileStats" IsVisible="{Binding IsPlaying}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Background="{DynamicResource DvrTileBarBrush}" CornerRadius="5" Padding="8,3" IsHitTestVisible="False" ToolTip.Tip="{Binding Details}">
+        <StackPanel Orientation="Horizontal" Spacing="6">
           <Ellipse Width="6" Height="6" Fill="{DynamicResource DvrAccentBrush}" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding LiveStats}" Foreground="White" FontSize="11" VerticalAlignment="Center" />
+          <TextBlock Classes="tileStats" Text="{Binding LiveStats}" Foreground="White" FontSize="12" VerticalAlignment="Center" />
         </StackPanel>
       </Border>
-      <Border Classes="tileBar" IsVisible="False" VerticalAlignment="Bottom" Height="26" Margin="1,0,1,1" Background="{DynamicResource DvrTileBarBrush}">
-        <Grid ColumnDefinitions="*,Auto,28">
-          <TextBlock Grid.Column="0" Text="{Binding Title}" Foreground="White" FontSize="12" VerticalAlignment="Center" Margin="7,0,0,0" TextTrimming="CharacterEllipsis" />
-          <TextBlock Grid.Column="1" Text="{Binding Details}" Foreground="White" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
+      <Border Classes="tileBar" IsVisible="False" VerticalAlignment="Bottom" Height="30" Margin="1,0,1,1" Background="{DynamicResource DvrTileBarBrush}">
+        <Grid ColumnDefinitions="*,Auto,32">
+          <TextBlock Classes="tileTitle" Grid.Column="0" Text="{Binding Title}" Foreground="White" FontSize="13" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
+          <TextBlock Classes="tileDetails" Grid.Column="1" Text="{Binding Details}" Foreground="White" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
           <Border Grid.Column="2" Background="Transparent" Cursor="Hand" PointerPressed="OnClosePressed">
-            <Path Data="{StaticResource IconClose}" Stroke="White" StrokeThickness="1.6" StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="12" Height="12" Stretch="Uniform" />
+            <Path Data="{StaticResource IconClose}" Stroke="White" StrokeThickness="1.6" StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="13" Height="13" Stretch="Uniform" />
           </Border>
         </Grid>
       </Border>

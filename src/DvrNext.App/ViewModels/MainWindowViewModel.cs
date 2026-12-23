@@ -12,7 +12,7 @@ namespace DvrNext.App.ViewModels;
 /// <summary>Estado principal da janela: cadastro, navegação, mosaico ao vivo, preferências e diálogos.</summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
 {
-    public const string Version = "0.30.0";
+    public const string Version = "0.31.0";
     private readonly AppOptions _options;
     private readonly IFilePickerService _filePicker;
     private readonly StartupService _startup;
@@ -54,6 +54,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [ObservableProperty] private bool _isSelectedStreamLive;
     [ObservableProperty] private double _panelWidth = 224;
     [ObservableProperty] private bool _isPanelVisible = true;
+    [ObservableProperty] private bool _isTvMode;
     [ObservableProperty] private int _customColumns = 3;
     [ObservableProperty] private int _customRows = 3;
     [ObservableProperty] private int _layoutIndex = 1;
@@ -146,6 +147,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         UpdateVisibility();
         UpdateSelection();
         UpdateSelectedStreamStatus();
+        if (_options.TvMode) IsTvMode = true;
     }
 
     /// <summary>Prefere o apphost ao lado do assembly quando o app foi iniciado como `dotnet DvrNext.dll`.</summary>
@@ -397,6 +399,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     /// <summary>Fecha o diálogo/overlay mais recente com Esc; retorna true se algo foi fechado.</summary>
     public bool HandleEscape()
     {
+        if (IsTvMode) { IsTvMode = false; return true; }
         if (IsLayoutChooserOpen) { IsLayoutChooserOpen = false; return true; }
         if (DeleteDialogOpen) { DeleteDialogOpen = false; return true; }
         if (ImportDialog.IsOpen) { ImportDialog.Close(); return true; }
@@ -555,6 +558,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [RelayCommand] private void DecreaseRows() => CustomRows = Math.Max(1, CustomRows - 1);
     [RelayCommand] private void IncreaseRows() => CustomRows = Math.Min(8, CustomRows + 1);
     [RelayCommand] private void TogglePanel() => IsPanelVisible = !IsPanelVisible;
+    [RelayCommand] private void ToggleTvMode() => IsTvMode = !IsTvMode;
+
+    partial void OnIsTvModeChanged(bool value)
+    {
+        foreach (var slot in Slots) slot.IsTvMode = value;
+        if (!value) return;
+        IsLayoutChooserOpen = false;
+        TileExpanded = false;
+        if (Page != "view") Page = "view";
+    }
 
     [RelayCommand] private void OpenLayoutChooser() => IsLayoutChooserOpen = true;
     [RelayCommand] private void CloseLayoutChooser() => IsLayoutChooserOpen = false;

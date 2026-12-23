@@ -154,6 +154,8 @@ public sealed class RtspServer : IAsyncDisposable
                                 [$"Session: {sessionId}", "Range: npt=0.000-", $"RTP-Info: url={trackPath};seq={sequence};rtptime={timestamp}"], null, ct).ConfigureAwait(false);
                             if (senderTask is null)
                             {
+                                // Descarta quadros gerados antes do PLAY para o stream começar em tempo real, sem rajada inicial.
+                                while (media.Frames.TryRead(out _)) { }
                                 senderTask = Task.Run(() => SendRtpAsync(media, stream, writer, rtpChannel, ssrc, sequence, timestamp, AbortConnection, ct));
                             }
                             break;
