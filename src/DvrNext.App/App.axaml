@@ -266,5 +266,19 @@
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Foreground" Value="{DynamicResource DvrTextSecondaryBrush}" />
     </Style>
+    <Style Selector="Ellipse.channelDot">
+      <Setter Property="Width" Value="7" />
+      <Setter Property="Height" Value="7" />
+      <Setter Property="Fill" Value="#8A94A3" />
+    </Style>
+    <Style Selector="Ellipse.channelDot.working">
+      <Setter Property="Fill" Value="#0E9F4D" />
+    </Style>
+    <Style Selector="Ellipse.channelDot.failed">
+      <Setter Property="Fill" Value="{DynamicResource DvrErrorBrush}" />
+    </Style>
+    <Style Selector="Ellipse.channelDot.checking">
+      <Setter Property="Fill" Value="#EAB308" />
+    </Style>
   </Application.Styles>
 </Application>

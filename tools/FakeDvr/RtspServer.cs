@@ -13,15 +13,17 @@ public sealed class RtspServer : IAsyncDisposable
     private readonly Task _acceptLoop;
     private readonly int _channelCount;
     private readonly string _ffmpegPath;
+    private readonly IReadOnlySet<int> _failChannels;
     private readonly List<Task> _handlers = [];
     private readonly object _handlersGate = new();
 
     public int Port { get; }
 
-    public RtspServer(int port, int channelCount, string ffmpegPath)
+    public RtspServer(int port, int channelCount, string ffmpegPath, IReadOnlySet<int>? failChannels = null)
     {
         _channelCount = Math.Max(1, channelCount);
         _ffmpegPath = ffmpegPath;
+        _failChannels = failChannels ?? new HashSet<int>();
         _listener = new TcpListener(IPAddress.Loopback, port);
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -93,7 +95,7 @@ public sealed class RtspServer : IAsyncDisposable
                         case "DESCRIBE":
                         {
                             var (channel, subtype) = ParseStream(request.Url, _channelCount);
-                            if (channel < 0)
+                            if (channel < 0 || _failChannels.Contains(channel))
                             {
                                 await WriteResponseAsync(stream, writer, "404 Not Found", cseq, [], null, ct).ConfigureAwait(false);
                                 break;
@@ -124,7 +126,8 @@ public sealed class RtspServer : IAsyncDisposable
                             if (media is null)
                             {
                                 var (channel, subtype) = ParseStream(request.Url, _channelCount);
-                                if (channel >= 0) media = await FakeH264Stream.StartAsync(channel, subtype, _ffmpegPath, ct).ConfigureAwait(false);
+                                if (channel >= 0 && !_failChannels.Contains(channel))
+                                    media = await FakeH264Stream.StartAsync(channel, subtype, _ffmpegPath, ct).ConfigureAwait(false);
                             }
                             if (media is null)
                             {

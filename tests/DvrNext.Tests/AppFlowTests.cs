@@ -30,6 +30,21 @@ public class AppFlowTests
     private static MainWindowViewModel NewVm(string db, bool skipRestore = true) =>
         new(new AppOptions(db, false, null, skipRestore), new NullPicker(), new StartupService(home: Path.GetDirectoryName(db), configHome: Path.GetDirectoryName(db)));
 
+    private static MainWindowViewModel NewVm(string db, IChannelProbe probe, bool skipRestore = true) =>
+        new(new AppOptions(db, false, null, skipRestore), new NullPicker(), new StartupService(home: Path.GetDirectoryName(db), configHome: Path.GetDirectoryName(db)), probe);
+
+    private sealed class FakeChannelProbe : IChannelProbe
+    {
+        public Dictionary<ushort, ChannelProbeResult> Results { get; } = [];
+        public List<ushort> Probed { get; } = [];
+
+        public Task<ChannelProbeResult> ProbeAsync(Device device, Channel channel, CancellationToken ct)
+        {
+            lock (Probed) Probed.Add(channel.Number);
+            return Task.FromResult(Results.TryGetValue(channel.Number, out var result) ? result : ChannelProbeResult.Failure("Sem vídeo."));
+        }
+    }
+
     private static async Task<MainWindowViewModel> LoadedVmAsync(string db)
     {
         var vm = NewVm(db);
@@ -75,7 +90,7 @@ public class AppFlowTests
         Assert.Equal(3, vm.Playback.Channels.Count);
         Assert.Equal("Entrada", vm.Playback.Channels[0].Name);
         Assert.Equal(4, vm.LayoutSize);
-        Assert.Equal("v0.31.0", vm.AppVersion);
+        Assert.Equal("v0.32.0", vm.AppVersion);
         Assert.Equal(64, vm.Slots.Count);
         Assert.True(vm.Slots[0].IsVisible); Assert.True(vm.Slots[3].IsVisible); Assert.False(vm.Slots[4].IsVisible);
         vm.Search = "loja";
@@ -404,6 +419,73 @@ public class AppFlowTests
             Assert.True(tv.IsTvMode);
             Assert.All(tv.Slots, s => Assert.True(s.IsTvMode));
         }
+    }
+
+    [Fact]
+    public async Task Auto_channel_scan_marks_health_and_fills_mosaic_with_working_channels()
+    {
+        var db = TempDb();
+        Seed(db, ("DVR A", "192.0.2.10", "pw", ["Entrada", "Garagem", "Pátio", "Recepção", "Corredor", "Depósito"]));
+        var probe = new FakeChannelProbe();
+        foreach (var channel in new ushort[] { 0, 1, 3, 5 })
+            probe.Results[channel] = ChannelProbeResult.Success("H264 · 320×180 · CPU");
+        foreach (var channel in new ushort[] { 2, 4 })
+            probe.Results[channel] = ChannelProbeResult.Failure("Stream não encontrado no DVR.");
+        await using var vm = NewVm(db, probe);
+        await vm.InitializeAsync();
+        var device = vm.Devices[0].Device;
+        var channels = Enumerable.Range(0, 6).Select(i => new Channel((ushort)i, $"Canal {i + 1:00}")).ToList();
+
+        await vm.HandleChannelsDiscoveredAsync(device.Id, channels);
+
+        Assert.Equal(6, vm.Devices[0].Channels.Count);
+        Assert.Equal(6, vm.Devices[0].Channels.Count(c => c.IsWorking) + vm.Devices[0].Channels.Count(c => c.IsFailed));
+        Assert.True(vm.Devices[0].Channels[0].IsWorking); Assert.True(vm.Devices[0].Channels[1].IsWorking);
+        Assert.True(vm.Devices[0].Channels[2].IsFailed); Assert.True(vm.Devices[0].Channels[3].IsWorking);
+        Assert.True(vm.Devices[0].Channels[4].IsFailed); Assert.True(vm.Devices[0].Channels[5].IsWorking);
+        Assert.Contains("Funcionando", vm.Devices[0].Channels[0].StatusText);
+        Assert.Contains("Stream não encontrado", vm.Devices[0].Channels[2].StatusText);
+        Assert.Equal("4 de 6 canais funcionando · 2 sem vídeo.", vm.ChannelScanSummary);
+        Assert.Equal(6, probe.Probed.Distinct().Count());
+
+        await vm.ScanChannelsCommand.ExecuteAsync(null);
+        Assert.Equal(4, vm.ActiveVideos);
+        Assert.Equal(["DVR A · Entrada", "DVR A · Garagem", "DVR A · Recepção", "DVR A · Depósito"],
+            Enumerable.Range(0, 4).Select(i => vm.Slots[i].Title));
+        Assert.False(vm.Slots[4].IsAssigned);
+        Assert.Equal("DVR A: 4 de 6 canais funcionando.", vm.Status);
+    }
+
+    [Fact]
+    public async Task Channel_scan_stops_existing_scan_when_command_is_triggered_again()
+    {
+        var db = TempDb();
+        Seed(db, ("DVR A", "192.0.2.10", "pw", ["Entrada", "Garagem"]));
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var probe = new DelegateChannelProbe(async (_, channel, ct) =>
+        {
+            started.TrySetResult();
+            await gate.Task.WaitAsync(ct);
+            return ChannelProbeResult.Success("H264 · 320×180 · CPU");
+        });
+        await using var vm = NewVm(db, probe);
+        await vm.InitializeAsync();
+        var device = vm.Devices[0].Device;
+        var channels = new List<Channel> { new(0, "Entrada"), new(1, "Garagem") };
+        var discover = vm.HandleChannelsDiscoveredAsync(device.Id, channels);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(vm.IsSelectedDeviceScanning);
+        Assert.Equal("Parar verificação", vm.ChannelScanButtonText);
+        await vm.ScanChannelsCommand.ExecuteAsync(null);
+        gate.TrySetResult();
+        await discover.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(vm.IsSelectedDeviceScanning);
+    }
+
+    private sealed class DelegateChannelProbe(Func<Device, Channel, CancellationToken, Task<ChannelProbeResult>> handler) : IChannelProbe
+    {
+        public Task<ChannelProbeResult> ProbeAsync(Device device, Channel channel, CancellationToken ct) => handler(device, channel, ct);
     }
 
     [Fact]

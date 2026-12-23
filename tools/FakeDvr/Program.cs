@@ -7,11 +7,17 @@ using FakeDvr;
 
 // DVR sintético para testes locais: login binário legado, canais, keep-alive e RTSP com imagens aleatórias.
 var port = 37777; var rtspPort = 8554; var names = new[] { "Entrada", "Garagem", "Pátio", "Recepção" };
+var failChannels = new HashSet<int>();
 for (var i = 0; i < args.Length; i++)
 {
     if (args[i] == "--port" && i + 1 < args.Length) int.TryParse(args[++i], out port);
     else if (args[i] == "--rtsp-port" && i + 1 < args.Length) int.TryParse(args[++i], out rtspPort);
     else if (args[i] == "--channels" && i + 1 < args.Length) names = args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    else if (args[i] == "--fail-channels" && i + 1 < args.Length)
+    {
+        foreach (var item in args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (int.TryParse(item, out var number) && number >= 1) failChannels.Add(number - 1);
+    }
 }
 if (names.Length == 0) names = ["Entrada", "Garagem", "Pátio", "Recepção"];
 
@@ -21,8 +27,9 @@ if (rtspPort > 0)
     var ffmpeg = Environment.GetEnvironmentVariable("DVRNEXT_FFMPEG") ?? Environment.GetEnvironmentVariable("FFMPEG") ?? "ffmpeg";
     try
     {
-        rtsp = new RtspServer(rtspPort, names.Length, ffmpeg);
-        Console.WriteLine($"FakeDvr RTSP ouvindo em rtsp://127.0.0.1:{rtsp.Port}/cam/realmonitor?channel=1&subtype=0 (H.264 sintético, {names.Length} canais, FFmpeg: {ffmpeg}).");
+        rtsp = new RtspServer(rtspPort, names.Length, ffmpeg, failChannels);
+        var failing = failChannels.Count > 0 ? $", canais sem vídeo: {string.Join(",", failChannels.Select(n => n + 1).Order())}" : "";
+        Console.WriteLine($"FakeDvr RTSP ouvindo em rtsp://127.0.0.1:{rtsp.Port}/cam/realmonitor?channel=1&subtype=0 (H.264 sintético, {names.Length} canais{failing}, FFmpeg: {ffmpeg}).");
     }
     catch (Exception ex)
     {

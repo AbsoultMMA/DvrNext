@@ -12,7 +12,7 @@ namespace DvrNext.App.ViewModels;
 /// <summary>Estado principal da janela: cadastro, navegação, mosaico ao vivo, preferências e diálogos.</summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
 {
-    public const string Version = "0.31.0";
+    public const string Version = "0.32.0";
     private readonly AppOptions _options;
     private readonly IFilePickerService _filePicker;
     private readonly StartupService _startup;
@@ -21,6 +21,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     private readonly string _ffmpegPath;
     private readonly string _ffprobePath;
     private readonly string? _mediaError;
+    private readonly IChannelProbe _channelProbe;
+    private readonly object _scanGate = new();
+    private readonly Dictionary<long, ChannelScanState> _channelScans = [];
+    private readonly Dictionary<(long Device, ushort Channel), ChannelProbeResult> _channelHealth = [];
+    private const int ScanConcurrency = 4;
+    private sealed class ChannelScanState
+    {
+        public CancellationTokenSource Cts { get; set; } = new();
+        public int Total;
+        public int Done;
+        public int Ok;
+        public int Failed;
+        public bool Running;
+    }
     private List<Device> _allDevices = [];
     private readonly Dictionary<long, (DeviceConnectionState State, string Message)> _states = [];
     private readonly Dictionary<long, IReadOnlyList<Channel>> _discovered = [];
@@ -79,6 +93,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     public bool IsDevicesPage => Page == "devices";
     public bool IsOptionsPage => Page == "options";
     public bool HasNoDevices => Devices.Count == 0;
+    public bool HasSelectedDevice => SelectedRow is not null;
+    public bool IsSelectedDeviceScanning
+    {
+        get
+        {
+            if (SelectedRow is not { } row) return false;
+            lock (_scanGate) return _channelScans.TryGetValue(row.Id, out var scan) && scan.Running;
+        }
+    }
+    public string ChannelScanButtonText => IsSelectedDeviceScanning ? "Parar verificação" : "Verificar canais";
+    public bool CanScanChannels => !Busy && SelectedRow is not null;
+    public string ChannelScanSummary => BuildChannelScanSummary();
     public DeviceRowViewModel? SelectedRow => SelectedIndex >= 0 && SelectedIndex < Devices.Count ? Devices[SelectedIndex] : null;
     public string SelectedName => SelectedRow?.Name ?? "";
     public string SelectedManufacturer => SelectedRow is { } row ? (row.Device.Config.Manufacturer == Manufacturer.Dahua ? "Intelbras / Dahua" : "Jufeng / Xiongmai") : "";
@@ -126,7 +152,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     private static double ClampPanelWidth(double width) => double.IsFinite(width) ? Math.Clamp(width, 160, 460) : 224;
 
-    public MainWindowViewModel(AppOptions options, IFilePickerService filePicker, StartupService? startup = null)
+    public MainWindowViewModel(AppOptions options, IFilePickerService filePicker, StartupService? startup = null, IChannelProbe? channelProbe = null)
     {
         _options = options;
         _filePicker = filePicker;
@@ -137,6 +163,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         try { _ffmpegPath = FfmpegLocator.FindFfmpeg(); _ffprobePath = FfmpegLocator.FindFfprobe(); }
         catch (Exception ex) { _mediaError = ex.Message; _ffmpegPath = ""; _ffprobePath = ""; }
         _executablePath = ResolveExecutablePath();
+        _channelProbe = channelProbe ?? new RtspChannelProbe(GetPassword, () => _ffmpegPath, options.RtspPort);
         for (var i = 0; i < Layouts.Counts.Length; i++) LayoutPresets.Add(new LayoutPresetViewModel(i, ChooseLayout));
         LayoutPresets[1].IsSelected = true;
         var context = new LiveStreamContext(_manager, GetPassword, () => _ffmpegPath, () => _gpuEnabled, _options.RtspPort);
@@ -232,6 +259,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         {
             var row = new DeviceRowViewModel(filtered[i], i, showSerialInEndpoint: true);
             if (_states.TryGetValue(row.Id, out var state)) row.ApplyState(state.State, state.Message);
+            foreach (var channel in row.Channels)
+            {
+                ChannelProbeResult? result = null;
+                bool scanning;
+                lock (_scanGate)
+                {
+                    _channelHealth.TryGetValue((row.Id, channel.Number), out result);
+                    scanning = _channelScans.TryGetValue(row.Id, out var scan) && scan.Running;
+                }
+                if (result is not null) channel.ApplyResult(result);
+                else if (scanning) channel.SetChecking();
+            }
             Devices.Add(row);
         }
         var index = wanted is { } id ? Devices.ToList().FindIndex(r => r.Id == id) : -1;
@@ -239,6 +278,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         SelectedIndex = index;
         Total = $"{_allDevices.Count} dispositivos · {_allDevices.Sum(d => d.Config.Channels.Count)} canais";
         OnPropertyChanged(nameof(HasNoDevices));
+        RaiseChannelScanUi();
         UpdateRowsSelection();
         RaiseSelectionChanged();
     }
@@ -263,6 +303,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         OnPropertyChanged(nameof(SelectedManufacturer));
         OnPropertyChanged(nameof(DeleteConfirmationText));
         OnPropertyChanged(nameof(CanEditSelected));
+        OnPropertyChanged(nameof(HasSelectedDevice));
+        RaiseChannelScanUi();
+    }
+
+    private void RaiseChannelScanUi()
+    {
+        OnPropertyChanged(nameof(IsSelectedDeviceScanning));
+        OnPropertyChanged(nameof(ChannelScanButtonText));
+        OnPropertyChanged(nameof(CanScanChannels));
+        OnPropertyChanged(nameof(ChannelScanSummary));
     }
 
     partial void OnSelectedIndexChanged(int value)
@@ -275,7 +325,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     partial void OnSearchChanged(string value) => RefreshDevices(SelectedRow?.Id);
 
-    partial void OnBusyChanged(bool value) { DeviceDialog.RefreshCommands(); OnPropertyChanged(nameof(CanEditSelected)); }
+    partial void OnBusyChanged(bool value) { DeviceDialog.RefreshCommands(); OnPropertyChanged(nameof(CanEditSelected)); OnPropertyChanged(nameof(CanScanChannels)); }
 
     public void OnSidebarDeviceClicked(DeviceRowViewModel row)
     {
@@ -319,14 +369,209 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     {
         if (row.State == DeviceConnectionState.Online || (_states.TryGetValue(row.Id, out var known) && known.State == DeviceConnectionState.Online))
         {
-            var channels = _discovered.TryGetValue(row.Id, out var live) ? live : row.Device.Config.Channels;
+            var channels = _discovered.TryGetValue(row.Id, out var live) && live.Count > 0 ? live : row.Device.Config.Channels;
             _pendingBulk = null;
             FillLayout(row.Device, channels, LayoutSize);
+            if (channels.Count > 0) await StartChannelScanAsync(row.Id, channels, LayoutSize);
             return;
         }
         _pendingBulk = (row.Id, LayoutSize);
         _manager.Connect(row.Device);
         await Task.CompletedTask;
+    }
+
+    // ---------- Auto-detecção e verificação dos canais ----------
+
+    private string BuildChannelScanSummary()
+    {
+        if (SelectedRow is not { } row) return "Selecione um dispositivo e clique em Verificar canais.";
+        var total = row.Channels.Count;
+        if (total == 0) return "Nenhum canal cadastrado/detectado.";
+        ChannelScanState? scan;
+        lock (_scanGate) _channelScans.TryGetValue(row.Id, out scan);
+        if (scan is not null && scan.Running)
+        {
+            lock (scan)
+            {
+                var suffix = scan.Failed > 0 ? $" · {scan.Failed} com falha" : "";
+                return $"Verificando canais: {scan.Done} de {scan.Total} testados · {scan.Ok} ok{suffix}";
+            }
+        }
+        var ok = 0;
+        var checkedCount = 0;
+        lock (_scanGate)
+        {
+            foreach (var channel in row.Channels)
+            {
+                if (!_channelHealth.TryGetValue((row.Id, channel.Number), out var result)) continue;
+                checkedCount++;
+                if (result.Ok) ok++;
+            }
+        }
+        if (checkedCount == total)
+        {
+            var failed = total - ok;
+            return failed == 0 ? $"Todos os {total} canais funcionando." : $"{ok} de {total} canais funcionando · {failed} sem vídeo.";
+        }
+        return checkedCount > 0
+            ? $"{ok} de {checkedCount} canais funcionando · verificação incompleta."
+            : $"{total} canais detectados · aguardando verificação.";
+    }
+
+    private DeviceRowViewModel? FindRow(long id) => Devices.FirstOrDefault(r => r.Id == id);
+
+    private void ApplyChannelHealth(long deviceId, ushort channelNumber, ChannelProbeResult result)
+    {
+        var row = FindRow(deviceId);
+        row?.Channels.FirstOrDefault(c => c.Number == channelNumber)?.ApplyResult(result);
+    }
+
+    private void CancelChannelScan(long deviceId)
+    {
+        ChannelScanState? state;
+        lock (_scanGate)
+        {
+            if (!_channelScans.TryGetValue(deviceId, out state) || !state.Running) return;
+            state.Running = false;
+        }
+        try { state.Cts.Cancel(); } catch { }
+        RaiseChannelScanUi();
+    }
+
+    private void CancelAllChannelScans()
+    {
+        ChannelScanState[] states;
+        lock (_scanGate)
+        {
+            states = [.. _channelScans.Values];
+            foreach (var state in states) state.Running = false;
+            _channelScans.Clear();
+        }
+        foreach (var state in states)
+        {
+            try { state.Cts.Cancel(); } catch { }
+        }
+    }
+
+    private void ClearChannelHealth(long deviceId)
+    {
+        lock (_scanGate)
+        {
+            foreach (var key in _channelHealth.Keys.Where(k => k.Device == deviceId).ToList()) _channelHealth.Remove(key);
+        }
+        var row = FindRow(deviceId);
+        if (row is null) return;
+        foreach (var channel in row.Channels) channel.SetUnknown();
+        RaiseChannelScanUi();
+    }
+
+    /// <summary>Testa todos os canais informados (em paralelo limitado) e marca quais entregam vídeo.</summary>
+    private async Task StartChannelScanAsync(long deviceId, IReadOnlyList<Channel> channels, int? autoFillLimit)
+    {
+        if (channels.Count == 0) return;
+        var device = _allDevices.FirstOrDefault(d => d.Id == deviceId) ?? FindRow(deviceId)?.Device;
+        if (device is null) return;
+        ChannelScanState? previous;
+        lock (_scanGate) _channelScans.TryGetValue(deviceId, out previous);
+        if (previous is not null && previous.Running)
+        {
+            previous.Running = false;
+            try { previous.Cts.Cancel(); } catch { }
+        }
+        var cts = new CancellationTokenSource();
+        var state = new ChannelScanState { Cts = cts, Total = channels.Count, Running = true };
+        var numbers = channels.Select(c => c.Number).ToHashSet();
+        lock (_scanGate)
+        {
+            _channelScans[deviceId] = state;
+            foreach (var channel in channels) _channelHealth.Remove((deviceId, channel.Number));
+        }
+        if (FindRow(deviceId) is { } row)
+        {
+            foreach (var channel in row.Channels)
+                if (numbers.Contains(channel.Number)) channel.SetChecking();
+        }
+        RaiseChannelScanUi();
+        try
+        {
+            var queue = channels.OrderBy(c => c.Number).ToList();
+            var next = -1;
+            async Task WorkerAsync()
+            {
+                while (true)
+                {
+                    var index = Interlocked.Increment(ref next);
+                    if (index >= queue.Count || cts.IsCancellationRequested) return;
+                    var channel = queue[index];
+                    ChannelProbeResult result;
+                    try { result = await _channelProbe.ProbeAsync(device, channel, cts.Token); }
+                    catch (OperationCanceledException) { return; }
+                    catch (Exception ex) { result = ChannelProbeResult.Failure(DeviceSessionManager.Friendly(ex)); }
+                    if (cts.IsCancellationRequested) return;
+                    lock (_scanGate) _channelHealth[(deviceId, channel.Number)] = result;
+                    lock (state)
+                    {
+                        state.Done++;
+                        if (result.Ok) state.Ok++; else state.Failed++;
+                    }
+                    ApplyChannelHealth(deviceId, channel.Number, result);
+                    RaiseChannelScanUi();
+                }
+            }
+            var workers = Enumerable.Range(0, Math.Min(ScanConcurrency, queue.Count)).Select(_ => WorkerAsync()).ToArray();
+            await Task.WhenAll(workers);
+            if (cts.IsCancellationRequested) return;
+            state.Running = false;
+            var working = queue.Where(c =>
+            {
+                lock (_scanGate) return _channelHealth.TryGetValue((deviceId, c.Number), out var r) && r.Ok;
+            }).ToList();
+            if (autoFillLimit is { } limit && working.Count > 0)
+            {
+                var latest = _allDevices.FirstOrDefault(d => d.Id == deviceId) ?? device;
+                FillLayout(latest, working, limit);
+            }
+            var name = FindRow(deviceId)?.Name ?? device.Config.Name;
+            Status = $"{name}: {state.Ok} de {state.Total} canais funcionando.";
+            RaiseChannelScanUi();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Status = $"Falha ao verificar canais: {ex.Message}"; }
+        finally
+        {
+            state.Running = false;
+            lock (_scanGate)
+            {
+                if (ReferenceEquals(_channelScans.GetValueOrDefault(deviceId), state)) _channelScans.Remove(deviceId);
+            }
+            cts.Dispose();
+            RaiseChannelScanUi();
+        }
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task ScanChannelsAsync()
+    {
+        if (SelectedRow is not { } row) return;
+        bool running;
+        lock (_scanGate) running = _channelScans.TryGetValue(row.Id, out var current) && current.Running;
+        if (running)
+        {
+            CancelChannelScan(row.Id);
+            return;
+        }
+        if (_discovered.TryGetValue(row.Id, out var discovered) && discovered.Count > 0)
+        {
+            await StartChannelScanAsync(row.Id, discovered, LayoutSize);
+            return;
+        }
+        if (row.State is DeviceConnectionState.Online or DeviceConnectionState.Connecting or DeviceConnectionState.Reconnecting)
+        {
+            Status = "Aguarde a detecção de canais do dispositivo.";
+            return;
+        }
+        _pendingBulk ??= (row.Id, LayoutSize);
+        _manager.Connect(row.Device);
     }
 
     private void FillLayout(Device device, IReadOnlyList<Channel> channels, int limit)
@@ -763,6 +1008,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         var id = row.Id;
         CloseSlotsForDevice(id);
         await DisconnectDeviceAsync(id);
+        ClearChannelHealth(id);
         Busy = true; Status = "Salvando cadastro local…";
         try
         {
@@ -782,6 +1028,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     public async Task DisconnectDeviceAsync(long id)
     {
+        CancelChannelScan(id);
         try { await _manager.DisconnectAsync(id); }
         catch (Exception ex) { Status = $"Não foi possível desconectar: {ex.Message}"; }
     }
@@ -793,6 +1040,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             CloseSlotsForDevice(oldId);
             await DisconnectDeviceAsync(oldId);
             _discovered.Remove(oldId);
+            ClearChannelHealth(oldId);
         }
         Busy = true; Status = "Salvando cadastro local…";
         try
@@ -880,7 +1128,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     private void OnManagerChannelsDiscovered(long id, IReadOnlyList<Channel> channels) =>
         Dispatcher.UIThread.Post(() => _ = HandleChannelsDiscoveredAsync(id, channels));
 
-    private async Task HandleChannelsDiscoveredAsync(long id, IReadOnlyList<Channel> channels)
+    /// <summary>Chamado quando o DVR informa a lista real de canais: sincroniza, preenche o mosaico e inicia a verificação.</summary>
+    public async Task HandleChannelsDiscoveredAsync(long id, IReadOnlyList<Channel> channels)
     {
         _discovered[id] = channels;
         try
@@ -893,12 +1142,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             Playback.UpdateDevices(_allDevices);
         }
         catch (Exception ex) { Status = $"Não foi possível sincronizar canais: {ex.Message}"; }
-        if (_pendingBulk is { } pending && pending.DeviceId == id)
+        var autoFill = _pendingBulk is { } pending && pending.DeviceId == id ? pending.Limit : (int?)null;
+        if (autoFill is not null) _pendingBulk = null;
+        if (autoFill is { } limit)
         {
-            _pendingBulk = null;
             var device = _allDevices.FirstOrDefault(d => d.Id == id);
-            if (device is not null) FillLayout(device, channels, pending.Limit);
+            if (device is not null) FillLayout(device, channels, limit);
         }
+        if (autoFill is not null || SelectedRow?.Id == id)
+            await StartChannelScanAsync(id, channels, autoFill);
     }
 
     // ---------- Salvamento ao fechar ----------
@@ -912,6 +1164,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             store.SetSetting("preferences", next.Serialize());
         }
         catch { }
+        CancelAllChannelScans();
         foreach (var slot in Slots) slot.CancelStreaming();
         _ = Playback.DisposeAsync().AsTask();
         _ = _manager.DisposeAsync().AsTask();
@@ -919,6 +1172,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     public async ValueTask DisposeAsync()
     {
+        CancelAllChannelScans();
         foreach (var slot in Slots) slot.Dispose();
         await _manager.DisposeAsync().ConfigureAwait(false);
         await Playback.DisposeAsync().ConfigureAwait(false);

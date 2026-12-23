@@ -5,7 +5,64 @@ using DvrNext.Core;
 
 namespace DvrNext.App.ViewModels;
 
-public sealed record SidebarChannelViewModel(ushort Number, string Text);
+public enum ChannelHealth { Unknown, Checking, Working, Failed }
+
+/// <summary>Item de canal na barra lateral, com estado da verificação de vídeo.</summary>
+public sealed partial class SidebarChannelViewModel : ObservableObject
+{
+    public SidebarChannelViewModel(ushort number, string text)
+    {
+        Number = number;
+        Text = text;
+    }
+
+    public ushort Number { get; }
+    public string Text { get; }
+    [ObservableProperty] private ChannelHealth _health = ChannelHealth.Unknown;
+    [ObservableProperty] private string _statusText = "Não verificado";
+    [ObservableProperty] private string _details = "";
+
+    public bool IsWorking => Health == ChannelHealth.Working;
+    public bool IsFailed => Health == ChannelHealth.Failed;
+    public bool IsChecking => Health == ChannelHealth.Checking;
+
+    partial void OnHealthChanged(ChannelHealth value)
+    {
+        OnPropertyChanged(nameof(IsWorking));
+        OnPropertyChanged(nameof(IsFailed));
+        OnPropertyChanged(nameof(IsChecking));
+    }
+
+    public void SetChecking()
+    {
+        Health = ChannelHealth.Checking;
+        Details = "";
+        StatusText = "Verificando canal…";
+    }
+
+    public void ApplyResult(ChannelProbeResult result)
+    {
+        if (result.Ok)
+        {
+            Health = ChannelHealth.Working;
+            Details = result.Summary;
+            StatusText = result.Summary.Length > 0 ? $"Funcionando · {result.Summary}" : "Funcionando";
+        }
+        else
+        {
+            Health = ChannelHealth.Failed;
+            Details = "";
+            StatusText = $"Sem vídeo: {result.Error ?? "falha na verificação"}";
+        }
+    }
+
+    public void SetUnknown()
+    {
+        Health = ChannelHealth.Unknown;
+        Details = "";
+        StatusText = "Não verificado";
+    }
+}
 
 public sealed partial class DeviceRowViewModel : ObservableObject
 {

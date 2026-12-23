@@ -12,11 +12,16 @@ if (args.Length >= 2 && args[0] == "--local")
 {
     var localDb = args[1];
     var localPort = args.Length >= 3 && int.TryParse(args[2], out var parsed) ? parsed : 37777;
+    var localCount = args.Length >= 4 && int.TryParse(args[3], out var parsedCount) ? Math.Clamp(parsedCount, 1, 64) : 4;
     if (File.Exists(localDb)) File.Delete(localDb);
     using var localStore = DvrNextStore.Open(localDb);
-    var local = new DeviceDraft { Name = "DVR Local (teste)", Address = "127.0.0.1", Port = localPort, Username = "admin", Manufacturer = Manufacturer.Dahua, Channels = [new Channel(0, "Entrada"), new Channel(1, "Garagem"), new Channel(2, "Pátio"), new Channel(3, "Recepção")] };
+    string[] localNames = ["Entrada", "Garagem", "Pátio", "Recepção", "Corredor", "Depósito", "Caixa", "Estacionamento"];
+    var localChannels = Enumerable.Range(0, localCount)
+        .Select(i => new Channel((ushort)i, i < localNames.Length ? localNames[i] : $"Canal {i + 1:00}"))
+        .ToList();
+    var local = new DeviceDraft { Name = "DVR Local (teste)", Address = "127.0.0.1", Port = localPort, Username = "admin", Manufacturer = Manufacturer.Dahua, Channels = localChannels };
     localStore.InsertBatch([NewDevice.Create(local, "demo")]);
-    Console.WriteLine($"Banco local de teste criado: {Path.GetFullPath(localDb)} (porta {localPort})");
+    Console.WriteLine($"Banco local de teste criado: {Path.GetFullPath(localDb)} (porta {localPort}, {localCount} canais)");
     return;
 }
 var database = args.Length >= 2 && args[0] == "--db" ? args[1] : throw new ArgumentException("Uso: SeedDemo --db caminho");

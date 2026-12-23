@@ -3,6 +3,23 @@
 O DvrNext segue [SemVer](https://semver.org/lang/pt-BR/) (`MAJOR.MINOR.PATCH`). A versão fica em
 `src/DvrNext.App/DvrNext.App.csproj` e em `MainWindowViewModel.Version`; cada release recebe uma tag `vX.Y.Z`.
 
+## 0.32.0 — 2026-12-23
+
+### Canais
+- Auto-detecção/verificação de todos os canais ao conectar: os canais informados pelo DVR são testados via RTSP
+  substream SD (primeiro quadro decodificado pelo FFmpeg, timeout curto, até 4 em paralelo).
+- Barra lateral: ponto de estado por canal (amarelo verificando, verde funcionando, vermelho sem vídeo) com dica
+  técnica (codec, resolução, backend ou erro); rodapé com resumo (“4 de 6 canais funcionando · 2 sem vídeo”) e botão
+  **Verificar canais** / **Parar verificação**.
+- O mosaico é preenchido automaticamente apenas com os canais que funcionam (os sem vídeo são pulados). A verificação
+  é cancelada ao desconectar/excluir/editar o dispositivo e ao fechar o app.
+- `StreamProbe`/`RtspChannelProbe` para teste individual e `--fail-channels` no `FakeDvr`; `SeedDemo --local` aceita a
+  quantidade de canais e o script de demonstração simula 6 canais com os canais 3 e 5 sem vídeo.
+
+### Testes
+- 66 testes (novos: auto-verificação marcando canais e preenchendo o mosaico só com os que funcionam, cancelamento
+  da verificação e falha do `StreamProbe` em canal inacessível).
+
 ## 0.31.0 — 2026-12-22
 
 ### Modo TV, layout e espaçamento

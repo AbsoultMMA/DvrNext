@@ -87,10 +87,11 @@
                         <ItemsControl ItemsSource="{Binding Channels}" IsVisible="{Binding IsExpanded}">
                           <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:SidebarChannelViewModel">
-                              <Border Height="32" Background="Transparent" Margin="22,0,0,0" Padding="4,0" CornerRadius="5" Cursor="Hand" PointerPressed="OnSidebarChannelPressed" ToolTip.Tip="{Binding Text}">
+                              <Border Height="32" Background="Transparent" Margin="22,0,0,0" Padding="4,0" CornerRadius="5" Cursor="Hand" PointerPressed="OnSidebarChannelPressed" ToolTip.Tip="{Binding StatusText}" AutomationProperties.Name="{Binding Text}">
                                 <Grid ColumnDefinitions="20,*,Auto">
                                   <Path Grid.Column="0" Data="M2,6 H7 L9,4 H15 L17,6 H22 V19 H2 Z M12,16 A3.5,3.5 0 1 0 12.01,16" Fill="Transparent" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1.5" StrokeJoin="Round" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" />
                                   <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" Foreground="{DynamicResource DvrTextBrush}" VerticalAlignment="Center" Margin="8,0,4,0" TextTrimming="CharacterEllipsis" />
+                                  <Ellipse Grid.Column="2" Classes="channelDot" Classes.working="{Binding IsWorking}" Classes.failed="{Binding IsFailed}" Classes.checking="{Binding IsChecking}" VerticalAlignment="Center" Margin="2,0,4,0" />
                                 </Grid>
                               </Border>
                             </DataTemplate>
@@ -104,6 +105,10 @@
               <TextBlock Text="Nenhum dispositivo encontrado." Classes="label" TextWrapping="Wrap" IsVisible="{Binding HasNoDevices}" VerticalAlignment="Top" />
             </Grid>
             <StackPanel Grid.Row="3" Spacing="10" Margin="0,10,0,0">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="label" Text="{Binding ChannelScanSummary}" TextWrapping="Wrap" />
+                <Button Classes="action" Content="{Binding ChannelScanButtonText}" Command="{Binding ScanChannelsCommand}" IsEnabled="{Binding CanScanChannels}" HorizontalAlignment="Stretch" ToolTip.Tip="Testa todos os canais detectados e coloca os que funcionam no mosaico" AutomationProperties.Name="Verificar canais" />
+              </StackPanel>
               <Rectangle Classes="divider" />
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Path Data="M2,2 H8 V8 H2 Z M12,2 H18 V8 H12 Z M2,12 H8 V18 H2 Z M12,12 H18 V18 H12 Z" Fill="{DynamicResource DvrTextSecondaryBrush}" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" />

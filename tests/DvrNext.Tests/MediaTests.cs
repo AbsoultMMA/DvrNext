@@ -258,6 +258,15 @@ public class MediaTests
         listener.Stop();
     }
 
+    [Fact]
+    public async Task Stream_probe_reports_failure_for_unreachable_channel()
+    {
+        Assert.True(File.Exists(Ffmpeg), "FFmpeg local não encontrado para o teste.");
+        var result = await StreamProbe.ProbeAsync(Ffmpeg, "rtsp://127.0.0.1:1/cam/realmonitor?channel=1&subtype=1", TimeSpan.FromSeconds(4));
+        Assert.False(result.Ok);
+        Assert.False(string.IsNullOrWhiteSpace(result.Error));
+    }
+
     private static async Task CreateSampleAsync(string path, int width, int height, int seconds = 2)
     {
         var startInfo = new ProcessStartInfo { FileName = Ffmpeg, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, CreateNoWindow = true };

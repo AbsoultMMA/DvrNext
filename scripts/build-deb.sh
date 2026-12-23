@@ -2,7 +2,7 @@
 # Gera dist/DvrNext-<versao>-<rid>.deb a partir da pasta publicada (requer ar/binutils).
 set -euo pipefail
 
-VERSION="${1:-0.31.0}"
+VERSION="${1:-0.32.0}"
 RID="${2:-linux-x64}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PAYLOAD="$ROOT/dist/DvrNext-$VERSION-$RID"

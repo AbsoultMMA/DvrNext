@@ -1,10 +1,10 @@
 # DvrNext — Lista de TO-DO
 
-Atualizado em 2026-12-22 (versão 0.31.0). Legenda: `[x]` concluído, `[ ]` pendente.
+Atualizado em 2026-12-23 (versão 0.32.0). Legenda: `[x]` concluído, `[ ]` pendente.
 
 ## 1. Linux (próximo passo)
 
-- [x] Compilar e executar em Linux x64: `dotnet build DvrNext.slnx -c Release` (0 avisos) e 63 testes passando. Validação feita com .NET SDK 11.0.101 e alvo `net10.0`; como havia só o runtime 11, a execução usou `DOTNET_ROLL_FORWARD=Major`.
+- [x] Compilar e executar em Linux x64: `dotnet build DvrNext.slnx -c Release` (0 avisos) e 66 testes passando. Validação feita com .NET SDK 11.0.101 e alvo `net10.0`; como havia só o runtime 11, a execução usou `DOTNET_ROLL_FORWARD=Major`.
 - [x] Fonte com fallback multiplataforma (`Inter`, `Noto Sans`, `DejaVu Sans`) e captura validada em X11/Xvfb.
 - [x] Testar janela em 1000×660, 1240×740, 1366×768, 1920×1080 e ultrawide 2560×1080 via `--window-size`/Xvfb (ver `docs/screenshots/window-*`); `FANavigationView` em modo `Auto`: compacto (48 px) abaixo de 1120 px e expandido acima.
 - [ ] Validar a interface FluentAvaloniaUI em Wayland nativo e escalas DPI 100/125/150% (as capturas e testes atuais usam X11/Xvfb em 96 DPI; o app roda no Wayland do usuário via `./DvrNext`).
@@ -30,6 +30,7 @@ Atualizado em 2026-12-22 (versão 0.31.0). Legenda: `[x]` concluído, `[ ]` pend
 - [x] Visualização ao vivo: perfis SD/HD/HD+/Auto, status em tempo real por tile (FPS/bitrate do FFmpeg, resolução e backend) e resumo no cabeçalho; painel contextual redimensionável com largura persistida.
 - [x] Grade livre (1–8 colunas × 1–8 linhas, 1–64 câmeras) no seletor de layouts com pré-visualização e persistência; painel contextual recolhível pelo cabeçalho (160–460 px, visibilidade e largura persistidas); troca de câmeras arrastando um tile sobre outro; seletor de layouts reancorado à área de conteúdo e capturas atualizadas.
 - [x] Barra de status da transmissão abaixo do mosaico com estado, canal selecionado, codec, resolução, perfil de qualidade, backend, FPS, bitrate real (`RtspCountingProxy`) e quadros decodificados; resumo agregado à direita.
+- [x] Auto-detecção e verificação de todos os canais ao conectar (RTSP substream SD, até 4 em paralelo): estado por canal na barra lateral (verificando/funcionando/sem vídeo) com dica técnica, resumo e botão Verificar/Parar no rodapé, preenchimento automático do mosaico só com canais que funcionam e cancelamento seguro; `FakeDvr --fail-channels` e script com 6 canais (3 e 5 sem vídeo).
 - [x] Levantamento de layout e modo TV em [docs/layout-review.md](docs/layout-review.md): modo TV em tela cheia (`--tv`/F11/botões), ocultação de painéis e barra de status, tipografia maior nos tiles, cursor/dica auto-ocultos, espaçamentos revisados na barra lateral/tiles/navegação e FakeDvr com animação suave sem piscar.
 - [ ] Refinar ícones e marca (logo atual é um "play" verde gerado); avaliar SVG/tema de bandeja e ícone Linux.
 - [ ] Revisar textos em português e preparar localização (`pt-BR`, `en-US`) com recursos .resx/axaml.
@@ -45,17 +46,17 @@ Atualizado em 2026-12-22 (versão 0.31.0). Legenda: `[x]` concluído, `[ ]` pend
 - [ ] Importação SIM Next: testar arquivos reais (AES e ZipCrypto); DDNS/IP alternativa não são importados (como upstream); documentar.
 - [x] Migração de banco SIMNeo legado: `--migrate-db` com validação, backup e aviso de DPAPI (ver seção 1).
 - [x] Instância única do DvrNext por banco (`SingleInstanceGuard` com `.lock`) e revisão da concorrência: SQLite WAL/busy_timeout já existentes; documento (`docs/security.md`) alerta para não abrir o SIMNeo original e o DvrNext juntos no mesmo arquivo (o SIMNeo não usa o lock).
-- [x] Versionamento próprio: SemVer com versão 0.31.0 em `DvrNext.App.csproj`/`MainWindowViewModel`, [CHANGELOG.md](CHANGELOG.md), tag `v0.31.0` e política descrita no changelog.
+- [x] Versionamento próprio: SemVer com versão 0.32.0 em `DvrNext.App.csproj`/`MainWindowViewModel`, [CHANGELOG.md](CHANGELOG.md), tag `v0.32.0` e política descrita no changelog.
 
 ## 4. Qualidade, CI e entrega
 
 - [x] Rebrand completo para DvrNext: solução, projetos, namespaces, `DvrNext.exe`, caminhos, chave de inicialização, novo ícone/logo e banco padrão.
-- [x] Build Release com zero avisos; 63 testes passando; smoke test do ZIP win-x64 publicado.
+- [x] Build Release com zero avisos; 66 testes passando; smoke test do ZIP win-x64 publicado.
 - [x] Fake DVR para demonstração: RTSP H.264 com imagens aleatórias por canal/substream (TCP interleaved), opção `--rtsp-port`, script `scripts/run-fake-dvr.sh` e cenário de QA `fake-live`.
 - [x] QA visual por cenários e capturas em `docs/screenshots` (build Linux, temas claro/escuro e tamanhos de janela).
 - [x] Repositório privado `AbsoultMMA/DvrNext` criado e código enviado.
 - [x] CI GitHub Actions (`.github/workflows/ci.yml`): `ubuntu-latest` e `windows-latest` com cache NuGet, `dotnet build`/`dotnet test` e publicação de artefatos `linux-x64`/`win-x64`. Primeira execução no GitHub ainda a conferir.
-- [x] Revisão de cobertura: testes adicionados para autostart Linux/macOS, permissões `credential.key`, caminhos XDG, aceleração por GPU, fallback CPU, opções do FFmpeg, instância única, migração de banco, opções de tema/janela, perfis de qualidade, estatísticas em tempo real, grade livre, painel recolhível, troca de posições, barra de status, modo TV/`--tv`, `RtspCountingProxy`, `--rtsp-port` e fechamento com Esc (63 no total).
+- [x] Revisão de cobertura: testes adicionados para autostart Linux/macOS, permissões `credential.key`, caminhos XDG, aceleração por GPU, fallback CPU, opções do FFmpeg, instância única, migração de banco, opções de tema/janela, perfis de qualidade, estatísticas em tempo real, grade livre, painel recolhível, troca de posições, barra de status, modo TV/`--tv`, auto-detecção/verificação/cancelamento de canais, `StreamProbe`, `RtspCountingProxy`, `--rtsp-port` e fechamento com Esc (66 no total).
 - [x] Análise de segurança documentada em [docs/security.md](docs/security.md): logs sem credenciais (com ressalva da URL RTSP em `argv` do FFmpeg), timeout de rede, validação XML/ZIP, permissões de `credential.key`, DPAPI vs AES e lock de instância.
 - [x] Instaladores Linux: `.deb` gerado por `scripts/build-deb.sh` (a partir do pacote publicado). Pendentes: MSIX/Inno Setup no Windows, AppImage e assinatura de código.
 - [x] README/TODO/NOTICE/THIRD-PARTY/CHANGELOG mantidos a cada mudança; política de releases e licenças (AGPL-3.0 do upstream, MIT de Avalonia/FluentAvaloniaUI, LGPL do FFmpeg).
