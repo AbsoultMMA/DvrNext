@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using DvrNext.Core;
 
 namespace DvrNext.Media;
 
@@ -82,8 +83,7 @@ public static class HardwareAcceleration
             };
             info.ArgumentList.Add("-hide_banner");
             info.ArgumentList.Add("-hwaccels");
-            using var process = Process.Start(info);
-            if (process is null) return [];
+            using var process = FfmpegProcess.Start(info);
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(4000))
@@ -93,7 +93,11 @@ public static class HardwareAcceleration
             }
             return ParseHwaccels(stdout.GetAwaiter().GetResult() + "\n" + stderr.GetAwaiter().GetResult());
         }
-        catch { return []; }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Não foi possível consultar os métodos de aceleração do FFmpeg.", ex);
+            return [];
+        }
     }
 
     private static bool HasAnyDevice(params string[] paths) => paths.Any(p => File.Exists(p) || Directory.Exists(p));

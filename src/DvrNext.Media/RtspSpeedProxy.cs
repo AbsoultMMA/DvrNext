@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using DvrNext.Core;
 
 namespace DvrNext.Media;
 
@@ -76,7 +77,10 @@ public sealed class RtspSpeedProxy : IAsyncDisposable
                 linked.Cancel();
                 try { await Task.WhenAll(up, down).ConfigureAwait(false); } catch { }
             }
-            catch { }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                AppLog.Warn("Falha inesperada no proxy RTSP de velocidade da reprodução.", ex);
+            }
         }
     }
 

@@ -42,10 +42,7 @@ public static class Mp4Exporter
                 CreateNoWindow = true,
             };
             foreach (var argument in FfmpegCommands.ExportRemux(url, partial, durationSeconds, filter, aspect, rtspInput)) startInfo.ArgumentList.Add(argument);
-            using var process = new Process { StartInfo = startInfo };
-            try { if (!process.Start()) throw new ExportException("Não foi possível iniciar o exportador."); }
-            catch (ExportException) { throw; }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { throw new ExportException("Não foi possível iniciar o exportador."); }
+            using var process = StartProcess(startInfo);
             using var registration = ct.Register(() => TryKill(process));
             var outputTask = ReadProgressAsync(process.StandardOutput, durationSeconds, progress, state);
             var errorTask = process.StandardError.ReadToEndAsync();
@@ -88,10 +85,7 @@ public static class Mp4Exporter
         startInfo.ArgumentList.Add("-v"); startInfo.ArgumentList.Add("error");
         if (rtspInput) { startInfo.ArgumentList.Add("-rtsp_transport"); startInfo.ArgumentList.Add("tcp"); }
         foreach (var argument in new[] { "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height", "-of", "json", url }) startInfo.ArgumentList.Add(argument);
-        using var process = new Process { StartInfo = startInfo };
-        try { if (!process.Start()) throw new ExportException("Não foi possível iniciar o exportador."); }
-        catch (ExportException) { throw; }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { throw new ExportException("Não foi possível iniciar o exportador."); }
+        using var process = StartProcess(startInfo);
         using var registration = ct.Register(() => TryKill(process));
         var outputTask = process.StandardOutput.ReadToEndAsync();
         var errorTask = process.StandardError.ReadToEndAsync();
@@ -182,5 +176,12 @@ public static class Mp4Exporter
     private static void TryKill(Process process)
     {
         try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+    }
+
+    private static Process StartProcess(ProcessStartInfo startInfo)
+    {
+        try { return FfmpegProcess.Start(startInfo); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        { throw new ExportException("Não foi possível iniciar o exportador."); }
     }
 }

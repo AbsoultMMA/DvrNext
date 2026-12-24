@@ -1,5 +1,6 @@
 using System.Text;
 using System.Xml.Linq;
+using DvrNext.Core;
 using Microsoft.Win32;
 
 namespace DvrNext.App.Services;
@@ -51,7 +52,7 @@ public sealed class StartupService
                 return File.Exists(LaunchAgentPath) && PlistMatches(LaunchAgentPath, executable, database);
             return false;
         }
-        catch { return false; }
+        catch (Exception ex) { AppLog.Warn("Não foi possível consultar a inicialização automática.", ex); return false; }
     }
 
     public void SetEnabled(bool enabled, string executable, string database)

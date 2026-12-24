@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -14,11 +16,12 @@ namespace DvrNext.App.ViewModels;
 /// <summary>Estado principal da janela: cadastro, navegação, mosaico ao vivo, preferências e diálogos.</summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
 {
-    public const string Version = "0.33.0";
+    public const string Version = "0.33.1";
     private readonly AppOptions _options;
     private readonly IFilePickerService _filePicker;
     private readonly StartupService _startup;
     private readonly DeviceSessionManager _manager;
+    private readonly SleepInhibitor _sleepInhibitor;
     private readonly string _executablePath;
     private readonly string _ffmpegPath;
     private readonly string _ffprobePath;
@@ -83,6 +86,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     [ObservableProperty] private bool _optionRestore = true;
     [ObservableProperty] private bool _optionStartup;
+    [ObservableProperty] private bool _optionAutoReopen;
+    [ObservableProperty] private bool _optionPreventSleep = true;
     [ObservableProperty] private bool _optionGpu = true;
     [ObservableProperty] private bool _optionShowCameraName = true;
     [ObservableProperty] private int _optionThemeIndex;
@@ -164,23 +169,30 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     private static double ClampPanelWidth(double width) => double.IsFinite(width) ? Math.Clamp(width, 160, 460) : 224;
 
-    public MainWindowViewModel(AppOptions options, IFilePickerService filePicker, StartupService? startup = null, IChannelProbe? channelProbe = null, CameraPhotoService? photoService = null)
+    public MainWindowViewModel(AppOptions options, IFilePickerService filePicker, StartupService? startup = null, IChannelProbe? channelProbe = null, CameraPhotoService? photoService = null, LiveStreamPolicy? livePolicy = null, ISleepInhibitorBackend? sleepBackend = null)
     {
         _options = options;
         _filePicker = filePicker;
         _startup = startup ?? new StartupService();
         _photoService = photoService ?? new CameraPhotoService(new PngPhotoWriter());
         _manager = new DeviceSessionManager(GetPassword);
+        _sleepInhibitor = new SleepInhibitor(sleepBackend);
         _manager.StateChanged += OnManagerStateChanged;
         _manager.ChannelsDiscovered += OnManagerChannelsDiscovered;
         try { _ffmpegPath = FfmpegLocator.FindFfmpeg(); _ffprobePath = FfmpegLocator.FindFfprobe(); }
-        catch (Exception ex) { _mediaError = ex.Message; _ffmpegPath = ""; _ffprobePath = ""; }
+        catch (Exception ex) { _mediaError = ex.Message; _ffmpegPath = ""; _ffprobePath = ""; AppLog.Warn("Não foi possível localizar FFmpeg/ffprobe.", ex); }
         _executablePath = ResolveExecutablePath();
         _channelProbe = channelProbe ?? new RtspChannelProbe(GetPassword, () => _ffmpegPath, options.RtspPort);
         for (var i = 0; i < Layouts.Counts.Length; i++) LayoutPresets.Add(new LayoutPresetViewModel(i, ChooseLayout));
         LayoutPresets[1].IsSelected = true;
-        var context = new LiveStreamContext(_manager, GetPassword, () => _ffmpegPath, () => _gpuEnabled, _options.RtspPort);
-        for (var i = 0; i < Layouts.Capacity; i++) Slots.Add(new LiveSlotViewModel(i, context));
+        var context = new LiveStreamContext(_manager, GetPassword, () => _ffmpegPath, () => _gpuEnabled, _options.RtspPort, livePolicy, IsChannelRegistered);
+        for (var i = 0; i < Layouts.Capacity; i++)
+        {
+            var slot = new LiveSlotViewModel(i, context);
+            slot.PictureAvailable += OnSlotPictureAvailable;
+            slot.PropertyChanged += OnSlotPropertyChanged;
+            Slots.Add(slot);
+        }
         DeviceDialog = new DeviceFormViewModel(this);
         ImportDialog = new ImportDialogViewModel(this);
         Playback = new PlaybackViewModel(GetPassword, _ffmpegPath, _ffprobePath, (name, path) => _filePicker.PickSaveMp4Async(name, path), () => _gpuEnabled, _options.RtspPort);
@@ -215,6 +227,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             CustomColumns = Math.Clamp(_preferences.View.CustomColumns, 1, 8);
             CustomRows = Math.Clamp(_preferences.View.CustomRows, 1, 8);
             OptionRestore = _preferences.Restore;
+            OptionAutoReopen = _preferences.AutoReopen;
+            OptionPreventSleep = _preferences.PreventSleep;
             OptionGpu = _preferences.Gpu;
             OptionShowCameraName = _preferences.View.ShowCameraName;
             ApplyCameraNameOption();
@@ -226,12 +240,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             RefreshDevices(null);
             Playback.UpdateDevices(_allDevices);
             if (_preferences.Restore && !_options.SkipRestore) RestoreView(_preferences.View);
+            UpdateSleepInhibition();
             Busy = false;
         }
         catch (Exception ex)
         {
             InitializationError = ex.Message;
             Status = $"Não foi possível abrir o cadastro local: {ex.Message}";
+            AppLog.Error("Não foi possível inicializar o cadastro local.", ex);
             Busy = false;
         }
         finally { IsInitialized = true; }
@@ -243,14 +259,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         Preferences preferences;
         var status = "Cadastro local pronto.";
         try { preferences = Preferences.Parse(store.GetSetting("preferences")); }
-        catch { preferences = new Preferences(); status = "As preferências salvas são inválidas; usando os padrões."; }
+        catch (Exception ex) { preferences = new Preferences(); status = "As preferências salvas são inválidas; usando os padrões."; AppLog.Warn("As preferências salvas são inválidas; usando os padrões.", ex); }
         return (preferences, store.List(), status);
     }
 
     private bool TryStartupEnabled()
     {
         try { return _startup.IsEnabled(_executablePath, _options.DatabasePath); }
-        catch { return false; }
+        catch (Exception ex) { AppLog.Warn("Não foi possível consultar a inicialização automática.", ex); return false; }
     }
 
     public string? GetPassword(long id)
@@ -260,6 +276,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     }
 
     public Device? FindDevice(long id) => _allDevices.FirstOrDefault(d => d.Id == id);
+    private bool IsChannelRegistered(long id, ushort channel) =>
+        _allDevices.Any(d => d.Id == id && d.Config.Channels.Any(c => c.Number == channel));
 
     // ---------- Cadastro / dispositivos ----------
 
@@ -401,7 +419,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         {
             var channels = _discovered.TryGetValue(row.Id, out var live) && live.Count > 0 ? live : row.Device.Config.Channels;
             _pendingBulk = null;
-            FillLayout(row.Device, channels, LayoutSize);
+            if (HasSlotsForDevice(row.Id)) ResumeStoppedSlotsForDevice(row.Id);
+            else FillLayout(row.Device, channels, LayoutSize);
             if (channels.Count > 0) await StartChannelScanAsync(row.Id, channels, LayoutSize);
             return;
         }
@@ -571,7 +590,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
                     ChannelProbeResult result;
                     try { result = await _channelProbe.ProbeAsync(device, channel, cts.Token); }
                     catch (OperationCanceledException) { return; }
-                    catch (Exception ex) { result = ChannelProbeResult.Failure(DeviceSessionManager.Friendly(ex)); }
+                    catch (Exception ex) { AppLog.Warn("Falha inesperada ao verificar um canal.", ex); result = ChannelProbeResult.Failure(DeviceSessionManager.Friendly(ex)); }
                     if (cts.IsCancellationRequested) return;
                     lock (_scanGate) _channelHealth[(deviceId, channel.Number)] = result;
                     lock (state)
@@ -623,12 +642,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
                 var latest = _allDevices.FirstOrDefault(d => d.Id == deviceId) ?? device;
                 ApplyScanResultsToLayout(deviceId, latest, working, limit, layoutBeforeScan);
             }
+            if (FindRow(deviceId)?.State == DeviceConnectionState.Online)
+                ResumeStoppedSlotsForDevice(deviceId, workingSet);
             var name = FindRow(deviceId)?.Name ?? device.Config.Name;
             Status = $"{name}: {state.Ok} de {state.Total} canais funcionando.";
             RaiseChannelScanUi();
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { Status = $"Falha ao verificar canais: {ex.Message}"; }
+        catch (Exception ex) { Status = $"Falha ao verificar canais: {ex.Message}"; AppLog.Warn("Falha ao verificar canais.", ex); }
         finally
         {
             state.Running = false;
@@ -652,7 +673,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             CancelChannelScan(row.Id);
             return;
         }
-        if (_discovered.TryGetValue(row.Id, out var discovered) && discovered.Count > 0)
+        if (row.State != DeviceConnectionState.Error && _discovered.TryGetValue(row.Id, out var discovered) && discovered.Count > 0)
         {
             await StartChannelScanAsync(row.Id, discovered, LayoutSize);
             return;
@@ -676,6 +697,37 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             else if (slot < Layouts.Capacity && _slotStates[slot].IsAssigned) CloseSlotInternal(slot);
         }
         RaiseLiveDerived();
+    }
+
+    private bool HasSlotsForDevice(long deviceId) =>
+        _slotStates.Any(state => state.Binding?.Device == deviceId);
+
+    /// <summary>Depois de um login bem-sucedido, religa apenas os tiles parados por autenticação, mantendo troca e qualidade.</summary>
+    private bool ResumeStoppedSlotsForDevice(long deviceId, IReadOnlySet<ushort>? onlyChannels = null)
+    {
+        var device = _allDevices.FirstOrDefault(d => d.Id == deviceId);
+        if (device is null) return false;
+        var started = false;
+        for (var i = 0; i < LayoutSize && i < Layouts.Capacity; i++)
+        {
+            var state = _slotStates[i];
+            if (state.Binding is not { } binding || binding.Device != deviceId) continue;
+            if (Slots[i].IsStreaming || !Slots[i].IsAssigned) continue;
+            if (onlyChannels is not null && !onlyChannels.Contains(binding.Channel)) continue;
+            if (device.Config.Channels.All(c => c.Number != binding.Channel)) continue;
+            var mode = state.QualityOverride ?? EffectiveQuality;
+            state.SetQuality(mode);
+            Slots[i].Start(device, binding, state.Mode, state.Generation);
+            started = true;
+        }
+        if (started) RaiseLiveDerived();
+        return started;
+    }
+
+    private void OnSlotPictureAvailable(LiveSlotViewModel slot)
+    {
+        if (slot.Index < 0 || slot.Index >= _slotStates.Length) return;
+        if (_slotStates[slot.Index].Binding is { } binding) ResumeStoppedSlotsForDevice(binding.Device);
     }
 
     private void AssignSlotInternal(Device device, ushort channelNumber, int slot, QualityMode? qualityOverride = null)
@@ -1081,6 +1133,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     partial void OnIsTvModeChanged(bool value)
     {
         foreach (var slot in Slots) slot.IsTvMode = value;
+        UpdateSleepInhibition();
         if (!value) return;
         IsLayoutChooserOpen = false;
         TileExpanded = false;
@@ -1088,6 +1141,46 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     }
 
     partial void OnOptionShowCameraNameChanged(bool value) => ApplyCameraNameOption();
+
+    private void OnSlotPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(LiveSlotViewModel.IsStreaming) or nameof(LiveSlotViewModel.IsAssigned))
+            UpdateSleepInhibition();
+    }
+
+    /// <summary>Mantém o PC acordado enquanto alguma câmera do layout está aberta, mesmo reconectando; tela só no modo TV.</summary>
+    private void UpdateSleepInhibition()
+    {
+        var active = _preferences.PreventSleep && Slots.Any(s => s.IsAssigned && s.IsStreaming && s.Index < LayoutSize);
+        _sleepInhibitor.Update(active, active && IsTvMode);
+    }
+
+    /// <summary>Linha de saúde periódica (uma por hora no app): memória, handles, FFmpeg e câmeras com imagem.</summary>
+    public string BuildHealthLine()
+    {
+        long memory = 0; var handles = 0;
+        try { using var process = Process.GetCurrentProcess(); memory = process.WorkingSet64; handles = process.HandleCount; } catch { }
+        var ffmpeg = FfmpegProcess.ActiveCount;
+        var withImage = Slots.Count(s => s.IsAssigned && s.IsPlaying && s.Index < LayoutSize);
+        return $"Saúde: memória {memory / (1024d * 1024d):0.0} MB, handles {handles}, processos FFmpeg {ffmpeg}, câmeras com imagem {withImage}/{ActiveVideos}";
+    }
+
+    [RelayCommand]
+    private void OpenLogsFolder()
+    {
+        try
+        {
+            var directory = AppLog.DirectoryForDatabase(_options.DatabasePath);
+            Directory.CreateDirectory(directory);
+            _filePicker.OpenFolder(directory);
+            OptionsMessage = "Pasta de registros aberta.";
+        }
+        catch (Exception ex)
+        {
+            OptionsMessage = $"Não foi possível abrir a pasta de registros: {ex.Message}";
+            AppLog.Warn("Não foi possível abrir a pasta de registros.", ex);
+        }
+    }
 
     private void ApplyCameraNameOption()
     {
@@ -1135,8 +1228,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             SelectedStreamTechnical = slot.TechnicalDetails.Length > 0 ? slot.TechnicalDetails : "Aguardando estatísticas do FFmpeg…";
             return;
         }
-        var semSinal = slot.Status.StartsWith("Sem sinal", StringComparison.Ordinal) || slot.Status.StartsWith("Vídeo indisponível", StringComparison.Ordinal);
-        SelectedStreamState = semSinal ? "Sem sinal" : "Conectando";
+        SelectedStreamState = slot.ConnectionState == LiveSlotConnectionState.NoSignal ? "Sem sinal" : "Conectando";
         SelectedStreamTechnical = slot.Status.Length > 0 ? slot.Status : "Aguardando conexão…";
     }
 
@@ -1208,7 +1300,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [RelayCommand]
     private void SaveOptions()
     {
-        var next = new Preferences { Restore = OptionRestore, Startup = StartupSupported && OptionStartup, Gpu = OptionGpu, Theme = ThemeName(OptionThemeIndex), View = SnapshotView() };
+        var next = new Preferences { Restore = OptionRestore, Startup = StartupSupported && OptionStartup, Gpu = OptionGpu, Theme = ThemeName(OptionThemeIndex), View = SnapshotView(), AutoReopen = OptionAutoReopen, PreventSleep = OptionPreventSleep };
         try
         {
             var oldStartup = StartupSupported && TryStartupEnabled();
@@ -1227,9 +1319,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             _preferences = next;
             ApplyGpu(next.Gpu);
             ApplyTheme();
+            UpdateSleepInhibition();
             OptionsMessage = "Opções salvas. A visualização atual será lembrada ao fechar.";
         }
-        catch (Exception ex) { OptionsMessage = $"Não foi possível salvar as opções: {ex.Message}"; }
+        catch (Exception ex) { OptionsMessage = $"Não foi possível salvar as opções: {ex.Message}"; AppLog.Warn("Não foi possível salvar as opções.", ex); }
     }
 
     private void ApplyGpu(bool enabled)
@@ -1327,7 +1420,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             Playback.UpdateDevices(_allDevices);
             Status = "Dispositivo excluído do cadastro.";
         }
-        catch (Exception ex) { Status = FriendlyStorage(ex); }
+        catch (Exception ex) { Status = FriendlyStorage(ex); AppLog.Warn("Não foi possível excluir o dispositivo do cadastro.", ex); }
         finally { Busy = false; }
     }
 
@@ -1337,7 +1430,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     {
         CancelChannelScan(id);
         try { await _manager.DisconnectAsync(id); }
-        catch (Exception ex) { Status = $"Não foi possível desconectar: {ex.Message}"; }
+        catch (Exception ex) { Status = $"Não foi possível desconectar: {ex.Message}"; AppLog.Warn("Não foi possível desconectar o dispositivo.", ex); }
     }
 
     public async Task SaveDeviceAsync(long? editId, NewDevice device)
@@ -1363,7 +1456,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             Playback.UpdateDevices(_allDevices);
             Status = $"{count} dispositivo(s) salvo(s).";
         }
-        catch (Exception ex) { Status = FriendlyStorage(ex); }
+        catch (Exception ex) { Status = FriendlyStorage(ex); AppLog.Warn("Não foi possível salvar o dispositivo no cadastro.", ex); }
         finally { Busy = false; }
     }
 
@@ -1403,7 +1496,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             ImportDialog.Close();
             Status = $"{count} dispositivo(s) salvo(s).";
         }
-        catch (Exception ex) { Status = FriendlyStorage(ex); }
+        catch (Exception ex) { Status = FriendlyStorage(ex); AppLog.Warn("Não foi possível importar o cadastro.", ex); }
         finally { Busy = false; }
     }
 
@@ -1424,9 +1517,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
 
     private void ApplyDeviceState(DeviceStateChange change)
     {
+        var hadPrevious = _states.TryGetValue(change.Id, out var previous);
+        var changed = !hadPrevious || previous.State != change.State || !string.Equals(previous.Message, change.Message, StringComparison.Ordinal);
         _states[change.Id] = (change.State, change.Message);
         var row = Devices.FirstOrDefault(r => r.Id == change.Id);
         row?.ApplyState(change.State, change.Message);
+        if (changed)
+        {
+            var name = row?.Name ?? _allDevices.FirstOrDefault(d => d.Id == change.Id)?.Config.Name ?? $"#{change.Id}";
+            AppLog.Info($"Dispositivo '{name}' (id {change.Id}): estado {change.State} — {change.Message}");
+        }
         if (change.State is DeviceConnectionState.Error or DeviceConnectionState.Offline && _pendingBulk is { } pending && pending.DeviceId == change.Id)
             _pendingBulk = null;
         if (SelectedRow?.Id == change.Id) ConnectionMessage = change.Message;
@@ -1448,14 +1548,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             RefreshDevices(selected);
             Playback.UpdateDevices(_allDevices);
         }
-        catch (Exception ex) { Status = $"Não foi possível sincronizar canais: {ex.Message}"; }
+        catch (Exception ex) { Status = $"Não foi possível sincronizar canais: {ex.Message}"; AppLog.Warn("Não foi possível sincronizar canais.", ex); }
         var autoFill = _pendingBulk is { } pending && pending.DeviceId == id ? pending.Limit : (int?)null;
         if (autoFill is not null) _pendingBulk = null;
-        if (autoFill is { } limit)
+        var device = _allDevices.FirstOrDefault(d => d.Id == id);
+        if (autoFill is { } limit && device is not null && !HasSlotsForDevice(id))
         {
-            var device = _allDevices.FirstOrDefault(d => d.Id == id);
-            if (device is not null) FillLayout(device, channels, limit);
+            FillLayout(device, channels, limit);
         }
+        ResumeStoppedSlotsForDevice(id);
         if (autoFill is not null || SelectedRow?.Id == id)
             await StartChannelScanAsync(id, channels, autoFill);
     }
@@ -1467,13 +1568,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         CancelPhotoMessage();
         try
         {
-            var next = new Preferences { Restore = _preferences.Restore, Startup = _preferences.Startup, Gpu = _preferences.Gpu, Theme = _preferences.Theme, View = SnapshotView() };
+            var next = new Preferences { Restore = _preferences.Restore, Startup = _preferences.Startup, AutoReopen = _preferences.AutoReopen, PreventSleep = _preferences.PreventSleep, Gpu = _preferences.Gpu, Theme = _preferences.Theme, View = SnapshotView() };
             using var store = DvrNextStore.Open(_options.DatabasePath);
             store.SetSetting("preferences", next.Serialize());
         }
-        catch { }
+        catch (Exception ex) { AppLog.Warn("Não foi possível salvar as preferências ao fechar.", ex); }
         CancelAllChannelScans();
         foreach (var slot in Slots) slot.CancelStreaming();
+        _sleepInhibitor.Dispose();
         _ = Playback.DisposeAsync().AsTask();
         _ = _manager.DisposeAsync().AsTask();
     }
@@ -1482,7 +1584,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     {
         CancelPhotoMessage();
         CancelAllChannelScans();
-        foreach (var slot in Slots) slot.Dispose();
+        foreach (var slot in Slots) { slot.PropertyChanged -= OnSlotPropertyChanged; slot.Dispose(); }
+        _sleepInhibitor.Dispose();
         await _manager.DisposeAsync().ConfigureAwait(false);
         await Playback.DisposeAsync().ConfigureAwait(false);
     }

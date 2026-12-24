@@ -3,6 +3,16 @@
 O DvrNext segue [SemVer](https://semver.org/lang/pt-BR/) (`MAJOR.MINOR.PATCH`). A versão fica em
 `src/DvrNext.App/DvrNext.App.csproj` e em `MainWindowViewModel.Version`; cada release recebe uma tag `vX.Y.Z`.
 
+## 0.33.1 — 2026-12-23
+
+### Correções
+- **Data da foto na Reprodução**: `TryGetPhotoTimestamp` (usado por `CapturePhoto`) usa a data de `_search.Start` com `Clock`, não mais o campo `Date` do calendário, que pode mudar sem uma nova busca. A hora do computador continua valendo apenas para fotos ao vivo.
+- **Gravações que atravessam a meia-noite**: `HandleFound` recorta cada gravação a `search.Start`–`search.End` — os mesmos limites usados nos segmentos — antes de comparar os segundos para abrir com `initialSecond`. A gravação de 25/10 23:30–26/10 00:30 abre em 00:15 às 00:20 e em 00:25 às 10:05 (aviso de última gravação); a de 26/10 23:30–27/10 00:30 abre em 23:45 às 23:50. A busca normal continua começando do início.
+- **Etiqueta em grades densas**: com `IsCompact`, a etiqueta do tile mostra só o nome da câmera, sem o nome do DVR; nas demais grades mantém “DVR · Câmera”. A dica do mouse e a barra inferior continuam com o título completo.
+
+### Testes
+- 95 testes passando. O teste de timestamp da foto busca um dia de verdade, altera `Date` sem nova busca e confere que a foto mantém o dia pesquisado. Três casos novos cobrem as gravações que atravessam a meia-noite (início e aviso) e um teste novo cobre a etiqueta compacta e a preservação do título completo. Os testes novos falharam antes das correções.
+
 ## 0.33.0 — 2026-12-23
 
 ### Novidades

@@ -153,7 +153,7 @@ public sealed partial class DeviceFormViewModel : ObservableObject
         if (password.Length == 0 && EditId is { } existingId)
         {
             try { password = _owner.GetPassword(existingId) ?? ""; }
-            catch (Exception ex) { ProbeMessage = $"Falha no teste: {DeviceSessionManager.Friendly(ex)}"; return; }
+            catch (Exception ex) { AppLog.Warn("Não foi possível ler a senha do dispositivo para o teste.", ex); ProbeMessage = $"Falha no teste: {DeviceSessionManager.Friendly(ex)}"; return; }
         }
         var cts = new CancellationTokenSource();
         _probeCts = cts;
@@ -178,6 +178,7 @@ public sealed partial class DeviceFormViewModel : ObservableObject
         catch (Exception ex)
         {
             if (_probeCts != cts || !IsOpen) return;
+            AppLog.Warn("Falha no teste de conexão do dispositivo.", ex);
             TestingDevice = false;
             ProbeMessage = $"Falha no teste: {DeviceSessionManager.Friendly(ex)}";
         }

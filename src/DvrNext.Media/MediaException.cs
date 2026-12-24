@@ -9,6 +9,8 @@ public sealed class VideoPipelineException(VideoFailureKind kind, string message
 {
     public VideoFailureKind Kind { get; } = kind;
     public int ExitCode { get; } = exitCode;
-    public bool Retryable => Kind is not (VideoFailureKind.Authentication or VideoFailureKind.NotFound or VideoFailureKind.Unsupported);
-    public bool SubstreamFallback => Kind is VideoFailureKind.NotFound or VideoFailureKind.Unsupported;
+    public bool Retryable => Kind is not VideoFailureKind.Authentication;
+    /// <summary>Falha que tenta o substream e, nele, usa a espera lenta em vez de encerrar o tile.</summary>
+    public bool SlowRetry => Kind is VideoFailureKind.NotFound or VideoFailureKind.Unsupported;
+    public bool SubstreamFallback => SlowRetry;
 }

@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
+using DvrNext.Core;
 
 namespace DvrNext.Media;
 
@@ -133,7 +134,10 @@ public sealed class RtspCountingProxy : IAsyncDisposable
                 linked.Cancel();
                 try { await Task.WhenAll(up, down).ConfigureAwait(false); } catch { }
             }
-            catch { }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                AppLog.Warn("Falha inesperada no proxy RTSP de medição de bitrate.", ex);
+            }
         }
     }
 

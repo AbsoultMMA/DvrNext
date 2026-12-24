@@ -37,6 +37,36 @@ public sealed class FakeH264Stream : IAsyncDisposable
         _errorTask = Task.Run(DrainErrorsAsync);
     }
 
+    /// <summary>Codificador H.264 disponível no FFmpeg: libx264 ou, no build LGPL que acompanha o projeto, libopenh264.</summary>
+    public static async Task<string?> FindEncoderAsync(string ffmpegPath, CancellationToken ct = default)
+    {
+        var info = new ProcessStartInfo { FileName = ffmpegPath, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+        info.ArgumentList.Add("-hide_banner"); info.ArgumentList.Add("-encoders");
+        Process? started;
+        try { started = Process.Start(info); }
+        catch (System.ComponentModel.Win32Exception) { return null; }
+        if (started is null) return null;
+        using var process = started;
+        var errors = process.StandardError.ReadToEndAsync(ct);
+        var output = await process.StandardOutput.ReadToEndAsync(ct).ConfigureAwait(false);
+        await errors.ConfigureAwait(false);
+        await process.WaitForExitAsync(ct).ConfigureAwait(false);
+        return new[] { "libx264", "libopenh264" }.FirstOrDefault(name => output.Contains($" {name} ", StringComparison.Ordinal));
+    }
+
+    private static string? _encoder;
+
+    private static async Task<string[]> EncoderArgumentsAsync(string ffmpegPath, CancellationToken ct)
+    {
+        _encoder ??= await FindEncoderAsync(ffmpegPath, ct).ConfigureAwait(false);
+        return _encoder switch
+        {
+            "libx264" => ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-profile:v", "baseline", "-keyint_min", (FrameRate * 2).ToString(), "-sc_threshold", "0"],
+            "libopenh264" => ["-c:v", "libopenh264"],
+            _ => throw new InvalidOperationException("O FFmpeg do FakeDvr não foi encontrado ou não tem libx264 nem libopenh264."),
+        };
+    }
+
     public static async Task<FakeH264Stream> StartAsync(int channel, int subtype, string ffmpegPath, CancellationToken ct)
     {
         var width = subtype == 0 ? 640 : 320;
@@ -51,18 +81,18 @@ public sealed class FakeH264Stream : IAsyncDisposable
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-        foreach (var arg in new[]
-        {
+        string[] arguments =
+        [
             "-hide_banner", "-loglevel", "error",
             "-f", "rawvideo", "-pix_fmt", "bgra", "-s", $"{width}x{height}", "-r", FrameRate.ToString(),
             "-i", "pipe:0",
-            "-an", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-            "-pix_fmt", "yuv420p", "-profile:v", "baseline",
-            "-g", (FrameRate * 2).ToString(), "-keyint_min", (FrameRate * 2).ToString(), "-sc_threshold", "0",
+            "-an", .. await EncoderArgumentsAsync(ffmpegPath, ct).ConfigureAwait(false),
+            "-pix_fmt", "yuv420p", "-g", (FrameRate * 2).ToString(),
             "-b:v", $"{bitrate}k", "-maxrate", $"{bitrate}k", "-bufsize", $"{bitrate * 2}k",
             "-bsf:v", "h264_metadata=aud=insert",
             "-f", "h264", "pipe:1",
-        }) start.ArgumentList.Add(arg);
+        ];
+        foreach (var arg in arguments) start.ArgumentList.Add(arg);
         var process = new Process { StartInfo = start };
         if (!process.Start()) throw new InvalidOperationException("Não foi possível iniciar o FFmpeg do FakeDvr.");
         var result = new FakeH264Stream(process, channel, width, height);

@@ -349,6 +349,8 @@
                 <TextBlock Text="Reabre o layout e as câmeras ao iniciar o DvrNext." Classes="label" TextWrapping="Wrap" Margin="28,0,0,0" />
                 <CheckBox Content="{Binding StartupTitle}" IsChecked="{Binding OptionStartup, Mode=TwoWay}" IsVisible="{Binding StartupSupported}" />
                 <TextBlock Text="{Binding StartupDescription}" Classes="label" TextWrapping="Wrap" Margin="28,0,0,0" IsVisible="{Binding StartupSupported}" />
+                <CheckBox Content="Reabrir automaticamente se fechar com erro" IsChecked="{Binding OptionAutoReopen, Mode=TwoWay}" AutomationProperties.Name="Reabrir automaticamente se fechar com erro" ToolTip.Tip="Se o aplicativo fechar com erro, um supervisor leve o reabre após 5 segundos, até 5 vezes em 10 minutos" />
+                <TextBlock Text="Um supervisor leve reabre o app após 5 segundos em caso de saída com erro, até 5 vezes em 10 minutos. Vale na próxima abertura." Classes="label" TextWrapping="Wrap" Margin="28,0,0,0" />
                 <Rectangle Classes="divider" Margin="0,8" />
                 <TextBlock Text="Aparência" Classes="sectionTitle" />
                 <Grid ColumnDefinitions="Auto,*" Margin="28,0,0,0">
@@ -362,9 +364,14 @@
                 <TextBlock Text="Vídeo" Classes="sectionTitle" />
                 <CheckBox Content="Ativar aceleração por GPU" IsChecked="{Binding OptionGpu, Mode=TwoWay}" />
                 <TextBlock Text="{Binding GpuDescription}" Classes="label" TextWrapping="Wrap" Margin="28,0,0,0" />
+                <CheckBox Content="Impedir que o PC durma durante o vídeo ao vivo" IsChecked="{Binding OptionPreventSleep, Mode=TwoWay}" AutomationProperties.Name="Impedir que o PC durma durante o vídeo ao vivo" ToolTip.Tip="Mantém o sistema ativo enquanto houver câmera aberta, mesmo reconectando; no modo TV a tela também permanece acesa" />
+                <TextBlock Text="Vale enquanto houver câmera aberta na Visualização, mesmo que ela esteja reconectando. No modo TV a tela também permanece acesa; fora dele apenas o sono do sistema é impedido." Classes="label" TextWrapping="Wrap" Margin="28,0,0,0" />
                 <TextBlock Text="Qualidade padrão: SD (substream), HD (até 720p), HD+ (até 1080p) ou Auto (HD+ para 1 câmera, HD até 4, SD acima). O seletor no cabeçalho da Visualização aplica na hora." Classes="label" TextWrapping="Wrap" Margin="28,4,0,0" />
                 <Rectangle Classes="divider" Margin="0,8" />
                 <TextBlock Text="{Binding VersionNote}" Classes="label" TextWrapping="Wrap" />
+                <TextBlock Text="Diagnóstico" Classes="sectionTitle" />
+                <Button Classes="action" Content="Abrir pasta de registros" Command="{Binding OpenLogsFolderCommand}" HorizontalAlignment="Left" ToolTip.Tip="Abre a pasta logs ao lado do banco em uso" AutomationProperties.Name="Abrir pasta de registros" />
+                <TextBlock Text="Os registros ficam na subpasta logs ao lado do banco em uso, em um arquivo por dia, sem senhas ou usuários." Classes="label" TextWrapping="Wrap" Margin="0,0,0,0" />
                 <Border Background="{DynamicResource DvrPaneBrush}" CornerRadius="6" Padding="12,8">
                   <TextBlock Classes="label" Text="Interface com FluentAvaloniaUI 3.1 · Avalonia 12 · .NET 10" />
                 </Border>

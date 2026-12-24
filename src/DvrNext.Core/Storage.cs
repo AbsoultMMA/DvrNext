@@ -65,6 +65,23 @@ public sealed class DvrNextStore : IDisposable
         return new DvrNextStore(connection, protector);
     }
 
+    /// <summary>Leitura leve e sem efeitos colaterais usada pelo supervisor antes de abrir a interface. Não cria o banco.</summary>
+    public static Preferences? TryReadPreferences(string databasePath)
+    {
+        try
+        {
+            var full = Path.GetFullPath(databasePath);
+            if (!File.Exists(full)) return null;
+            var builder = new SqliteConnectionStringBuilder { DataSource = full, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 1 };
+            using var connection = new SqliteConnection(builder.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT value FROM app_settings WHERE key = 'preferences'";
+            return Preferences.Parse(command.ExecuteScalar() as string);
+        }
+        catch { return null; }
+    }
+
     private static void Initialize(SqliteConnection connection)
     {
         Execute(connection, null, "PRAGMA foreign_keys = ON;");

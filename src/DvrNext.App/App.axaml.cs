@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using System.Runtime.InteropServices;
 using System.Text;
 using DvrNext.App.Services;
@@ -24,6 +25,8 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            ProcessCrashLogging.InstallProcessWide();
+            CrashLogging.InstallUi();
             AppOptions options;
             try { options = AppOptions.Parse(desktop.Args ?? []); }
             catch (Exception ex)
@@ -63,11 +66,16 @@ public partial class App : Application
             var guard = SingleInstanceGuard.TryAcquire(options.DatabasePath);
             if (guard is null)
             {
-                desktop.MainWindow = MessageWindow("O DvrNext já está aberto para este banco de dados.");
+                AppLog.Info("O DvrNext já está aberto para este banco de dados; encerrando com código 0.");
+                if (options.SmokeTest || options.ScreenshotPath is not null)
+                    Dispatcher.UIThread.Post(() => desktop.Shutdown(0));
+                else
+                    desktop.MainWindow = MessageWindow("O DvrNext já está aberto para este banco de dados.");
                 base.OnFrameworkInitializationCompleted();
                 return;
             }
-            desktop.Exit += (_, _) => guard.Dispose();
+            HealthMonitor? health = null;
+            desktop.Exit += (_, _) => { health?.Dispose(); guard.Dispose(); };
             var picker = new FilePickerService();
             var viewModel = new MainWindowViewModel(options, picker);
             var window = new MainWindow { DataContext = viewModel };
@@ -75,11 +83,13 @@ public partial class App : Application
             picker.Attach(window);
             desktop.MainWindow = window;
             var shutDown = false;
-            window.Closing += (_, _) => { if (shutDown) return; shutDown = true; viewModel.Shutdown(); guard.Dispose(); };
+            window.Closing += (_, _) => { if (shutDown) return; shutDown = true; health?.Dispose(); viewModel.Shutdown(); guard.Dispose(); };
             window.Opened += async (_, _) =>
             {
                 await viewModel.InitializeAsync();
                 if (migrationNotice is not null) viewModel.Status = migrationNotice;
+                health = new HealthMonitor(TimeSpan.FromHours(1), viewModel.BuildHealthLine);
+                health.Start();
                 await RunAutomationAsync(desktop, window, viewModel, options);
             };
         }
@@ -116,6 +126,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             Console.Error.WriteLine($"DvrNext automation: {ex}");
+            AppLog.Error("Falha na automação de QA do DvrNext.", ex);
             try { desktop.Shutdown(3); } catch { }
         }
     }

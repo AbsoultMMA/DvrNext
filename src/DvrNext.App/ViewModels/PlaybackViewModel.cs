@@ -243,6 +243,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
+                AppLog.Warn("Falha ao buscar gravações no DVR.", ex);
                 var message = ex is ProtocolException or InvalidOperationException ? ex.Message : $"Não foi possível buscar gravações: {ex.Message}";
                 await UiDispatch.InvokeAsync(() =>
                 {
@@ -269,42 +270,49 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     {
         _search = search; _records = records;
         var startSecond = search.Start.Second(); var endSecond = search.End.Second(); var span = Math.Max(1, endSecond - startSecond);
+        var clipped = records
+            .Select(record =>
+            {
+                var start = record.Start < search.Start ? search.Start : record.Start;
+                var end = record.End > search.End ? search.End : record.End;
+                return (Record: record, Start: start, End: end);
+            })
+            .Where(interval => interval.Start < interval.End)
+            .ToList();
         var segments = new List<TimelineSegment>();
-        foreach (var record in records)
+        foreach (var interval in clipped)
         {
-            var start = record.Start < search.Start ? search.Start : record.Start;
-            var end = record.End > search.End ? search.End : record.End;
-            var relStart = (start.Second() - startSecond) / (double)span;
-            var relEnd = (end.Second() - startSecond) / (double)span;
-            var kind = record.Kind.Contains("Motion", StringComparison.Ordinal) ? 2 : record.Kind.Contains("Alarm", StringComparison.Ordinal) ? 1 : 0;
+            var relStart = (interval.Start.Second() - startSecond) / (double)span;
+            var relEnd = (interval.End.Second() - startSecond) / (double)span;
+            var kind = interval.Record.Kind.Contains("Motion", StringComparison.Ordinal) ? 2 : interval.Record.Kind.Contains("Alarm", StringComparison.Ordinal) ? 1 : 0;
             segments.Add(new TimelineSegment(relStart, relEnd, kind, 0));
         }
         Segments = segments;
         Names = [FindChannelName(search.Device, search.Channel)];
         RangeStart = search.Start.Value[11..]; RangeEnd = search.End.Value[11..];
-        IsBusy = false; IsReady = records.Count > 0;
-        if (records.Count == 0) { Message = "Nenhuma gravação neste período."; return; }
+        IsBusy = false; IsReady = clipped.Count > 0;
+        if (clipped.Count == 0) { Message = "Nenhuma gravação neste período."; return; }
         if (initialSecond is not { } preferred)
         {
-            Message = $"{records.Count} intervalos encontrados. Abrindo gravação…";
+            Message = $"{clipped.Count} intervalos encontrados. Abrindo gravação…";
             SeekInternal(0, false);
             return;
         }
         var target = Math.Clamp(preferred, startSecond, endSecond);
         var notice = "";
         int seekSecond;
-        if (records.Any(r => r.Start.Second() <= target && r.End.Second() > target)) seekSecond = target;
+        if (clipped.Any(interval => interval.Start.Second() <= target && interval.End.Second() > target)) seekSecond = target;
         else
         {
-            var next = records.Where(r => r.Start.Second() > target).OrderBy(r => r.Start.Second()).FirstOrDefault();
-            if (next is not null)
+            var next = clipped.Where(interval => interval.Start.Second() > target).OrderBy(interval => interval.Start.Second()).FirstOrDefault();
+            if (next.Record is not null)
             {
                 seekSecond = next.Start.Second();
                 notice = "Sem gravação nesse horário. Abrindo a próxima gravação do dia.";
             }
             else
             {
-                var last = records.OrderBy(r => r.End.Second()).ThenBy(r => r.Start.Second()).Last();
+                var last = clipped.OrderBy(interval => interval.End.Second()).ThenBy(interval => interval.Start.Second()).Last();
                 seekSecond = Math.Max(last.Start.Second(), last.End.Second() - 300);
                 notice = "Sem gravação nesse horário. Abrindo o final da última gravação do dia.";
             }
@@ -390,6 +398,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
+            AppLog.Warn("Falha ao reproduzir a gravação.", ex);
             var message = ex is VideoPipelineException or MediaException or InvalidOperationException ? ex.Message : "Falha ao reproduzir a gravação.";
             await UiDispatch.InvokeAsync(() =>
             {
@@ -471,8 +480,11 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     }
 
     /// <summary>Horário exibido na reprodução: data e relógio da gravação, nunca a hora do computador.</summary>
-    public bool TryGetPhotoTimestamp(out DateTime timestamp) =>
-        DateTime.TryParseExact($"{Date.Trim()} {Clock.Trim()}", "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out timestamp);
+    public bool TryGetPhotoTimestamp(out DateTime timestamp)
+    {
+        timestamp = default;
+        return _search is { } search && DateTime.TryParseExact($"{search.Start.Value[..10]} {Clock.Trim()}", "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out timestamp);
+    }
 
     /// <summary>Copia o quadro atual na thread da interface e o associa ao dispositivo, câmera e horário exibidos.</summary>
     public CapturedPhoto? CapturePhoto()
@@ -591,6 +603,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
+                AppLog.Warn("Falha ao exportar MP4.", ex);
                 var message = ex is ExportException or ProtocolException or InvalidOperationException or MediaException ? ex.Message : $"Exportação não concluída: {ex.Message}";
                 await UiDispatch.InvokeAsync(() =>
                 {

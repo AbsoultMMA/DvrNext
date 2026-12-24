@@ -11,6 +11,8 @@ public sealed class Preferences
     [JsonPropertyName("gpu")] public bool Gpu { get; set; } = true;
     [JsonPropertyName("theme")] public string Theme { get; set; } = "system";
     [JsonPropertyName("view")] public ViewPreferences View { get; set; } = new();
+    [JsonPropertyName("auto_reopen")] public bool AutoReopen { get; set; }
+    [JsonPropertyName("prevent_sleep")] public bool PreventSleep { get; set; } = true;
 
     public static Preferences Parse(string? json)
     {

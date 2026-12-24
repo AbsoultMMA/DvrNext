@@ -62,6 +62,33 @@ public class MediaTests
         return destination;
     }
 
+    private static int[] ReadFakePids(string executablePath)
+    {
+        var directory = Path.GetDirectoryName(executablePath)!;
+        var pids = new List<int>();
+        foreach (var path in Directory.EnumerateFiles(directory, "live-*.log"))
+        {
+            try
+            {
+                var parts = File.ReadAllText(path).Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 2 && parts[0] == "start" && int.TryParse(parts[1], out var pid)) pids.Add(pid);
+            }
+            catch (IOException) { }
+        }
+        return pids.ToArray();
+    }
+
+    private static bool IsProcessAlive(int pid)
+    {
+        try { using var process = Process.GetProcessById(pid); return !process.HasExited; }
+        catch (ArgumentException) { return false; }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    private static async Task WaitForFakeProcessesToExitAsync(string executablePath, int timeoutMs = 5000)
+    {
+        await WaitUntilAsync(() => ReadFakePids(executablePath).All(pid => !IsProcessAlive(pid)), timeoutMs);
+    }
     private static string SampleEncoder()
     {
         var info = new ProcessStartInfo { FileName = Ffmpeg, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
@@ -385,6 +412,88 @@ public class MediaTests
     }
 
     [Fact]
+    public async Task Player_live_watchdog_kills_stalled_ffmpeg_after_frames_stop()
+    {
+        var fake = CopyFakeFfmpeg("freeze");
+        await using var player = new RtspVideoPlayer(fake, "rtsp://127.0.0.1:1/fake", hardwareDecode: false, playback: false, generation: 1,
+            firstFrameTimeout: TimeSpan.FromSeconds(3), frameTimeout: TimeSpan.FromMilliseconds(250));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        var run = player.RunAsync(cts.Token);
+        await WaitUntilAsync(() => player.DecodedFrames > 0, 3000);
+        var error = await Assert.ThrowsAsync<VideoPipelineException>(() => run);
+        Assert.Equal(VideoFailureKind.Timeout, error.Kind);
+        Assert.Contains("Imagem congelada", error.Message);
+        Assert.Contains("sem quadro novo", error.Message);
+        Assert.True(error.Retryable);
+        await WaitForFakeProcessesToExitAsync(fake);
+    }
+
+    [Fact]
+    public async Task Player_live_watchdog_kills_ffmpeg_when_no_first_frame_arrives()
+    {
+        var fake = CopyFakeFfmpeg("silent");
+        await using var player = new RtspVideoPlayer(fake, "rtsp://127.0.0.1:1/fake", hardwareDecode: false, playback: false, generation: 1,
+            firstFrameTimeout: TimeSpan.FromMilliseconds(250), frameTimeout: TimeSpan.FromSeconds(2));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        var error = await Assert.ThrowsAsync<VideoPipelineException>(() => player.RunAsync(cts.Token));
+        Assert.Equal(VideoFailureKind.Timeout, error.Kind);
+        Assert.Contains("Sem primeiro quadro", error.Message);
+        await WaitForFakeProcessesToExitAsync(fake);
+    }
+
+    [Fact]
+    public async Task Player_live_watchdog_uses_decoded_frames_even_without_screen_drawing()
+    {
+        var fake = CopyFakeFfmpeg("live");
+        await using var player = new RtspVideoPlayer(fake, "rtsp://127.0.0.1:1/fake", hardwareDecode: false, playback: false, generation: 1,
+            firstFrameTimeout: TimeSpan.FromSeconds(2), frameTimeout: TimeSpan.FromSeconds(2));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        var run = player.RunAsync(cts.Token);
+        await Task.Delay(2400);
+        if (run.IsCompleted) await run;
+        Assert.False(run.IsCompleted);
+        Assert.True(player.DecodedFrames >= 5);
+        Assert.True(player.Frames.Peek() is not null);
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        await WaitForFakeProcessesToExitAsync(fake);
+    }
+
+    [Fact]
+    public async Task Playback_player_does_not_use_live_watchdog()
+    {
+        var fake = CopyFakeFfmpeg("freeze");
+        await using var player = new RtspVideoPlayer(fake, "rtsp://127.0.0.1:1/fake", hardwareDecode: false, playback: true, generation: 1);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        var run = player.RunAsync(cts.Token);
+        await WaitUntilAsync(() => player.DecodedFrames > 0, 3000);
+        await Task.Delay(500);
+        Assert.False(run.IsCompleted);
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        await WaitForFakeProcessesToExitAsync(fake);
+    }
+
+    [Fact]
+    public async Task Player_first_frame_watchdog_restarts_when_gpu_falls_back_to_cpu()
+    {
+        var fake = CopyFakeFfmpeg("gpu-slow-fail");
+        PlayerStartedInfo? started = null;
+        await using var player = new RtspVideoPlayer(fake, "rtsp://127.0.0.1:1/fake", hardwareDecode: true, playback: false, generation: 1,
+            hardwareAccelOverride: "vaapi", firstFrameTimeout: TimeSpan.FromMilliseconds(1600), frameTimeout: TimeSpan.FromMilliseconds(1600));
+        player.Started += info => started = info;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var run = player.RunAsync(cts.Token);
+        await WaitUntilAsync(() => player.DecodedFrames > 0, 6000);
+        Assert.NotNull(started);
+        Assert.Equal("CPU", started!.Backend);
+        Assert.False(run.IsCompleted);
+        Assert.True(ReadFakePids(fake).Length >= 2);
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        await WaitForFakeProcessesToExitAsync(fake);
+    }
+    [Fact]
     public void Hardware_acceleration_respects_environment_and_configured_value_before_windows_default()
     {
         var previous = Environment.GetEnvironmentVariable("DVRNEXT_HWACCEL");
@@ -470,6 +579,46 @@ public class MediaTests
         var invalid = await Assert.ThrowsAsync<ExportException>(() => Mp4Exporter.ExportAsync(Ffmpeg, Ffprobe, sample, destination + "2.mp4", 0, null, rtspInput: false));
         Assert.Contains("Intervalo inválido", invalid.Message);
     }
+
+    [Fact]
+    public async Task Windows_job_object_kills_assigned_fake_ffmpeg_when_job_handle_closes()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var exe = CopyFakeFfmpeg("silent");
+        using var job = new WindowsJob();
+        var info = new ProcessStartInfo { FileName = exe, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+        using var process = Process.Start(info)!;
+        try
+        {
+            Assert.True(job.Assign(process), "O Job Object deveria aceitar o processo FFmpeg.");
+            await Task.Delay(150);
+            Assert.False(process.HasExited);
+            job.Dispose();
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(process.HasExited);
+        }
+        finally { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { } }
+    }
+
+    [Fact]
+    public async Task Ffmpeg_process_helper_assigns_children_to_shared_job_and_tracks_active_count()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var exe = CopyFakeFfmpeg("silent");
+        var before = FfmpegProcess.ActiveCount;
+        var info = new ProcessStartInfo { FileName = exe, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+        using var process = FfmpegProcess.Start(info);
+        try
+        {
+            Assert.True(FfmpegProcess.IsInSharedJob(process), "O processo iniciado pelo app deve pertencer ao Job Object compartilhado.");
+            Assert.True(FfmpegProcess.ActiveCount >= before + 1);
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { } }
+        await WaitUntilAsync(() => FfmpegProcess.ActiveCount <= before, 3000);
+    }
+
 }
 
 file sealed class SyncProgress(Action<int> callback) : IProgress<int>

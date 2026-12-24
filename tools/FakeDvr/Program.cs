@@ -27,6 +27,8 @@ if (rtspPort > 0)
     var ffmpeg = Environment.GetEnvironmentVariable("DVRNEXT_FFMPEG") ?? Environment.GetEnvironmentVariable("FFMPEG") ?? "ffmpeg";
     try
     {
+        var encoder = await FakeH264Stream.FindEncoderAsync(ffmpeg);
+        if (encoder is null) Console.Error.WriteLine("FakeDvr: o FFmpeg não foi encontrado ou não tem libx264 nem libopenh264; os canais ficarão sem vídeo. Aponte DVRNEXT_FFMPEG para outro FFmpeg.");
         rtsp = new RtspServer(rtspPort, names.Length, ffmpeg, failChannels);
         var failing = failChannels.Count > 0 ? $", canais sem vídeo: {string.Join(",", failChannels.Select(n => n + 1).Order())}" : "";
         Console.WriteLine($"FakeDvr RTSP ouvindo em rtsp://127.0.0.1:{rtsp.Port}/cam/realmonitor?channel=1&subtype=0 (H.264 sintético, {names.Length} canais{failing}, FFmpeg: {ffmpeg}).");

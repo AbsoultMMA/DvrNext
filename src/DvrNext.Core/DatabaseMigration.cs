@@ -32,7 +32,7 @@ public static class DatabaseMigration
         catch
         {
             TryDelete(destination); TryDelete(destination + "-wal"); TryDelete(destination + "-shm");
-            if (hadDestination && backup is not null) { try { CopyDatabase(backup, destination); } catch { } }
+            if (hadDestination && backup is not null) { try { CopyDatabase(backup, destination); } catch (Exception restoreError) { AppLog.Error("Não foi possível restaurar o backup do banco após falha na migração.", restoreError); } }
             throw;
         }
 

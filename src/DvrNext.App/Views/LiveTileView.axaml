@@ -164,7 +164,7 @@
       <TextBlock Classes="tileStatus" Text="{Binding Status}" Foreground="White" TextWrapping="Wrap" TextAlignment="Center" Margin="20,12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowStatus}" />
       <Grid Classes="tileOverlay" VerticalAlignment="Top" ColumnDefinitions="*,6,Auto" IsHitTestVisible="False">
         <Border Grid.Column="0" Classes="cameraName" IsVisible="{Binding ShowCameraTitle}" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource DvrTileBarBrush}" CornerRadius="5" ClipToBounds="True" ToolTip.Tip="{Binding Title}">
-          <TextBlock Classes="cameraName" Text="{Binding Title}" Foreground="White" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+          <TextBlock Classes="cameraName" Text="{Binding LabelTitle}" Foreground="White" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
         </Border>
         <Border Grid.Column="2" Classes="tileStats" IsVisible="{Binding IsPlaying}" HorizontalAlignment="Right" VerticalAlignment="Top" Background="{DynamicResource DvrTileBarBrush}" CornerRadius="5" ToolTip.Tip="{Binding Details}">
           <StackPanel Classes="tileStatsPanel" Orientation="Horizontal">

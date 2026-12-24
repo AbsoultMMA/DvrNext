@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using DvrNext.Core;
 
 namespace DvrNext.Media;
 
@@ -29,6 +30,8 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     private readonly long _generation;
     private readonly int _maxWidth;
     private readonly int _maxHeight;
+    private readonly TimeSpan? _firstFrameTimeout;
+    private readonly TimeSpan? _frameTimeout;
     private TaskCompletionSource<(int Width, int Height)> _outputReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<string> _recentLines = [];
     private Process? _process;
@@ -59,7 +62,7 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     public double BitrateKbps => Volatile.Read(ref _bitrateKbps);
     public event Action<PlayerStartedInfo>? Started;
 
-    public RtspVideoPlayer(string ffmpegPath, string url, bool hardwareDecode, bool playback, long generation, bool rtspInput = true, string? hardwareAccelOverride = null, int maxWidth = 1280, int maxHeight = 720)
+    public RtspVideoPlayer(string ffmpegPath, string url, bool hardwareDecode, bool playback, long generation, bool rtspInput = true, string? hardwareAccelOverride = null, int maxWidth = 1280, int maxHeight = 720, TimeSpan? firstFrameTimeout = null, TimeSpan? frameTimeout = null)
     {
         _ffmpegPath = ffmpegPath;
         _url = url;
@@ -70,6 +73,8 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
         _generation = generation;
         _maxWidth = maxWidth;
         _maxHeight = maxHeight;
+        _firstFrameTimeout = firstFrameTimeout;
+        _frameTimeout = frameTimeout;
     }
 
     public void Pause() => _paused = true;
@@ -109,14 +114,10 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
             CreateNoWindow = true,
         };
         foreach (var argument in FfmpegCommands.Video(_url, _hardwareDecode, _playback, _rtspInput, hwaccel, _maxWidth, _maxHeight)) startInfo.ArgumentList.Add(argument);
-        var process = new Process { StartInfo = startInfo };
-        try
-        {
-            if (!process.Start()) throw new VideoPipelineException(VideoFailureKind.Other, "Não foi possível iniciar o FFmpeg.");
-        }
+        Process process;
+        try { process = FfmpegProcess.Start(startInfo); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            process.Dispose();
             throw new MediaException("Não foi possível iniciar o FFmpeg. Verifique se o executável está disponível.");
         }
         _process = process;
@@ -124,38 +125,86 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
         using var registration = ct.Register(() => TryKill(process));
         var stderrTask = PumpStderrAsync(process);
         var stdoutTask = PumpStdoutAsync(process, ct);
+        var watchdogTrip = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var watchdogCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var watchdogTask = WatchFramesAsync(process, watchdogTrip, watchdogCts.Token);
         Exception? stdoutError = null;
         try
         {
-            var exitTask = process.WaitForExitAsync(ct);
-            var first = await Task.WhenAny(exitTask, stdoutTask).ConfigureAwait(false);
-            if (ReferenceEquals(first, stdoutTask))
+            try
             {
-                // Se a leitura do stdout falhar (codec não suportado, resolução inválida etc.), o processo
-                // pode continuar escrevendo para sempre: encerra-o e propaga a exceção original.
-                try { await stdoutTask.ConfigureAwait(false); }
-                catch (Exception ex) { stdoutError = ex; }
-                if (stdoutError is not null) TryKill(process);
-                try { await exitTask.ConfigureAwait(false); }
-                catch (OperationCanceledException) { TryKill(process); }
+                var exitTask = process.WaitForExitAsync(ct);
+                var first = await Task.WhenAny(exitTask, stdoutTask).ConfigureAwait(false);
+                if (ReferenceEquals(first, stdoutTask))
+                {
+                    // Se a leitura do stdout falhar (codec não suportado, resolução inválida etc.), o processo
+                    // pode continuar escrevendo para sempre: encerra-o e propaga a exceção original.
+                    try { await stdoutTask.ConfigureAwait(false); }
+                    catch (Exception ex) { stdoutError = ex; }
+                    if (stdoutError is not null) TryKill(process);
+                    try { await exitTask.ConfigureAwait(false); }
+                    catch (OperationCanceledException) { TryKill(process); }
+                }
+                else
+                {
+                    try { await exitTask.ConfigureAwait(false); }
+                    catch (OperationCanceledException) { TryKill(process); }
+                    try { await stdoutTask.ConfigureAwait(false); }
+                    catch (Exception ex) { stdoutError ??= ex; }
+                }
             }
-            else
-            {
-                try { await exitTask.ConfigureAwait(false); }
-                catch (OperationCanceledException) { TryKill(process); }
-                try { await stdoutTask.ConfigureAwait(false); }
-                catch (Exception ex) { stdoutError ??= ex; }
-            }
+            catch (OperationCanceledException) { TryKill(process); }
+            try { await stderrTask.ConfigureAwait(false); } catch (Exception ex) { stdoutError ??= ex; }
+            try { await stdoutTask.ConfigureAwait(false); } catch (Exception ex) { stdoutError ??= ex; }
         }
-        catch (OperationCanceledException) { TryKill(process); }
-        try { await stderrTask.ConfigureAwait(false); } catch (Exception ex) { stdoutError ??= ex; }
-        try { await stdoutTask.ConfigureAwait(false); } catch (Exception ex) { stdoutError ??= ex; }
+        finally
+        {
+            watchdogCts.Cancel();
+            try { await watchdogTask.ConfigureAwait(false); } catch (OperationCanceledException) { }
+        }
         ct.ThrowIfCancellationRequested();
+        if (watchdogTrip.Task.IsCompletedSuccessfully)
+            throw new VideoPipelineException(VideoFailureKind.Timeout, watchdogTrip.Task.Result);
         if (stdoutError is VideoPipelineException known) throw known;
         int exitCode;
         try { exitCode = process.ExitCode; } catch { exitCode = -1; }
         if (_playback && exitCode == 0 && stdoutError is null or TaskCanceledException) return;
         throw MapFailure(exitCode);
+    }
+
+    /// <summary>Encerra somente o processo deste jogador quando o vídeo ao vivo para de produzir quadros.</summary>
+    private async Task WatchFramesAsync(Process process, TaskCompletionSource<string> trip, CancellationToken ct)
+    {
+        if (_firstFrameTimeout is not { } firstFrameTimeout || _frameTimeout is not { } frameTimeout ||
+            firstFrameTimeout <= TimeSpan.Zero || frameTimeout <= TimeSpan.Zero) return;
+        var poll = TimeSpan.FromMilliseconds(Math.Clamp(Math.Min(firstFrameTimeout.TotalMilliseconds, frameTimeout.TotalMilliseconds) / 10, 10, 500));
+        var startedAt = Stopwatch.GetTimestamp();
+        var lastChangeAt = startedAt;
+        long lastFrames = 0;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(poll, ct).ConfigureAwait(false);
+                var now = Stopwatch.GetTimestamp();
+                var frames = Volatile.Read(ref _decodedFrames);
+                if (frames != lastFrames) { lastFrames = frames; lastChangeAt = now; }
+                var limit = lastFrames > 0 ? frameTimeout : firstFrameTimeout;
+                if (Stopwatch.GetElapsedTime(lastChangeAt, now) < limit) continue;
+                var seconds = limit.TotalSeconds;
+                var reason = lastFrames > 0
+                    ? string.Create(System.Globalization.CultureInfo.CurrentCulture, $"Imagem congelada: sem quadro novo há {seconds:0.#} s.")
+                    : string.Create(System.Globalization.CultureInfo.CurrentCulture, $"Sem primeiro quadro do vídeo ao vivo após {seconds:0.#} s.");
+                if (trip.TrySetResult(reason))
+                {
+                    var pid = 0; try { pid = process.Id; } catch { }
+                    AppLog.Warn($"Vigia de imagem: {reason} Processo FFmpeg {pid} encerrado.");
+                    TryKill(process);
+                }
+                return;
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     private async Task PumpStderrAsync(Process process)
@@ -268,7 +317,8 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
                     _sourceWidth > 0 ? _sourceWidth : width,
                     _sourceHeight > 0 ? _sourceHeight : height,
                     _backend);
-                try { Started?.Invoke(info); } catch { }
+                try { Started?.Invoke(info); }
+                catch (Exception ex) { AppLog.Error("Falha ao processar o primeiro quadro de vídeo.", ex); }
             }
         }
     }

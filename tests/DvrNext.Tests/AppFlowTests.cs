@@ -12,6 +12,7 @@ using DvrNext.App.Services;
 using DvrNext.App.ViewModels;
 using DvrNext.App.Views;
 using DvrNext.Core;
+using DvrNext.Media;
 
 namespace DvrNext.Tests;
 
@@ -21,6 +22,8 @@ public class AppFlowTests
     {
         public Task<string?> PickZipAsync() => Task.FromResult<string?>(null);
         public Task<string?> PickSaveMp4Async(string suggestedName, string? currentPath) => Task.FromResult<string?>(null);
+        public List<string> OpenedFolders { get; } = [];
+        public void OpenFolder(string path) => OpenedFolders.Add(path);
     }
 
     private static string TempDb()
@@ -30,11 +33,11 @@ public class AppFlowTests
         return Path.Combine(dir, "dvrnext.db");
     }
 
-    private static MainWindowViewModel NewVm(string db, bool skipRestore = true) =>
-        new(new AppOptions(db, false, null, skipRestore), new NullPicker(), new StartupService(home: Path.GetDirectoryName(db), configHome: Path.GetDirectoryName(db)));
+    private static MainWindowViewModel NewVm(string db, bool skipRestore = true, ISleepInhibitorBackend? sleepBackend = null) =>
+        new(new AppOptions(db, false, null, skipRestore), new NullPicker(), new StartupService(home: Path.GetDirectoryName(db), configHome: Path.GetDirectoryName(db)), sleepBackend: sleepBackend);
 
-    private static MainWindowViewModel NewVm(string db, IChannelProbe probe, bool skipRestore = true) =>
-        new(new AppOptions(db, false, null, skipRestore), new NullPicker(), new StartupService(home: Path.GetDirectoryName(db), configHome: Path.GetDirectoryName(db)), probe);
+    private static MainWindowViewModel NewVm(string db, IChannelProbe probe, bool skipRestore = true, ISleepInhibitorBackend? sleepBackend = null) =>
+        new(new AppOptions(db, false, null, skipRestore), new NullPicker(), new StartupService(home: Path.GetDirectoryName(db), configHome: Path.GetDirectoryName(db)), channelProbe: probe, sleepBackend: sleepBackend);
 
     private sealed class FakeChannelProbe : IChannelProbe
     {
@@ -137,21 +140,89 @@ public class AppFlowTests
     }
 
     private static List<(int Pid, string Channel)> ReadLiveStarts(string directory)
+        => ReadLiveAttempts(directory).Select(a => (a.Pid, a.Channel)).ToList();
+
+    private sealed record FakeAttempt(int Pid, string Channel, string Mode, string Quality, long StartedUnixMs);
+
+    private static List<FakeAttempt> ReadLiveAttempts(string directory)
     {
-        var result = new List<(int, string)>();
+        var result = new List<FakeAttempt>();
         foreach (var path in Directory.EnumerateFiles(directory, "live-*.log"))
         {
             try
             {
-                var line = File.ReadAllText(path).Trim();
-                var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length >= 3 && parts[0] == "start" && int.TryParse(parts[1], out var pid)) result.Add((pid, parts[2]));
+                var parts = File.ReadAllText(path).Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 6 && parts[0] == "start" && int.TryParse(parts[1], out var pid) && long.TryParse(parts[5], out var started))
+                    result.Add(new FakeAttempt(pid, parts[2], parts[3], parts[4], started));
             }
             catch (IOException) { }
         }
-        return result;
+        return result.OrderBy(a => a.StartedUnixMs).ThenBy(a => a.Pid).ToList();
     }
 
+    private static async Task WaitForFakeProcessesToExitAsync(string directory, int timeoutMs = 5000)
+    {
+        await WaitUntilAsync(() => ReadLiveAttempts(directory).All(a => !IsProcessAlive(a.Pid)), timeoutMs);
+    }
+
+    private static async Task<(Device Device, DeviceSessionManager Manager)> StartLocalLiveManagerAsync(FakeLegacyDvr dvr)
+    {
+        dvr.Channels = [new Channel(0, "Entrada")];
+        var draft = new DeviceDraft { Name = "DVR Local", Address = "127.0.0.1", Port = dvr.Port, Username = "admin", Manufacturer = Manufacturer.Dahua, Channels = [new Channel(0, "Entrada")] };
+        var device = new Device(1, draft);
+        var manager = new DeviceSessionManager(_ => "test-only");
+        manager.Connect(device);
+        await PumpUntilAsync(() => manager.GetState(device.Id).State == DeviceConnectionState.Online, 5000, "O DVR sintético deveria ficar online.");
+        return (device, manager);
+    }
+
+    private readonly record struct SleepCall(bool System, bool Display, int ThreadId);
+
+    private sealed class RecordingSleepBackend : ISleepInhibitorBackend
+    {
+        private readonly object _gate = new();
+        private readonly List<SleepCall> _calls = [];
+        public bool Apply(bool keepSystemAwake, bool keepDisplayAwake)
+        {
+            lock (_gate) _calls.Add(new SleepCall(keepSystemAwake, keepDisplayAwake, Environment.CurrentManagedThreadId));
+            return true;
+        }
+        public SleepCall[] Snapshot() { lock (_gate) return [.. _calls]; }
+    }
+
+    private static async Task WaitLastSleepAsync(RecordingSleepBackend backend, bool system, bool display, int timeoutMs = 5000)
+    {
+        await WaitUntilAsync(() => backend.Snapshot() is { Length: > 0 } calls && calls[^1].System == system && calls[^1].Display == display, timeoutMs);
+        var last = backend.Snapshot()[^1];
+        Assert.Equal(system, last.System); Assert.Equal(display, last.Display);
+    }
+
+    private static LiveSlotViewModel NewLocalLiveSlot(DeviceSessionManager manager, Func<string> ffmpegPath, LiveStreamPolicy policy, Func<long, ushort, bool>? isRegistered = null) =>
+        new(0, new LiveStreamContext(manager, _ => "test-only", ffmpegPath, () => false, Policy: policy, IsRegistered: isRegistered));
+
+    private static FakeChannelProbe WorkingProbeForFourChannels()
+    {
+        var probe = new FakeChannelProbe();
+        for (ushort i = 0; i < 4; i++) probe.Results[i] = ChannelProbeResult.Success("H264 · 320×180 · CPU");
+        return probe;
+    }
+
+    private static void AssignSwappedAuthTiles(MainWindowViewModel vm, Device device)
+    {
+        ushort[] mapping = [2, 0, 3, 1];
+        for (var slot = 0; slot < 4; slot++) vm.AssignSlot(device, mapping[slot], slot);
+        vm.SetSlotQuality(1, QualityMode.Hd);
+    }
+
+    private static void AssertSwappedAuthTiles(MainWindowViewModel vm)
+    {
+        Assert.Equal(new[] { "DVR Local · Pátio", "DVR Local · Entrada", "DVR Local · Recepção", "DVR Local · Garagem" },
+            vm.Slots.Take(4).Select(s => s.Title));
+        Assert.Equal(QualityMode.Hd, vm.SlotQualityOverride(1));
+        Assert.Equal("HD", vm.Slots[1].QualityLabel);
+        Assert.Equal("SD", vm.Slots[0].QualityLabel);
+        Assert.All(vm.Slots.Take(4), s => Assert.Equal(LiveSlotConnectionState.Live, s.ConnectionState));
+    }
     private static bool IsProcessAlive(int pid)
     {
         try { using var process = Process.GetProcessById(pid); return !process.HasExited; }
@@ -181,7 +252,7 @@ public class AppFlowTests
         Assert.Equal(3, vm.Playback.Channels.Count);
         Assert.Equal("Entrada", vm.Playback.Channels[0].Name);
         Assert.Equal(4, vm.LayoutSize);
-        Assert.Equal("v0.33.0", vm.AppVersion);
+        Assert.Equal("v0.33.1", vm.AppVersion);
         Assert.Equal(64, vm.Slots.Count);
         Assert.True(vm.Slots[0].IsVisible); Assert.True(vm.Slots[3].IsVisible); Assert.False(vm.Slots[4].IsVisible);
         vm.Search = "loja";
@@ -1027,11 +1098,28 @@ public class AppFlowTests
     }
 
     [Fact]
-    public void Playback_photo_timestamp_uses_recording_date_and_clock()
+    public async Task Playback_photo_timestamp_uses_recording_date_and_clock()
     {
-        var playback = new PlaybackViewModel(_ => null, "", "", (_, _) => Task.FromResult<string?>(null), () => false);
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = [new Channel(0, "Entrada")];
+        dvr.Recordings = [new Recording(0, Stamp.Parse("2026-10-26 12:00:00"), Stamp.Parse("2026-10-26 14:00:00"), "Timing")];
+        using var fake = new FakeFfmpegEnvironment("live");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada");
+        await using var vm = NewVm(db, new FakeChannelProbe());
+        await vm.InitializeAsync();
+        var playback = vm.Playback;
         playback.Date = "2026-10-26";
+        playback.DateLabel = "26/10/2026";
+        playback.SearchFrom = "00:00:00";
+        playback.SearchTo = "23:59:59";
+        playback.Channels[0].IsChecked = true;
+        await playback.SearchCommand.ExecuteAsync(null);
+        await PumpUntilAsync(() => playback.IsRunning && playback.Clock == "12:00:00", 15000, "A busca deveria abrir a primeira gravação do dia pesquisado.");
         playback.Clock = "13:39:36";
+        playback.Date = "2026-10-27";
+        playback.DateLabel = "27/10/2026";
         Assert.True(playback.TryGetPhotoTimestamp(out var timestamp));
         Assert.Equal(new DateTime(2026, 10, 26, 13, 39, 36), timestamp);
         Assert.False(playback.CanSavePhoto);
@@ -1303,6 +1391,36 @@ public class AppFlowTests
         Assert.False(playback.IsReady);
     }
 
+    [Theory]
+    [InlineData("2026-10-25 23:30:00", "2026-10-26 00:30:00", "2026-10-26 00:20:00", "00:15:00", false)]
+    [InlineData("2026-10-25 23:30:00", "2026-10-26 00:30:00", "2026-10-26 10:05:00", "00:25:00", true)]
+    [InlineData("2026-10-26 23:30:00", "2026-10-27 00:30:00", "2026-10-26 23:50:00", "23:45:00", false)]
+    public async Task Playback_recording_open_clips_cross_midnight_recording_to_search_day(
+        string recordStart, string recordEnd, string localNowText, string expectedClock, bool expectsLastNotice)
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = [new Channel(0, "Entrada")];
+        dvr.Recordings = [new Recording(0, Stamp.Parse(recordStart), Stamp.Parse(recordEnd), "Timing")];
+        using var fake = new FakeFfmpegEnvironment("live");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada");
+        await using var vm = NewVm(db, new FakeChannelProbe());
+        await vm.InitializeAsync();
+        var playback = vm.Playback;
+        var now = DateTime.ParseExact(localNowText, "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        await playback.OpenRecordingAsync(vm.Devices[0].Device, 0, now);
+        await PumpUntilAsync(() => playback.IsRunning || playback.Message == "Não há gravação a partir deste horário.", 15000, "A reprodução deveria abrir uma gravação do dia pesquisado.");
+        Assert.Equal("2026-10-26", playback.Date);
+        Assert.Equal(expectedClock, playback.Clock);
+        if (expectsLastNotice)
+        {
+            Assert.Contains("última gravação", playback.Message);
+            Assert.DoesNotContain("próxima gravação", playback.Message);
+        }
+        else Assert.DoesNotContain("Sem gravação", playback.Message);
+    }
+
     [Fact]
     public async Task Recording_menu_action_exits_tv_opens_today_with_channel_and_keeps_live_stream()
     {
@@ -1384,6 +1502,693 @@ public class AppFlowTests
         Assert.All(vm.Slots, s => Assert.False(s.IsCompact));
     }
 
+    [Fact]
+    public async Task Compact_tile_label_shows_only_camera_name_while_full_title_is_preserved()
+    {
+        var db = TempDb();
+        Seed(db, ("DVR A", "192.0.2.10", "pw", ["Entrada"]));
+        await using var vm = await LoadedVmAsync(db);
+        var slot = vm.Slots[0];
+        slot.Attach(new Binding(vm.Devices[0].Device.Id, 0, "DVR A · Entrada"));
+        Assert.False(slot.IsCompact);
+        Assert.Equal("DVR A · Entrada", slot.LabelTitle);
+        vm.ChooseLayoutCommand.Execute(7);
+        Assert.True(slot.IsCompact);
+        Assert.Equal("Entrada", slot.LabelTitle);
+        Assert.Equal("DVR A · Entrada", slot.Title);
+        vm.ToggleExpandCommand.Execute(null);
+        Assert.False(slot.IsCompact);
+        Assert.Equal("DVR A · Entrada", slot.LabelTitle);
+    }
+
+    [Fact]
+    public void Live_policy_defines_slow_ladder_jitter_and_default_windows()
+    {
+        var policy = LiveStreamPolicy.Default;
+        Assert.Equal(TimeSpan.FromSeconds(30), policy.FirstFrameTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(15), policy.FrozenFrameTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(60), policy.HealthyResetAfter);
+        Assert.Equal(TimeSpan.FromMinutes(10), policy.MainQualityRetryInterval);
+        Assert.False(policy.MainQualityRetryDue(TimeSpan.FromMinutes(10) - TimeSpan.FromMilliseconds(1)));
+        Assert.True(policy.MainQualityRetryDue(TimeSpan.FromMinutes(10)));
+        var ladder = Enumerable.Range(1, 8).Select(i => policy.SlowRetryDelay(i)).ToArray();
+        Assert.Equal(new[] { TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5) }, ladder);
+        Assert.Equal(TimeSpan.FromSeconds(10), LiveStreamPolicy.AddJitter(TimeSpan.FromSeconds(10), 0));
+        Assert.Equal(TimeSpan.FromSeconds(11), LiveStreamPolicy.AddJitter(TimeSpan.FromSeconds(10), 0.5));
+        Assert.Equal(TimeSpan.FromSeconds(12), LiveStreamPolicy.AddJitter(TimeSpan.FromSeconds(10), 1));
+        Assert.Equal(TimeSpan.FromSeconds(2), Mosaic.RetryDelay(0));
+        Assert.Equal(TimeSpan.FromSeconds(16), Mosaic.RetryDelay(100));
+    }
+
+    [Theory]
+    [InlineData("not-found", "Stream não encontrado no DVR.")]
+    [InlineData("unsupported", "O stream não contém vídeo H.264/H.265 compatível.")]
+    public async Task Live_not_found_or_unsupported_retries_forever_with_slow_notice(string mode, string reason)
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        var (device, manager) = await StartLocalLiveManagerAsync(dvr);
+        await using (manager)
+        {
+            var exe = CopyFakeFfmpeg(mode);
+            var directory = Path.GetDirectoryName(exe)!;
+            var policy = new LiveStreamPolicy
+            {
+                SlowRetryDelays = [TimeSpan.FromMilliseconds(25), TimeSpan.FromMilliseconds(25), TimeSpan.FromMilliseconds(25), TimeSpan.FromMilliseconds(25)],
+                DevicePollInterval = TimeSpan.FromMilliseconds(10),
+                JitterSample = () => 0,
+                FirstFrameTimeout = TimeSpan.FromSeconds(5),
+                FrozenFrameTimeout = TimeSpan.FromSeconds(5)
+            };
+            var slot = NewLocalLiveSlot(manager, () => exe, policy);
+            try
+            {
+                slot.Start(device, new Binding(device.Id, 0, "DVR Local · Entrada"), QualityMode.Sd, 1);
+                await PumpUntilAsync(() => slot.ConsecutiveFailures >= 6, 10000, "O tile deveria insistir após várias falhas lentas.");
+                Assert.True(slot.SlowRetryAttempts >= 5);
+                Assert.True(ReadLiveAttempts(directory).Count >= 5);
+                Assert.Contains(reason, slot.Status);
+                Assert.Contains("Nova tentativa em 1 min", slot.Status);
+            }
+            finally { slot.Dispose(); }
+            await WaitForFakeProcessesToExitAsync(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Live_generic_ffmpeg_start_exception_retries_slowly_instead_of_stopping()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        var (device, manager) = await StartLocalLiveManagerAsync(dvr);
+        await using (manager)
+        {
+            var attempts = 0;
+            var policy = new LiveStreamPolicy
+            {
+                SlowRetryDelays = [TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(20)],
+                DevicePollInterval = TimeSpan.FromMilliseconds(10),
+                JitterSample = () => 0
+            };
+            var slot = NewLocalLiveSlot(manager, () =>
+            {
+                Interlocked.Increment(ref attempts);
+                throw new MediaException("FFmpeg não encontrado para o teste.");
+            }, policy);
+            try
+            {
+                slot.Start(device, new Binding(device.Id, 0, "DVR Local · Entrada"), QualityMode.Sd, 1);
+                await PumpUntilAsync(() => Volatile.Read(ref attempts) >= 6 && slot.ConsecutiveFailures >= 6, 10000, "Uma exceção genérica não pode encerrar o loop.");
+                Assert.Contains("FFmpeg não encontrado para o teste.", slot.Status);
+                Assert.Contains("Nova tentativa em 1 min", slot.Status);
+                Assert.True(slot.SlowRetryAttempts >= 5);
+            }
+            finally { slot.Dispose(); }
+        }
+    }
+
+    [Fact]
+    public async Task Live_loop_stops_when_device_or_channel_is_removed_from_registration()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        var (device, manager) = await StartLocalLiveManagerAsync(dvr);
+        await using (manager)
+        {
+            var registered = 1;
+            var attempts = 0;
+            var policy = new LiveStreamPolicy
+            {
+                SlowRetryDelays = [TimeSpan.FromMilliseconds(150)],
+                DevicePollInterval = TimeSpan.FromMilliseconds(10),
+                JitterSample = () => 0
+            };
+            var slot = NewLocalLiveSlot(manager, () =>
+            {
+                Interlocked.Increment(ref attempts);
+                throw new MediaException("Falha genérica de teste.");
+            }, policy, (_, _) => Volatile.Read(ref registered) != 0);
+            try
+            {
+                slot.Start(device, new Binding(device.Id, 0, "DVR Local · Entrada"), QualityMode.Sd, 1);
+                await PumpUntilAsync(() => Volatile.Read(ref attempts) >= 1 && slot.ConsecutiveFailures >= 1, 3000, "A primeira tentativa deveria acontecer.");
+                Volatile.Write(ref registered, 0);
+                await PumpUntilAsync(() => slot.Status == "Canal removido do cadastro.", 3000, "O loop deveria encerrar após a remoção.");
+                Assert.False(slot.IsStreaming);
+                Assert.Equal(LiveSlotConnectionState.NoSignal, slot.ConnectionState);
+                Assert.Equal("Canal removido do cadastro.", slot.Status);
+                var stoppedAt = Volatile.Read(ref attempts);
+                await Task.Delay(350);
+                Assert.Equal(stoppedAt, Volatile.Read(ref attempts));
+            }
+            finally { slot.Dispose(); }
+        }
+    }
+
+    [Fact]
+    public async Task Live_failures_reset_after_healthy_decoded_video_and_retry_wait_uses_jitter()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        var (device, manager) = await StartLocalLiveManagerAsync(dvr);
+        await using (manager)
+        {
+            var failingExe = CopyFakeFfmpeg("not-found");
+            var liveExe = CopyFakeFfmpeg("live");
+            var current = failingExe;
+            var jitterSamples = 0;
+            var policy = new LiveStreamPolicy
+            {
+                SlowRetryDelays = [TimeSpan.FromMilliseconds(200)],
+                HealthyResetAfter = TimeSpan.FromMilliseconds(1500),
+                DevicePollInterval = TimeSpan.FromMilliseconds(10),
+                JitterSample = () => { Interlocked.Increment(ref jitterSamples); return 0.5; },
+                FirstFrameTimeout = TimeSpan.FromSeconds(2),
+                FrozenFrameTimeout = TimeSpan.FromSeconds(2)
+            };
+            var slot = NewLocalLiveSlot(manager, () => current, policy);
+            try
+            {
+                slot.Start(device, new Binding(device.Id, 0, "DVR Local · Entrada"), QualityMode.Sd, 1);
+                await PumpUntilAsync(() => slot.ConsecutiveFailures >= 1 && slot.SlowRetryAttempts >= 1, 3000, "A falha deveria ser contabilizada.");
+                Assert.Contains("Nova tentativa em 1 min", slot.Status);
+                current = liveExe;
+                await PumpUntilAsync(() => slot.IsPlaying, 4000, "O tile deveria recuperar quando o stream voltar.");
+                Assert.Equal(1, slot.ConsecutiveFailures);
+                Assert.Equal(0, slot.SlowRetryAttempts);
+                Assert.True(Volatile.Read(ref jitterSamples) > 0);
+                await PumpUntilAsync(() => slot.ConsecutiveFailures == 0, 5000, "As falhas deveriam zerar após o período saudável.");
+                Assert.True(slot.IsPlaying);
+            }
+            finally { slot.Dispose(); }
+            await WaitForFakeProcessesToExitAsync(Path.GetDirectoryName(liveExe)!);
+            await WaitForFakeProcessesToExitAsync(Path.GetDirectoryName(failingExe)!);
+        }
+    }
+
+    [Fact]
+    public async Task Live_hd_fallback_retries_requested_quality_after_interval()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        var (device, manager) = await StartLocalLiveManagerAsync(dvr);
+        await using (manager)
+        {
+            var exe = CopyFakeFfmpeg("hd-fallback");
+            var directory = Path.GetDirectoryName(exe)!;
+            var policy = new LiveStreamPolicy
+            {
+                MainQualityRetryInterval = TimeSpan.FromMilliseconds(600),
+                FailureRetryDelay = _ => TimeSpan.FromMilliseconds(25),
+                SlowRetryDelays = [TimeSpan.FromMilliseconds(25)],
+                DevicePollInterval = TimeSpan.FromMilliseconds(10),
+                JitterSample = () => 0,
+                FirstFrameTimeout = TimeSpan.FromSeconds(2),
+                FrozenFrameTimeout = TimeSpan.FromSeconds(2)
+            };
+            var slot = NewLocalLiveSlot(manager, () => exe, policy);
+            try
+            {
+                slot.Start(device, new Binding(device.Id, 0, "DVR Local · Entrada"), QualityMode.Hd, 1);
+                await PumpUntilAsync(() => ReadLiveAttempts(directory).Count(a => a.Quality == "main") >= 2, 10000, "O perfil principal deveria ser tentado de novo após o intervalo.");
+                var attempts = ReadLiveAttempts(directory);
+                Assert.True(attempts.Count(a => a.Quality == "main") >= 2);
+                Assert.Contains(attempts, a => a.Quality == "sub");
+            }
+            finally { slot.Dispose(); }
+            await WaitForFakeProcessesToExitAsync(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Live_slot_reconnects_as_common_failure_when_stream_freezes()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        var (device, manager) = await StartLocalLiveManagerAsync(dvr);
+        await using (manager)
+        {
+            var exe = CopyFakeFfmpeg("freeze");
+            var directory = Path.GetDirectoryName(exe)!;
+            var policy = new LiveStreamPolicy
+            {
+                FirstFrameTimeout = TimeSpan.FromSeconds(2),
+                FrozenFrameTimeout = TimeSpan.FromMilliseconds(200),
+                HealthyResetAfter = TimeSpan.FromSeconds(2),
+                SlowRetryDelays = [TimeSpan.FromSeconds(5)],
+                FailureRetryDelay = _ => TimeSpan.FromMilliseconds(800),
+                DevicePollInterval = TimeSpan.FromMilliseconds(10),
+                JitterSample = () => 0
+            };
+            var slot = NewLocalLiveSlot(manager, () => exe, policy);
+            try
+            {
+                slot.Start(device, new Binding(device.Id, 0, "DVR Local · Entrada"), QualityMode.Sd, 1);
+                await PumpUntilAsync(() => slot.Status.Contains("sem quadro novo", StringComparison.Ordinal), 8000, "O vigia deveria derrubar o FFmpeg congelado.");
+                Assert.True(slot.ConsecutiveFailures >= 1);
+                Assert.Equal(0, slot.SlowRetryAttempts);
+                Assert.Contains("reconectando", slot.Status);
+                await PumpUntilAsync(() => ReadLiveAttempts(directory).Count >= 2, 6000, "A câmera deveria reconectar como falha comum.");
+                await PumpUntilAsync(() => slot.IsPlaying, 3000, "A nova tentativa deveria voltar a exibir imagem.");
+            }
+            finally { slot.Dispose(); }
+            await WaitForFakeProcessesToExitAsync(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Live_watchdog_does_not_restart_a_suspended_tile()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        var (device, manager) = await StartLocalLiveManagerAsync(dvr);
+        await using (manager)
+        {
+            var exe = CopyFakeFfmpeg("freeze");
+            var directory = Path.GetDirectoryName(exe)!;
+            var policy = new LiveStreamPolicy
+            {
+                FirstFrameTimeout = TimeSpan.FromSeconds(2),
+                FrozenFrameTimeout = TimeSpan.FromMilliseconds(1000),
+                HealthyResetAfter = TimeSpan.FromSeconds(2),
+                FailureRetryDelay = _ => TimeSpan.FromMilliseconds(30),
+                DevicePollInterval = TimeSpan.FromMilliseconds(10),
+                JitterSample = () => 0
+            };
+            var slot = NewLocalLiveSlot(manager, () => exe, policy);
+            try
+            {
+                slot.Start(device, new Binding(device.Id, 0, "DVR Local · Entrada"), QualityMode.Sd, 1);
+                await PumpUntilAsync(() => slot.IsPlaying, 3000, "O tile deveria começar a tocar.");
+                var started = ReadLiveAttempts(directory).Count;
+                slot.Suspend();
+                Assert.False(slot.IsStreaming);
+                await Task.Delay(1300);
+                Assert.Equal(started, ReadLiveAttempts(directory).Count);
+                Assert.False(slot.IsPlaying);
+                Assert.Equal("", slot.Status);
+                Assert.Equal(0, slot.ConsecutiveFailures);
+            }
+            finally { slot.Dispose(); }
+            await WaitForFakeProcessesToExitAsync(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Auth_refused_loops_end_and_clicking_device_resumes_all_tiles()
+    {
+        using var inlineUi = new InlineUi();
+        var names = new[] { "Entrada", "Garagem", "Pátio", "Recepção" };
+        await using var dvr = new FakeLegacyDvr { RejectLogin = true };
+        dvr.Channels = names.Select((name, index) => new Channel((ushort)index, name)).ToList();
+        using var fake = new FakeFfmpegEnvironment("live");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", names);
+        await using var vm = NewVm(db, WorkingProbeForFourChannels());
+        await vm.InitializeAsync();
+        AssignSwappedAuthTiles(vm, vm.Devices[0].Device);
+        await PumpUntilAsync(() => vm.Slots.Take(4).All(s => s.Status.StartsWith("Autenticação recusada pelo DVR", StringComparison.Ordinal) && !s.IsStreaming), 10000, "Os quatro loops deveriam encerrar por senha recusada e liberar IsStreaming.");
+        Assert.Equal(1, dvr.LoginAttempts);
+        Assert.Empty(ReadLiveStarts(fake.Directory));
+        Assert.All(vm.Slots.Take(4), s => Assert.Equal(LiveSlotConnectionState.NoSignal, s.ConnectionState));
+        vm.SelectedSlot = 1;
+        Assert.Equal("Sem sinal", vm.SelectedStreamState);
+        Assert.Contains("Autenticação recusada", vm.SelectedStreamTechnical);
+        dvr.RejectLogin = false;
+        vm.OnSidebarDeviceClicked(vm.Devices[0]);
+        await PumpUntilAsync(() => dvr.LoginAttempts >= 2 && vm.Slots.Take(4).All(s => s.IsPlaying), 20000, "Clicar no dispositivo deveria trazer os quatro tiles.");
+        Assert.Equal(2, dvr.LoginAttempts);
+        AssertSwappedAuthTiles(vm);
+        var pids = ReadLiveStarts(fake.Directory).Select(a => a.Pid).OrderBy(p => p).ToArray();
+        Assert.Equal(4, pids.Length);
+        vm.OnSidebarDeviceClicked(vm.Devices[0]);
+        await Task.Delay(600);
+        Assert.Equal(pids, ReadLiveStarts(fake.Directory).Select(a => a.Pid).OrderBy(p => p).ToArray());
+        Assert.All(vm.Slots.Take(4), s => Assert.True(s.IsPlaying));
+        Assert.Equal(2, dvr.LoginAttempts);
+    }
+
+    [Fact]
+    public async Task Auth_refused_loops_end_and_reconnecting_one_tile_resumes_the_others()
+    {
+        using var inlineUi = new InlineUi();
+        var names = new[] { "Entrada", "Garagem", "Pátio", "Recepção" };
+        await using var dvr = new FakeLegacyDvr { RejectLogin = true };
+        dvr.Channels = names.Select((name, index) => new Channel((ushort)index, name)).ToList();
+        using var fake = new FakeFfmpegEnvironment("live");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", names);
+        await using var vm = NewVm(db, WorkingProbeForFourChannels());
+        await vm.InitializeAsync();
+        AssignSwappedAuthTiles(vm, vm.Devices[0].Device);
+        await PumpUntilAsync(() => vm.Slots.Take(4).All(s => s.Status.StartsWith("Autenticação recusada pelo DVR", StringComparison.Ordinal) && !s.IsStreaming), 10000, "Os quatro loops deveriam encerrar por senha recusada.");
+        dvr.RejectLogin = false;
+        vm.ReconnectSlot(0);
+        await PumpUntilAsync(() => dvr.LoginAttempts >= 2 && vm.Slots.Take(4).All(s => s.IsPlaying), 20000, "Reconectar um tile deveria retomar os outros três.");
+        Assert.Equal(2, dvr.LoginAttempts);
+        AssertSwappedAuthTiles(vm);
+        await PumpUntilAsync(() => ReadLiveStarts(fake.Directory).Count >= 4, 5000, "Os quatro tiles deveriam abrir seus streams.");
+        Assert.Equal(4, ReadLiveStarts(fake.Directory).Count);
+    }
+
+    [Fact]
+    public async Task Protocol_auth_refusal_verify_channels_resumes_all_tiles()
+    {
+        using var inlineUi = new InlineUi();
+        var names = new[] { "Entrada", "Garagem", "Pátio", "Recepção" };
+        await using var dvr = new FakeLegacyDvr { RejectLogin = true };
+        dvr.Channels = names.Select((name, index) => new Channel((ushort)index, name)).ToList();
+        using var fake = new FakeFfmpegEnvironment("live");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", names);
+        await using var vm = NewVm(db, WorkingProbeForFourChannels());
+        await vm.InitializeAsync();
+        AssignSwappedAuthTiles(vm, vm.Devices[0].Device);
+        await PumpUntilAsync(() => vm.Slots.Take(4).All(s => s.Status.StartsWith("Autenticação recusada pelo DVR", StringComparison.Ordinal) && !s.IsStreaming), 10000, "Os quatro loops deveriam encerrar por senha recusada.");
+        dvr.RejectLogin = false;
+        await vm.ScanChannelsCommand.ExecuteAsync(null);
+        await PumpUntilAsync(() => dvr.LoginAttempts >= 2 && vm.Slots.Take(4).All(s => s.IsPlaying), 20000, "Verificar canais deveria fazer login e trazer os quatro tiles.");
+        Assert.Equal(2, dvr.LoginAttempts);
+        AssertSwappedAuthTiles(vm);
+    }
+
+    [Fact]
+    public async Task Rtsp_auth_refusal_clicking_device_resumes_all_tiles()
+    {
+        using var inlineUi = new InlineUi();
+        var names = new[] { "Entrada", "Garagem", "Pátio", "Recepção" };
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = names.Select((name, index) => new Channel((ushort)index, name)).ToList();
+        using var fake = new FakeFfmpegEnvironment("auth-gate");
+        File.WriteAllText(Path.Combine(fake.Directory, "deny-auth"), "1");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", names);
+        var probe = new FakeChannelProbe();
+        await using var vm = NewVm(db, probe);
+        await vm.InitializeAsync();
+        AssignSwappedAuthTiles(vm, vm.Devices[0].Device);
+        await PumpUntilAsync(() => vm.Slots.Take(4).All(s => s.Status.StartsWith("Autenticação recusada", StringComparison.Ordinal) && !s.IsStreaming), 15000, "Os quatro tiles deveriam encerrar por recusa RTSP.");
+        await PumpUntilAsync(() => !vm.IsSelectedDeviceScanning, 5000, "A verificação automática deveria terminar.");
+        for (ushort i = 0; i < 4; i++) probe.Results[i] = ChannelProbeResult.Success("H264 · 320×180 · CPU");
+        Assert.Equal(1, dvr.LoginAttempts);
+        Assert.True(vm.Devices[0].State == DeviceConnectionState.Online);
+        var firstWave = ReadLiveStarts(fake.Directory).Count;
+        Assert.True(firstWave >= 4);
+        File.Delete(Path.Combine(fake.Directory, "deny-auth"));
+        vm.SelectedSlot = 1;
+        Assert.Equal("Sem sinal", vm.SelectedStreamState);
+        vm.OnSidebarDeviceClicked(vm.Devices[0]);
+        await PumpUntilAsync(() => vm.Slots.Take(4).All(s => s.IsPlaying), 15000, "Clicar no dispositivo deveria refazer os quatro tiles após a recusa RTSP.");
+        AssertSwappedAuthTiles(vm);
+        Assert.Equal(1, dvr.LoginAttempts);
+        Assert.True(ReadLiveStarts(fake.Directory).Count > firstWave);
+    }
+
+    [Fact]
+    public async Task Rtsp_auth_refusal_reconnecting_one_tile_resumes_the_others()
+    {
+        using var inlineUi = new InlineUi();
+        var names = new[] { "Entrada", "Garagem", "Pátio", "Recepção" };
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = names.Select((name, index) => new Channel((ushort)index, name)).ToList();
+        using var fake = new FakeFfmpegEnvironment("auth-gate");
+        File.WriteAllText(Path.Combine(fake.Directory, "deny-auth"), "1");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", names);
+        var probe = new FakeChannelProbe();
+        await using var vm = NewVm(db, probe);
+        await vm.InitializeAsync();
+        AssignSwappedAuthTiles(vm, vm.Devices[0].Device);
+        await PumpUntilAsync(() => vm.Slots.Take(4).All(s => s.Status.StartsWith("Autenticação recusada", StringComparison.Ordinal) && !s.IsStreaming), 15000, "Os quatro tiles deveriam encerrar por recusa RTSP.");
+        await PumpUntilAsync(() => !vm.IsSelectedDeviceScanning, 5000, "A verificação automática deveria terminar.");
+        for (ushort i = 0; i < 4; i++) probe.Results[i] = ChannelProbeResult.Success("H264 · 320×180 · CPU");
+        var firstWave = ReadLiveStarts(fake.Directory).Count;
+        File.Delete(Path.Combine(fake.Directory, "deny-auth"));
+        vm.ReconnectSlot(0);
+        await PumpUntilAsync(() => vm.Slots.Take(4).All(s => s.IsPlaying), 15000, "Reconectar um tile deveria retomar os outros três após a recusa RTSP.");
+        AssertSwappedAuthTiles(vm);
+        Assert.Equal(1, dvr.LoginAttempts);
+        Assert.True(ReadLiveStarts(fake.Directory).Count > firstWave);
+    }
+
+    [Fact]
+    public async Task Rtsp_auth_refusal_verify_channels_resumes_all_tiles()
+    {
+        using var inlineUi = new InlineUi();
+        var names = new[] { "Entrada", "Garagem", "Pátio", "Recepção" };
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = names.Select((name, index) => new Channel((ushort)index, name)).ToList();
+        using var fake = new FakeFfmpegEnvironment("auth-gate");
+        File.WriteAllText(Path.Combine(fake.Directory, "deny-auth"), "1");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", names);
+        var probe = new FakeChannelProbe();
+        await using var vm = NewVm(db, probe);
+        await vm.InitializeAsync();
+        AssignSwappedAuthTiles(vm, vm.Devices[0].Device);
+        await PumpUntilAsync(() => vm.Slots.Take(4).All(s => s.Status.StartsWith("Autenticação recusada", StringComparison.Ordinal) && !s.IsStreaming), 15000, "Os quatro tiles deveriam encerrar por recusa RTSP.");
+        await PumpUntilAsync(() => !vm.IsSelectedDeviceScanning, 5000, "A verificação automática deveria terminar.");
+        for (ushort i = 0; i < 4; i++) probe.Results[i] = ChannelProbeResult.Success("H264 · 320×180 · CPU");
+        var firstWave = ReadLiveStarts(fake.Directory).Count;
+        File.Delete(Path.Combine(fake.Directory, "deny-auth"));
+        await vm.ScanChannelsCommand.ExecuteAsync(null);
+        await PumpUntilAsync(() => vm.Slots.Take(4).All(s => s.IsPlaying), 15000, "Verificar canais deveria retomar os quatro tiles após a recusa RTSP.");
+        AssertSwappedAuthTiles(vm);
+        Assert.Equal(1, dvr.LoginAttempts);
+        Assert.True(ReadLiveStarts(fake.Directory).Count > firstWave);
+    }
+
+    [Fact]
+    public async Task Selected_status_bar_shows_no_signal_for_slow_retry_message()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = [new Channel(0, "Entrada")];
+        using var fake = new FakeFfmpegEnvironment("not-found");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada");
+        var probe = new FakeChannelProbe { Results = { [0] = ChannelProbeResult.Success("H264 · 320×180 · CPU") } };
+        await using var vm = NewVm(db, probe);
+        await vm.InitializeAsync();
+        vm.AssignSlot(vm.Devices[0].Device, 0, 0);
+        await PumpUntilAsync(() => vm.Slots[0].Status.Contains("Nova tentativa em 1 min", StringComparison.Ordinal), 10000, "O tile deveria mostrar a espera lenta.");
+        vm.SelectedSlot = 1;
+        vm.SelectSlot(0);
+        Assert.Equal("Sem sinal", vm.SelectedStreamState);
+        Assert.Contains("Nova tentativa em 1 min", vm.SelectedStreamTechnical);
+    }
+
+    [Fact]
+    public async Task Options_persist_auto_reopen_and_prevent_sleep_and_shutdown_does_not_save_unsaved_changes()
+    {
+        var db = TempDb();
+        var picker = new NullPicker();
+        StartupService Startup() => new(home: Path.GetDirectoryName(db), configHome: Path.GetDirectoryName(db));
+        await using (var vm = new MainWindowViewModel(new AppOptions(db, false, null, true), picker, Startup()))
+        {
+            await vm.InitializeAsync();
+            Assert.True(vm.OptionPreventSleep); Assert.False(vm.OptionAutoReopen);
+            vm.OptionAutoReopen = true; vm.OptionPreventSleep = false;
+            vm.SaveOptionsCommand.Execute(null);
+            using var store = DvrNextStore.Open(db);
+            var saved = Preferences.Parse(store.GetSetting("preferences"));
+            Assert.True(saved.AutoReopen); Assert.False(saved.PreventSleep);
+        }
+        await using (var restored = new MainWindowViewModel(new AppOptions(db, false, null, false), picker, Startup()))
+        {
+            await restored.InitializeAsync();
+            Assert.True(restored.OptionAutoReopen); Assert.False(restored.OptionPreventSleep);
+            restored.OptionAutoReopen = false; restored.OptionPreventSleep = true;
+            restored.Shutdown();
+            using var store = DvrNextStore.Open(db);
+            var saved = Preferences.Parse(store.GetSetting("preferences"));
+            Assert.True(saved.AutoReopen); Assert.False(saved.PreventSleep);
+        }
+        await using (var again = new MainWindowViewModel(new AppOptions(db, false, null, false), picker, Startup()))
+        {
+            await again.InitializeAsync();
+            Assert.True(again.OptionAutoReopen); Assert.False(again.OptionPreventSleep);
+        }
+    }
+
+    [Fact]
+    public async Task Open_logs_folder_command_opens_and_creates_the_database_side_logs_directory()
+    {
+        var db = TempDb();
+        var picker = new NullPicker();
+        await using var vm = new MainWindowViewModel(new AppOptions(db, false, null, true), picker, new StartupService(home: Path.GetDirectoryName(db), configHome: Path.GetDirectoryName(db)));
+        await vm.InitializeAsync();
+        vm.OpenLogsFolderCommand.Execute(null);
+        var expected = Path.Combine(Path.GetDirectoryName(db)!, "logs");
+        Assert.Equal(expected, Assert.Single(picker.OpenedFolders));
+        Assert.True(Directory.Exists(expected));
+        Assert.Equal("Pasta de registros aberta.", vm.OptionsMessage);
+    }
+
+    [Fact]
+    public async Task Health_line_reports_memory_handles_ffmpeg_processes_and_cameras_with_image()
+    {
+        var db = TempDb();
+        await using var vm = await LoadedVmAsync(db);
+        var line = vm.BuildHealthLine();
+        Assert.StartsWith("Saúde: memória ", line);
+        Assert.Contains("MB, handles", line);
+        Assert.Contains("processos FFmpeg", line);
+        Assert.Contains("câmeras com imagem 0/0", line);
+    }
+
+    [Fact]
+    public async Task Sleep_inhibition_follows_live_picture_tv_mode_option_and_stop()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = [new Channel(0, "Entrada")];
+        using var fake = new FakeFfmpegEnvironment("live");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada");
+        var probe = new FakeChannelProbe { Results = { [0] = ChannelProbeResult.Success("H264 · 320×180 · CPU") } };
+        var sleep = new RecordingSleepBackend();
+        await using var vm = NewVm(db, probe, sleepBackend: sleep);
+        await vm.InitializeAsync();
+        Assert.True(vm.OptionPreventSleep);
+        Assert.Empty(sleep.Snapshot());
+        var device = vm.Devices[0].Device;
+        vm.AssignSlot(device, 0, 0);
+        await PumpUntilAsync(() => vm.Slots[0].IsPlaying, 12000, "O tile deveria tocar para ativar a inibição.");
+        await WaitLastSleepAsync(sleep, true, false);
+        vm.ToggleTvModeCommand.Execute(null);
+        await WaitLastSleepAsync(sleep, true, true);
+        vm.ToggleTvModeCommand.Execute(null);
+        await WaitLastSleepAsync(sleep, true, false);
+        vm.OptionPreventSleep = false;
+        vm.SaveOptionsCommand.Execute(null);
+        await WaitLastSleepAsync(sleep, false, false);
+        vm.OptionPreventSleep = true;
+        vm.SaveOptionsCommand.Execute(null);
+        await WaitLastSleepAsync(sleep, true, false);
+        vm.StopAllSlotsCommand.Execute(null);
+        await WaitLastSleepAsync(sleep, false, false);
+        vm.AssignSlot(device, 0, 0);
+        await PumpUntilAsync(() => vm.Slots[0].IsPlaying, 12000, "O tile deveria voltar a tocar.");
+        await WaitLastSleepAsync(sleep, true, false);
+        vm.CloseSlot(0);
+        await WaitLastSleepAsync(sleep, false, false);
+        Assert.Single(sleep.Snapshot().Select(c => c.ThreadId).Distinct());
+    }
+
+    [Fact]
+    public async Task Logging_records_camera_state_failures_and_watchdog_once_per_change()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        var (device, manager) = await StartLocalLiveManagerAsync(dvr);
+        await using (manager)
+        {
+            var exe = CopyFakeFfmpeg("freeze");
+            var directory = Path.GetDirectoryName(exe)!;
+            var logsDirectory = Path.Combine(Path.GetTempPath(), "dvrnext-livelog-" + Guid.NewGuid().ToString("N"));
+            var previous = AppLog.Current;
+            var log = new FileLog(logsDirectory, new LogOptions());
+            AppLog.Attach(log);
+            var policy = new LiveStreamPolicy
+            {
+                FirstFrameTimeout = TimeSpan.FromSeconds(2),
+                FrozenFrameTimeout = TimeSpan.FromMilliseconds(700),
+                HealthyResetAfter = TimeSpan.FromSeconds(2),
+                SlowRetryDelays = [TimeSpan.FromSeconds(5)],
+                FailureRetryDelay = _ => TimeSpan.FromMilliseconds(500),
+                DevicePollInterval = TimeSpan.FromMilliseconds(10),
+                JitterSample = () => 0
+            };
+            var slot = NewLocalLiveSlot(manager, () => exe, policy);
+            try
+            {
+                slot.Start(device, new Binding(device.Id, 0, "DVR Local · Entrada"), QualityMode.Sd, 1);
+                await PumpUntilAsync(() => slot.IsPlaying, 5000, "O tile deveria exibir a imagem inicial.");
+                await PumpUntilAsync(() => slot.Status.Contains("sem quadro novo", StringComparison.Ordinal), 10000, "O vigia deveria registrar a parada.");
+                await PumpUntilAsync(() => slot.IsPlaying, 8000, "O tile deveria reconectar e exibir imagem.");
+                Assert.True(await log.FlushAsync(TimeSpan.FromSeconds(3)));
+                var file = Assert.Single(Directory.GetFiles(logsDirectory, "dvrnext-*.log"));
+                var text = File.ReadAllText(file);
+                Assert.Contains("com imagem", text);
+                Assert.Contains("sem imagem", text);
+                Assert.Contains("Vigia de imagem", text);
+                Assert.Contains("Falha de vídeo (FFmpeg)", text);
+                Assert.Contains("sem quadro novo", text);
+                Assert.DoesNotContain("test-only", text);
+            }
+            finally { slot.Dispose(); AppLog.Attach(previous); await log.DisposeAsync(); }
+            await WaitForFakeProcessesToExitAsync(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Logging_suppresses_repeated_identical_ffmpeg_failures_until_the_reason_changes()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        var (device, manager) = await StartLocalLiveManagerAsync(dvr);
+        await using (manager)
+        {
+            var exe = CopyFakeFfmpeg("not-found");
+            var directory = Path.GetDirectoryName(exe)!;
+            var logsDirectory = Path.Combine(Path.GetTempPath(), "dvrnext-slowlog-" + Guid.NewGuid().ToString("N"));
+            var previous = AppLog.Current;
+            var log = new FileLog(logsDirectory, new LogOptions());
+            AppLog.Attach(log);
+            var policy = new LiveStreamPolicy
+            {
+                FirstFrameTimeout = TimeSpan.FromSeconds(2),
+                FrozenFrameTimeout = TimeSpan.FromSeconds(2),
+                SlowRetryDelays = [TimeSpan.FromMilliseconds(60)],
+                DevicePollInterval = TimeSpan.FromMilliseconds(10),
+                JitterSample = () => 0
+            };
+            var slot = NewLocalLiveSlot(manager, () => exe, policy);
+            try
+            {
+                slot.Start(device, new Binding(device.Id, 0, "DVR Local · Entrada"), QualityMode.Sd, 1);
+                await PumpUntilAsync(() => slot.SlowRetryAttempts >= 3, 8000, "O tile deveria insistir na falha lenta.");
+                Assert.True(await log.FlushAsync(TimeSpan.FromSeconds(3)));
+                var text = File.ReadAllText(Assert.Single(Directory.GetFiles(logsDirectory, "dvrnext-*.log")));
+                Assert.Contains("Stream não encontrado no DVR.", text);
+                Assert.Equal(1, text.Split("Falha de vídeo (FFmpeg) em").Length - 1);
+                Assert.Equal(1, text.Split("Câmera 'DVR Local · Entrada' (posição 1): sem imagem").Length - 1);
+            }
+            finally { slot.Dispose(); AppLog.Attach(previous); await log.DisposeAsync(); }
+            await WaitForFakeProcessesToExitAsync(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Logging_records_device_state_changes_without_repeating_unchanged_states()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr { RejectLogin = true };
+        dvr.Channels = [new Channel(0, "Entrada")];
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada");
+        var logsDirectory = Path.Combine(Path.GetTempPath(), "dvrnext-devlog-" + Guid.NewGuid().ToString("N"));
+        var previous = AppLog.Current;
+        var log = new FileLog(logsDirectory, new LogOptions());
+        AppLog.Attach(log);
+        try
+        {
+            await using var vm = NewVm(db, new FakeChannelProbe());
+            await vm.InitializeAsync();
+            vm.AssignSlot(vm.Devices[0].Device, 0, 0);
+            await PumpUntilAsync(() => vm.Slots[0].Status.StartsWith("Autenticação recusada", StringComparison.Ordinal), 12000, "O tile deveria receber a recusa de login.");
+            await Task.Delay(600);
+            Assert.True(await log.FlushAsync(TimeSpan.FromSeconds(3)));
+            var text = File.ReadAllText(Assert.Single(Directory.GetFiles(logsDirectory, "dvrnext-*.log")));
+            Assert.Contains("Dispositivo 'DVR Local' (id 1): estado Error", text);
+            Assert.Equal(1, text.Split("estado Error").Length - 1);
+            Assert.Contains("Câmera 'DVR Local · Entrada' (posição 1): sem imagem", text);
+            Assert.Contains("Autenticação recusada", text);
+        }
+        finally { AppLog.Attach(previous); await log.DisposeAsync(); }
+    }
+
     private sealed class FakePhotoWriter : IPhotoWriter
     {
         public Exception? Failure { get; set; }
@@ -1397,6 +2202,43 @@ public class AppFlowTests
             File.WriteAllBytes(path, frame.Pixels);
             return Task.CompletedTask;
         }
+    }
+
+    [Fact]
+    public async Task Sleep_inhibition_stays_on_while_a_camera_is_only_retrying()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        using var fake = new FakeFfmpegEnvironment("not-found");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada");
+        var sleep = new RecordingSleepBackend();
+        await using var vm = NewVm(db, new FakeChannelProbe(), sleepBackend: sleep);
+        await vm.InitializeAsync();
+        vm.AssignSlot(vm.Devices[0].Device, 0, 0);
+        await PumpUntilAsync(() => vm.Slots[0].Status.Contains("Nova tentativa em", StringComparison.Ordinal), 15000, "O tile deveria entrar na espera lenta.");
+        Assert.False(vm.Slots[0].IsPlaying);
+        await WaitLastSleepAsync(sleep, system: true, display: false);
+        vm.Slots[0].Stop();
+        await WaitLastSleepAsync(sleep, system: false, display: false);
+        await WaitForFakeProcessesToExitAsync(fake.Directory);
+    }
+
+    [Fact]
+    public async Task Sleep_inhibition_is_released_when_every_loop_ends_by_authentication_refusal()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr { RejectLogin = true };
+        using var fake = new FakeFfmpegEnvironment("live");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada");
+        var sleep = new RecordingSleepBackend();
+        await using var vm = NewVm(db, new FakeChannelProbe(), sleepBackend: sleep);
+        await vm.InitializeAsync();
+        vm.AssignSlot(vm.Devices[0].Device, 0, 0);
+        await PumpUntilAsync(() => vm.Slots[0].Status.StartsWith("Autenticação recusada", StringComparison.Ordinal) && !vm.Slots[0].IsStreaming, 15000, "O loop deveria encerrar pela recusa.");
+        await WaitLastSleepAsync(sleep, system: false, display: false);
+        Assert.Contains(sleep.Snapshot(), call => call.System);
     }
 
     private sealed class FakeLegacyDvr : IAsyncDisposable

@@ -43,6 +43,6 @@ public sealed class RtspChannelProbe : IChannelProbe
             return result.Ok ? ChannelProbeResult.Success(result.Summary) : ChannelProbeResult.Failure(result.Error ?? "Sem vídeo.");
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception ex) { return ChannelProbeResult.Failure(DeviceSessionManager.Friendly(ex)); }
+        catch (Exception ex) { AppLog.Warn("Falha ao verificar o canal.", ex); return ChannelProbeResult.Failure(DeviceSessionManager.Friendly(ex)); }
     }
 }
