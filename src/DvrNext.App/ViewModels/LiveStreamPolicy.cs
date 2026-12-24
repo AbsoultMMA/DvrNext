@@ -10,6 +10,8 @@ public sealed record LiveStreamPolicy
     public TimeSpan FirstFrameTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan FrozenFrameTimeout { get; init; } = TimeSpan.FromSeconds(15);
     public TimeSpan HealthyResetAfter { get; init; } = TimeSpan.FromSeconds(60);
+    /// <summary>Tempo com a janela minimizada até suspender os vídeos ao vivo.</summary>
+    public TimeSpan MinimizedSuspendAfter { get; init; } = TimeSpan.FromSeconds(60);
     public TimeSpan MainQualityRetryInterval { get; init; } = TimeSpan.FromMinutes(10);
     public IReadOnlyList<TimeSpan> SlowRetryDelays { get; init; } =
         [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(5)];

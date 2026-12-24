@@ -108,6 +108,7 @@ public partial class MainWindow : Window
         StopTimer();
         UpdatePaneHeader(Navigation.DisplayMode);
         ApplyTvMode(forceFullScreen: true);
+        _vm?.SetWindowMinimized(WindowState == WindowState.Minimized);
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
         _timer.Tick += OnTimerTick;
         _timer.Start();
@@ -125,11 +126,20 @@ public partial class MainWindow : Window
     {
         var vm = _vm;
         if (vm is null) return;
-        foreach (var slot in vm.Slots) if (slot.IsVisible) slot.PullFrame();
-        if (vm.IsPlaybackPage) vm.Playback.PullFrame();
-        vm.UpdateLiveSummary();
-        foreach (var surface in this.GetVisualDescendants().OfType<VideoSurface>())
-            if (surface.IsEffectivelyVisible) surface.InvalidateVisual();
+        // Só as superfícies com quadro novo são redesenhadas; fora da Visualização ou minimizado, nada é copiado.
+        if (vm.ShouldDrawLive)
+        {
+            for (var i = 0; i < vm.Slots.Count && i < Mosaic.Children.Count; i++)
+                if (vm.Slots[i].IsVisible && vm.Slots[i].PullFrame()) ((LiveTileView)Mosaic.Children[i]).InvalidateVideo();
+            vm.UpdateLiveSummary();
+        }
+        if (vm.IsPlaybackPage && vm.Playback.PullFrame()) PlaybackSurface.InvalidateVisual();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty) _vm?.SetWindowMinimized(WindowState == WindowState.Minimized);
     }
 
     private void OnLayoutBackdropPressed(object? sender, PointerPressedEventArgs e)

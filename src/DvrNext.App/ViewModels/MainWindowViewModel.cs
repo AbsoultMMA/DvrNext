@@ -16,12 +16,17 @@ namespace DvrNext.App.ViewModels;
 /// <summary>Estado principal da janela: cadastro, navegação, mosaico ao vivo, preferências e diálogos.</summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
 {
-    public const string Version = "0.33.1";
+    public const string Version = "0.34.0";
     private readonly AppOptions _options;
     private readonly IFilePickerService _filePicker;
     private readonly StartupService _startup;
     private readonly DeviceSessionManager _manager;
     private readonly SleepInhibitor _sleepInhibitor;
+    private readonly LiveStreamPolicy _livePolicy;
+    private readonly SortedSet<int> _heldSlots = [];
+    private CancellationTokenSource? _minimizedCts;
+    private bool _windowMinimized;
+    private bool _liveSuspended;
     private readonly string _executablePath;
     private readonly string _ffmpegPath;
     private readonly string _ffprobePath;
@@ -177,6 +182,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         _photoService = photoService ?? new CameraPhotoService(new PngPhotoWriter());
         _manager = new DeviceSessionManager(GetPassword);
         _sleepInhibitor = new SleepInhibitor(sleepBackend);
+        _livePolicy = livePolicy ?? LiveStreamPolicy.Default;
         _manager.StateChanged += OnManagerStateChanged;
         _manager.ChannelsDiscovered += OnManagerChannelsDiscovered;
         try { _ffmpegPath = FfmpegLocator.FindFfmpeg(); _ffprobePath = FfmpegLocator.FindFfprobe(); }
@@ -699,6 +705,80 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         RaiseLiveDerived();
     }
 
+    // ---------- Janela minimizada ----------
+
+    /// <summary>Fora da Visualização ou com a janela minimizada, os quadros ao vivo não são copiados nem desenhados.</summary>
+    public bool ShouldDrawLive => IsViewPage && !_windowMinimized;
+    public bool IsLiveSuspended => _liveSuspended;
+
+    /// <summary>Chamado pela janela. Minimizada por mais de MinimizedSuspendAfter, encerra os vídeos ao vivo; ao restaurar, retoma.</summary>
+    public void SetWindowMinimized(bool minimized)
+    {
+        if (_windowMinimized == minimized) return;
+        _windowMinimized = minimized;
+        _minimizedCts?.Cancel();
+        _minimizedCts?.Dispose();
+        _minimizedCts = null;
+        if (!minimized) { ResumeLiveAfterMinimized(); return; }
+        var cts = new CancellationTokenSource();
+        _minimizedCts = cts;
+        _ = SuspendLiveAfterDelayAsync(cts, cts.Token);
+    }
+
+    private async Task SuspendLiveAfterDelayAsync(CancellationTokenSource cts, CancellationToken ct)
+    {
+        try { await Task.Delay(_livePolicy.MinimizedSuspendAfter, ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return; }
+        UiDispatch.Post(() => { if (ReferenceEquals(_minimizedCts, cts) && _windowMinimized) SuspendLive(); });
+    }
+
+    private void SuspendLive()
+    {
+        if (_liveSuspended) return;
+        _liveSuspended = true;
+        for (var i = 0; i < Slots.Count; i++)
+        {
+            if (!Slots[i].IsStreaming) continue;
+            _heldSlots.Add(i);
+            Slots[i].Suspend();
+        }
+        AppLog.Info($"Janela minimizada: {_heldSlots.Count} vídeo(s) ao vivo suspenso(s).");
+    }
+
+    /// <summary>Religa só o que estava ativo ou foi pedido durante a suspensão; tiles parados por senha recusada continuam parados.</summary>
+    private void ResumeLiveAfterMinimized()
+    {
+        if (!_liveSuspended) return;
+        _liveSuspended = false;
+        var held = _heldSlots.ToList();
+        _heldSlots.Clear();
+        var resumed = 0;
+        foreach (var i in held)
+        {
+            var state = _slotStates[i];
+            if (i >= LayoutSize || Slots[i].IsStreaming || state.Binding is not { } binding) continue;
+            var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
+            if (device is null) continue;
+            state.SetQuality(state.QualityOverride ?? EffectiveQuality);
+            StartSlot(i, device, binding, state.Mode, state.Generation);
+            resumed++;
+        }
+        AppLog.Info($"Janela restaurada: {resumed} vídeo(s) ao vivo retomado(s).");
+        RaiseLiveDerived();
+    }
+
+    /// <summary>Único ponto que liga um vídeo ao vivo. Com a janela suspensa, guarda o pedido para quando ela voltar.</summary>
+    private void StartSlot(int index, Device device, Binding binding, QualityMode mode, long generation)
+    {
+        if (_liveSuspended)
+        {
+            _heldSlots.Add(index);
+            Slots[index].Attach(binding, "Pausado enquanto a janela está minimizada.");
+            return;
+        }
+        Slots[index].Start(device, binding, mode, generation);
+    }
+
     private bool HasSlotsForDevice(long deviceId) =>
         _slotStates.Any(state => state.Binding?.Device == deviceId);
 
@@ -717,7 +797,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             if (device.Config.Channels.All(c => c.Number != binding.Channel)) continue;
             var mode = state.QualityOverride ?? EffectiveQuality;
             state.SetQuality(mode);
-            Slots[i].Start(device, binding, state.Mode, state.Generation);
+            StartSlot(i, device, binding, state.Mode, state.Generation);
             started = true;
         }
         if (started) RaiseLiveDerived();
@@ -741,7 +821,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         {
             _pendingBulk = null;
             state.Assign(binding, EffectiveQuality, qualityOverride);
-            if (slot < LayoutSize) { _manager.Connect(device); Slots[slot].Start(device, binding, state.Mode, state.Generation); }
+            if (slot < LayoutSize) { _manager.Connect(device); StartSlot(slot, device, binding, state.Mode, state.Generation); }
             else Slots[slot].Attach(binding);
         }
         else
@@ -757,7 +837,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             {
                 if (!modeChanged && Slots[slot].IsStreaming) return; // mesmo dispositivo, canal e qualidade: não reinicia
                 _manager.Connect(device);
-                Slots[slot].Start(device, binding, state.Mode, state.Generation);
+                StartSlot(slot, device, binding, state.Mode, state.Generation);
             }
         }
         UpdateVisibility(); UpdateSelection(); RaiseLiveDerived();
@@ -779,7 +859,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         if (slot >= LayoutSize) { Slots[slot].Attach(binding); return; }
         var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
         if (device is null) return;
-        Slots[slot].Start(device, binding, state.Mode, state.Generation);
+        StartSlot(slot, device, binding, state.Mode, state.Generation);
     }
 
     /// <summary>Reinicia somente este tile e permite uma nova tentativa de login iniciada pelo usuário.</summary>
@@ -793,7 +873,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         state.SetQualityOverride(state.QualityOverride, EffectiveQuality);
         state.Invalidate();
         _manager.Connect(device, userInitiated: true);
-        if (slotIndex < LayoutSize) Slots[slotIndex].Start(device, binding, state.Mode, state.Generation);
+        if (slotIndex < LayoutSize) StartSlot(slotIndex, device, binding, state.Mode, state.Generation);
         else Slots[slotIndex].Attach(binding);
     }
 
@@ -990,7 +1070,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
             if (device is null) continue;
             state.SetQuality(state.QualityOverride ?? mode);
-            Slots[i].Start(device, binding, state.Mode, state.Generation);
+            StartSlot(i, device, binding, state.Mode, state.Generation);
         }
     }
 
@@ -1021,7 +1101,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             var mode = requested.Resolve(LayoutSize);
             if (!state.SetQuality(mode) || state.Binding is not { } binding) continue;
             var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
-            if (device is not null) Slots[i].Start(device, binding, mode, state.Generation);
+            if (device is not null) StartSlot(i, device, binding, mode, state.Generation);
         }
     }
 
@@ -1074,7 +1154,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             var mode = requested.Resolve(LayoutSize);
             if (!state.SetQuality(mode)) continue;
             var device = _allDevices.FirstOrDefault(d => d.Id == binding.Device);
-            if (device is not null) Slots[i].Start(device, binding, mode, state.Generation);
+            if (device is not null) StartSlot(i, device, binding, mode, state.Generation);
         }
     }
 
@@ -1099,7 +1179,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         if (device is null) return;
         var mode = state.QualityOverride ?? EffectiveQuality;
         state.SetQuality(mode);
-        if (index < LayoutSize) slot.Start(device, binding, mode, state.Generation);
+        if (index < LayoutSize) StartSlot(index, device, binding, mode, state.Generation);
         else slot.Attach(binding);
     }
 
@@ -1193,10 +1273,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     /// <summary>Atualiza o resumo de status em tempo real do cabeçalho (chamado pelo timer da janela).</summary>
     public void UpdateLiveSummary(bool force = false)
     {
-        UpdateSelectedStreamStatus();
         var now = DateTime.UtcNow;
         if (!force && (now - _lastSummaryAt).TotalMilliseconds < 400) return;
         _lastSummaryAt = now;
+        UpdateSelectedStreamStatus();
         var active = Slots.Where(s => s.IsVisible && s.IsAssigned).ToList();
         if (active.Count == 0) { LiveSummary = "Nenhum canal ao vivo"; return; }
         var playing = active.Where(s => s.IsPlaying).ToList();
@@ -1338,7 +1418,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             if (device is null) continue;
             if (!Slots[i].IsStreaming) continue;
             state.Invalidate();
-            Slots[i].Start(device, binding, state.Mode, state.Generation);
+            StartSlot(i, device, binding, state.Mode, state.Generation);
         }
     }
 
@@ -1566,6 +1646,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     public void Shutdown()
     {
         CancelPhotoMessage();
+        _minimizedCts?.Cancel();
         try
         {
             var next = new Preferences { Restore = _preferences.Restore, Startup = _preferences.Startup, AutoReopen = _preferences.AutoReopen, PreventSleep = _preferences.PreventSleep, Gpu = _preferences.Gpu, Theme = _preferences.Theme, View = SnapshotView() };
@@ -1583,6 +1664,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     public async ValueTask DisposeAsync()
     {
         CancelPhotoMessage();
+        _minimizedCts?.Cancel();
         CancelAllChannelScans();
         foreach (var slot in Slots) { slot.PropertyChanged -= OnSlotPropertyChanged; slot.Dispose(); }
         _sleepInhibitor.Dispose();

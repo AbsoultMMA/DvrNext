@@ -3,6 +3,35 @@
 O DvrNext segue [SemVer](https://semver.org/lang/pt-BR/) (`MAJOR.MINOR.PATCH`). A versão fica em
 `src/DvrNext.App/DvrNext.App.csproj` e em `MainWindowViewModel.Version`; cada release recebe uma tag `vX.Y.Z`.
 
+## 0.34.0 — 2026-12-24
+
+Estabilidade e consumo para um PC ligado 24 horas por dia.
+
+### Novidades
+- **A câmera sempre volta sozinha**: "não encontrado", formato não suportado e falhas gerais entram em tentativa lenta (1, 2, 4 e depois 5 minutos, sem fim) em vez de parar o tile. Só param o tile a recusa de senha, a remoção do cadastro e a ação do usuário. A contagem de falhas zera após 60 s com imagem, e cada espera ganha até 20% de variação aleatória.
+- **Volta ao HD**: depois de cair para SD, uma nova conexão tenta de novo a qualidade pedida, no máximo a cada 10 minutos.
+- **Imagem congelada**: sem quadro novo por 15 s, ou sem o primeiro quadro em 30 s, só o FFmpeg daquela câmera é encerrado e reconectado. Não vale para a Reprodução.
+- **Registros em arquivo**: pasta `logs` ao lado do banco em uso, um arquivo por dia (10 MB por arquivo, 14 dias, 200 MB no total), sem usuário nem senha, com erros fatais e uma linha de saúde por hora. Botão "Abrir pasta de registros" em Opções.
+- **Reabrir se fechar com erro**: opção desligada por padrão, até 5 vezes em 10 minutos. Encerrar o app pelo Gerenciador de Tarefas também conta como erro.
+- **PC acordado**: opção ligada por padrão, válida enquanto houver câmera aberta na Visualização, mesmo reconectando. A tela só fica acesa no modo TV. No Linux usa `systemd-inhibit`, que termina junto com o app.
+- **Janela minimizada**: após 60 s os vídeos ao vivo são suspensos, e voltam ao restaurar. Nesse período o PC pode dormir. Reprodução e exportação não são afetadas.
+- **`scripts/soak.ps1`**: mede memória, handles, threads, CPU e processos FFmpeg por horas ou dias, sem alterar nada.
+
+### Desempenho
+- Cada quadro é copiado uma vez na thread da interface, e não duas, no ao vivo e na Reprodução.
+- Só o vídeo com quadro novo é redesenhado, sem percorrer a árvore visual. Fora da Visualização ou com a janela minimizada, nenhum quadro ao vivo é copiado nem desenhado.
+- A barra do tile selecionado é atualizada a cada 400 ms, e na hora ao trocar de tile.
+- Medição no Windows com 4 câmeras sintéticas 640×360 a 15 fps, build Debug, mesmo computador: o processo do app passou de cerca de 640 para 580 milhões de ciclos por segundo com a janela aberta (-9%) e de 392 para 204 minimizada, antes da suspensão (-48%). A memória privada não mudou de forma perceptível (221–227 MB antes, 224–233 MB depois).
+
+### Correções
+- Tiles parados por senha recusada voltam quando um login do mesmo DVR dá certo, sem reiniciar os que já tocam.
+- A barra de status mostra "Sem sinal" durante falhas, e não "Conectando".
+- Os FFmpeg não ficam soltos se o app morrer (Job Object no Windows).
+- `FakeDvr` usa `libopenh264` quando o FFmpeg não tem `libx264`, caso do FFmpeg que acompanha o projeto.
+
+### Testes
+- 153 testes passando no Windows, entre eles 100 ciclos de abrir, falhar e fechar vídeo sem sobrar processo nem acumular handles. Não verificado: Linux, DVR real e execução de 24 a 72 horas.
+
 ## 0.33.1 — 2026-12-23
 
 ### Correções

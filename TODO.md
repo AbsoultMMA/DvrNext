@@ -1,10 +1,11 @@
 # DvrNext — Lista de TO-DO
 
-Atualizado em 2026-12-23 (versão 0.33.1). Legenda: `[x]` concluído, `[ ]` pendente.
+Atualizado em 2026-12-24 (versão 0.34.0). Legenda: `[x]` concluído, `[ ]` pendente.
 
 ## 1. Linux (próximo passo)
 
-- [ ] Repetir no Linux x64 o build e os 95 testes da 0.33.1. Última validação Linux registrada anteriormente: 66 testes, SDK 11.0.101 e `DOTNET_ROLL_FORWARD=Major` (build 0 avisos, capturas X11/Xvfb).
+- [ ] Repetir no Linux x64 o build e os 153 testes da 0.34.0. Última validação Linux registrada anteriormente: 66 testes, SDK 11.0.101 e `DOTNET_ROLL_FORWARD=Major` (build 0 avisos, capturas X11/Xvfb).
+- [ ] Conferir no Linux que o `systemd-inhibit` termina com o app, inclusive com `kill -9`, e que nenhum FFmpeg fica solto (só os argumentos foram testados, no Windows).
 - [x] Fonte com fallback multiplataforma (`Inter`, `Noto Sans`, `DejaVu Sans`) e captura validada em X11/Xvfb.
 - [x] Testar janela em 1000×660, 1240×740, 1366×768, 1920×1080 e ultrawide 2560×1080 via `--window-size`/Xvfb (ver `docs/screenshots/window-*`); `FANavigationView` em modo `Auto`: compacto (48 px) abaixo de 1120 px e expandido acima.
 - [ ] Validar a interface FluentAvaloniaUI em Wayland nativo e escalas DPI 100/125/150% (as capturas e testes atuais usam X11/Xvfb em 96 DPI; o app roda no Wayland do usuário via `./DvrNext`).
@@ -53,13 +54,16 @@ Atualizado em 2026-12-23 (versão 0.33.1). Legenda: `[x]` concluído, `[ ]` pend
 - [ ] Importação SIM Next: testar arquivos reais (AES e ZipCrypto); DDNS/IP alternativa não são importados (como upstream); documentar.
 - [x] Migração de banco SIMNeo legado: `--migrate-db` com validação, backup e aviso de DPAPI (ver seção 1).
 - [x] Instância única do DvrNext por banco (`SingleInstanceGuard` com `.lock`) e revisão da concorrência: SQLite WAL/busy_timeout já existentes; documento (`docs/security.md`) alerta para não abrir o SIMNeo original e o DvrNext juntos no mesmo arquivo (o SIMNeo não usa o lock).
-- [x] Versionamento próprio: SemVer com versão 0.33.1 em `DvrNext.App.csproj`/`MainWindowViewModel`, [CHANGELOG.md](CHANGELOG.md) e política descrita no changelog.
-- [ ] Tag e publicação remota da 0.33.1: a tag `v0.33.0` não foi criada; a 0.33.1 ainda não tem commit, tag nem push (aguardando autorização).
+- [x] Versionamento próprio: SemVer com versão 0.34.0 em `DvrNext.App.csproj`/`MainWindowViewModel`, [CHANGELOG.md](CHANGELOG.md) e política descrita no changelog.
+- [ ] Tag e publicação remota: `v0.33.0`, `v0.33.1` e `v0.34.0` não foram criadas; o trabalho está no ramo local `versao-0.34.0`, sem push (aguardando autorização).
+- [x] **0.34.0 — estabilidade 24/7**: reconexão sem desistência, vigia de imagem congelada, registros, supervisor opcional, Job Object, PC acordado, menos cópia e desenho por quadro, suspensão com a janela minimizada e `scripts/soak.ps1`.
+- [ ] Rodar `scripts/soak.ps1` por 24 a 72 h com um DVR real e registrar o resultado.
+- [ ] Bolinha do canal na barra lateral: se a verificação falha na abertura e a câmera toca depois, ela continua vermelha até uma nova verificação.
 
 ## 4. Qualidade, CI e entrega
 
 - [x] Rebrand completo para DvrNext: solução, projetos, namespaces, `DvrNext.exe`, caminhos, chave de inicialização, novo ícone/logo e banco padrão.
-- [x] Build local com zero avisos e 95 testes passando (0.33.1, Windows); a release anterior teve smoke test do ZIP win-x64 publicado.
+- [x] Build local com zero avisos e 153 testes passando (0.34.0, Windows); a release anterior teve smoke test do ZIP win-x64 publicado.
 - [x] Fake DVR para demonstração: RTSP H.264 com imagens aleatórias por canal/substream (TCP interleaved), opção `--rtsp-port`, script `scripts/run-fake-dvr.sh` e cenário de QA `fake-live`.
 - [x] QA visual por cenários e capturas em `docs/screenshots` (histórico, build Linux, temas claro/escuro e tamanhos de janela). Em 0.33.0, no Windows, foram conferidos Visualização/Opções em 1000×660 e 1920×1080 (janela normal limitada à área útil de 1920×1061), modo TV em 1920×1080, temas claro/escuro, PNG real (`photo-writer`) e etiquetas em 8×8 (`names-8x8`), com capturas em diretório temporário. Em 0.33.1, a etiqueta compacta sem o nome do DVR foi conferida visualmente em `names-8x8` (captura temporária).
 - [x] Repositório privado `AbsoultMMA/DvrNext` criado e código enviado.

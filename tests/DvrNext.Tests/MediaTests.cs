@@ -149,6 +149,32 @@ public class MediaTests
     }
 
     [Fact]
+    public void Frame_buffer_copies_straight_into_a_bitmap_with_wider_rows_and_rejects_a_changed_size()
+    {
+        var frames = new VideoFrameBuffer();
+        var destination = System.Runtime.InteropServices.Marshal.AllocHGlobal(24);
+        try
+        {
+            for (var i = 0; i < 24; i++) System.Runtime.InteropServices.Marshal.WriteByte(destination, i, 0xEE);
+            Assert.False(frames.CopyLatestTo(destination, 12, 2, 2, out _));
+            var back = frames.GetBackBuffer(16); for (var i = 0; i < 16; i++) back[i] = (byte)(i + 1);
+            frames.Publish(2, 2, 7);
+            Assert.False(frames.CopyLatestTo(destination, 12, 4, 1, out _));
+            Assert.False(frames.CopyLatestTo(destination, 4, 2, 2, out _));
+            Assert.False(frames.CopyLatestTo(IntPtr.Zero, 12, 2, 2, out _));
+            Assert.Equal(0xEE, System.Runtime.InteropServices.Marshal.ReadByte(destination, 0));
+            Assert.True(frames.CopyLatestTo(destination, 12, 2, 2, out var info));
+            Assert.Equal(1, info.Version); Assert.Equal(7, info.Generation);
+            var copied = new byte[24]; System.Runtime.InteropServices.Marshal.Copy(destination, copied, 0, 24);
+            Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8, 0xEE, 0xEE, 0xEE, 0xEE, 9, 10, 11, 12, 13, 14, 15, 16, 0xEE, 0xEE, 0xEE, 0xEE], copied);
+            Assert.True(frames.CopyLatestTo(destination, 8, 2, 2, out _));
+            System.Runtime.InteropServices.Marshal.Copy(destination, copied, 0, 16);
+            Assert.Equal(Enumerable.Range(1, 16).Select(i => (byte)i), copied.Take(16));
+        }
+        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(destination); }
+    }
+
+    [Fact]
     public void Frame_buffer_swaps_buffers_and_copies_latest_frame()
     {
         var frames = new VideoFrameBuffer();

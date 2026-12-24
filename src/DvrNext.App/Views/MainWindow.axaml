@@ -250,7 +250,7 @@
             </Grid>
             <Border Grid.Row="1" Classes="card" Margin="20,0,20,10" Background="{DynamicResource DvrVideoBrush}" BorderBrush="{DynamicResource DvrVideoBorderBrush}" ClipToBounds="True">
               <Grid>
-                <controls:VideoSurface Source="{Binding Playback.Bitmap}" IsVisible="{Binding Playback.IsPlaying}" Margin="1" IsHitTestVisible="False" />
+                <controls:VideoSurface x:Name="PlaybackSurface" Source="{Binding Playback.Bitmap}" IsVisible="{Binding Playback.IsPlaying}" Margin="1" IsHitTestVisible="False" />
                 <TextBlock Text="{Binding Playback.TileText}" Foreground="{DynamicResource DvrOverlayTextBrush}" FontSize="14" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" />
               </Grid>
             </Border>

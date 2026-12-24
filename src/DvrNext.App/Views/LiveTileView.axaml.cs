@@ -18,6 +18,9 @@ public partial class LiveTileView : UserControl
 
     public LiveTileView() => InitializeComponent();
 
+    /// <summary>Redesenha só o vídeo deste tile: o bitmap é reutilizado, então a troca de conteúdo não avisa sozinha.</summary>
+    public void InvalidateVideo() => Video.InvalidateVisual();
+
     private MainWindowViewModel? Owner => TopLevel.GetTopLevel(this)?.DataContext as MainWindowViewModel;
 
     private void OnTilePressed(object? sender, PointerPressedEventArgs e)

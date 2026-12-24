@@ -159,7 +159,7 @@
       </ContextMenu>
     </Border.ContextMenu>
     <Grid>
-      <controls:VideoSurface Source="{Binding Bitmap}" Margin="1" IsVisible="{Binding IsPlaying}" IsHitTestVisible="False" />
+      <controls:VideoSurface x:Name="Video" Source="{Binding Bitmap}" Margin="1" IsVisible="{Binding IsPlaying}" IsHitTestVisible="False" />
       <TextBlock Classes="tileNumber" Text="{Binding NumberText}" Foreground="{DynamicResource DvrTileNumberBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowNumber}" />
       <TextBlock Classes="tileStatus" Text="{Binding Status}" Foreground="White" TextWrapping="Wrap" TextAlignment="Center" Margin="20,12" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowStatus}" />
       <Grid Classes="tileOverlay" VerticalAlignment="Top" ColumnDefinitions="*,6,Auto" IsHitTestVisible="False">

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Media.Imaging;
@@ -21,10 +20,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
     private readonly LiveStreamContext _context;
     private CancellationTokenSource? _cts;
     private VideoFrameBuffer? _currentFrames;
-    private VideoFrameBuffer? _framesRef;
-    private byte[]? _copyBuffer;
-    private WriteableBitmap? _writeBuffer;
-    private long _lastVersion = -1;
+    private readonly FrameBitmap _picture = new();
     private volatile RtspVideoPlayer? _player;
     private RtspCountingProxy? _proxy;
     private DateTime _lastStatsAt;
@@ -73,7 +69,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
         var separator = title.LastIndexOf(" · ", StringComparison.Ordinal);
         return separator >= 0 ? title[(separator + 3)..] : title;
     }
-    public bool CanSavePhoto => IsPlaying && Bitmap is not null && _writeBuffer is not null;
+    public bool CanSavePhoto => IsPlaying && Bitmap is not null;
     public event Action<LiveSlotViewModel>? PictureAvailable;
     partial void OnIsAssignedChanged(bool value) { OnPropertyChanged(nameof(ShowNumber)); OnPropertyChanged(nameof(ShowStatus)); OnPropertyChanged(nameof(ShowCameraTitle)); }
     partial void OnTitleChanged(string value) { OnPropertyChanged(nameof(ShowCameraTitle)); OnPropertyChanged(nameof(LabelTitle)); }
@@ -123,7 +119,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
         ResetFailureLog();
         OnPropertyChanged(nameof(LabelTitle));
         _player = null; _proxy = null; ResetStats();
-        _writeBuffer = null; _currentFrames = null; _framesRef = null; _lastVersion = -1; _copyBuffer = null;
+        _currentFrames = null; _picture.Reset();
         _failures = 0; _slowFailures = 0;
         OnPropertyChanged(nameof(IsStreaming));
         _ = Task.Run(() => StreamLoopAsync(device, binding.Channel, mode, generation, cts));
@@ -136,7 +132,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
         ConnectionState = LiveSlotConnectionState.Connecting;
         ResetSignalLog();
         _player = null; _proxy = null; ResetStats();
-        _writeBuffer = null; _currentFrames = null; _framesRef = null; _lastVersion = -1; _copyBuffer = null;
+        _currentFrames = null; _picture.Reset();
         OnPropertyChanged(nameof(IsStreaming));
     }
 
@@ -149,20 +145,20 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
         ConnectionState = LiveSlotConnectionState.Connecting;
         ResetSignalLog();
         _player = null; _proxy = null; ResetStats();
-        _writeBuffer = null; _currentFrames = null; _framesRef = null; _lastVersion = -1; _copyBuffer = null;
+        _currentFrames = null; _picture.Reset();
         OnPropertyChanged(nameof(IsStreaming));
     }
 
     /// <summary>Mantém a câmera vinculada e visível como atribuída, sem iniciar o decoder (posição fora do layout).</summary>
-    public void Attach(Binding binding)
+    public void Attach(Binding binding, string status = "Fora do layout.")
     {
         CancelInternal();
-        _cameraName = ""; IsAssigned = true; Title = binding.Title; Status = "Fora do layout."; Details = ""; IsPlaying = false; Bitmap = null;
+        _cameraName = ""; IsAssigned = true; Title = binding.Title; Status = status; Details = ""; IsPlaying = false; Bitmap = null;
         ConnectionState = LiveSlotConnectionState.Connecting;
         ResetSignalLog();
         OnPropertyChanged(nameof(LabelTitle));
         _player = null; _proxy = null; ResetStats();
-        _writeBuffer = null; _currentFrames = null; _framesRef = null; _lastVersion = -1; _copyBuffer = null;
+        _currentFrames = null; _picture.Reset();
         OnPropertyChanged(nameof(IsStreaming));
     }
 
@@ -171,8 +167,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
     /// <summary>Copia o quadro exibido na thread da interface. Devolve null quando ainda não há imagem.</summary>
     public PhotoFrame? CapturePhoto()
     {
-        if (!CanSavePhoto || _writeBuffer is null) return null;
-        return PhotoCapture.Copy(_writeBuffer);
+        return CanSavePhoto ? PhotoCapture.Copy(Bitmap) : null;
     }
 
     private void CancelInternal()
@@ -303,7 +298,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                     await UiDispatch.InvokeAsync(() =>
                     {
                         if (!ReferenceEquals(_cts, cts)) return;
-                        _currentFrames = frames; _framesRef = null; _lastVersion = -1; _copyBuffer = null; _writeBuffer = null;
+                        _currentFrames = frames; _picture.Reset();
                         _proxy = proxy;
                     });
                     if (!ReferenceEquals(_cts, cts)) return;
@@ -451,27 +446,13 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
         Interlocked.Exchange(ref _slowFailures, 0);
     }
 
-    /// <summary>Chamado pelo timer da janela na thread da interface: copia o quadro mais recente para o bitmap exibido.</summary>
-    public void PullFrame()
+    /// <summary>Chamado pelo timer da janela na thread da interface. Devolve true só quando há quadro novo para desenhar.</summary>
+    public bool PullFrame()
     {
-        var frames = _currentFrames;
-        if (frames is null) return;
-        if (!ReferenceEquals(frames, _framesRef)) { _framesRef = frames; _lastVersion = -1; _copyBuffer = null; _writeBuffer = null; }
-        var info = frames.Peek();
-        if (info is not { } meta || meta.Version == _lastVersion) return;
-        if (_copyBuffer is null || _copyBuffer.Length < meta.ByteCount) _copyBuffer = new byte[meta.ByteCount];
-        if (!frames.CopyLatest(_copyBuffer, out var copied)) return;
-        if (_writeBuffer is null || _writeBuffer.PixelSize.Width != copied.Width || _writeBuffer.PixelSize.Height != copied.Height)
-            _writeBuffer = new WriteableBitmap(new PixelSize(copied.Width, copied.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
-        using (var locked = _writeBuffer.Lock())
-        {
-            var rowBytes = copied.Width * 4;
-            if (locked.RowBytes == rowBytes) Marshal.Copy(_copyBuffer, 0, locked.Address, rowBytes * copied.Height);
-            else for (var y = 0; y < copied.Height; y++) Marshal.Copy(_copyBuffer, y * rowBytes, locked.Address + y * locked.RowBytes, rowBytes);
-        }
-        _lastVersion = copied.Version;
-        if (!ReferenceEquals(Bitmap, _writeBuffer)) Bitmap = _writeBuffer;
-        UpdateLiveStats(meta);
+        if (_currentFrames is not { } frames || _picture.Pull(frames) is not { } info) return false;
+        if (!ReferenceEquals(Bitmap, _picture.Bitmap)) Bitmap = _picture.Bitmap;
+        UpdateLiveStats(info);
+        return true;
     }
 
     private void UpdateLiveStats(FrameInfo meta)

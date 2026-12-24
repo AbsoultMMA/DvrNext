@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace DvrNext.Media;
 
 public readonly record struct FrameInfo(int Width, int Height, long Version, long Generation, int ByteCount);
@@ -42,6 +44,23 @@ public sealed class VideoFrameBuffer
             }
             Buffer.BlockCopy(_front, 0, destination, 0, _front.Length);
             info = _info;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Copia o quadro mais recente direto para a memória de um bitmap, linha a linha se o passo for diferente.
+    /// Retorna false sem escrever nada quando não há quadro ou quando o tamanho mudou desde o Peek.
+    /// </summary>
+    public bool CopyLatestTo(IntPtr destination, int destinationRowBytes, int width, int height, out FrameInfo info)
+    {
+        lock (_gate)
+        {
+            info = _info;
+            var rowBytes = width * 4;
+            if (_front is null || destination == IntPtr.Zero || _info.Width != width || _info.Height != height || destinationRowBytes < rowBytes) return false;
+            if (destinationRowBytes == rowBytes) Marshal.Copy(_front, 0, destination, rowBytes * height);
+            else for (var y = 0; y < height; y++) Marshal.Copy(_front, y * rowBytes, destination + y * destinationRowBytes, rowBytes);
             return true;
         }
     }

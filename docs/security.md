@@ -37,5 +37,5 @@ Revisão feita na versão 0.27.0 (2026-12-22).
 
 ## Dados sensíveis em logs/capturas
 
-- O app não grava senhas em log; os cenários de QA usam banco de demonstração com dispositivos fictícios.
+- O app grava registros em `logs`, ao lado do banco em uso; usuários, senhas e URLs com credenciais são removidos num ponto único (`LogSanitizer`) antes da escrita. Nomes de dispositivos e câmeras aparecem; os cenários de QA usam banco de demonstração com dispositivos fictícios.
 - Capturas em `docs/screenshots` foram geradas com o banco de demonstração (não contêm dados reais de DVR).

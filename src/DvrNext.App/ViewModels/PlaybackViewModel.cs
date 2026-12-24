@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Net;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -48,10 +47,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     private int _startSecond;
     private RtspVideoPlayer? _player;
     private VideoFrameBuffer? _frames;
-    private VideoFrameBuffer? _framesRef;
-    private byte[]? _copyBuffer;
-    private WriteableBitmap? _writeBuffer;
-    private long _lastVersion = -1;
+    private readonly FrameBitmap _picture = new();
     private string _startNotice = "";
 
     public ObservableCollection<string> DeviceNames { get; } = [];
@@ -100,7 +96,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     public bool CanPlayPause => IsReady && !IsBusy;
     public bool CanStop => IsRunning || IsBusy;
     public bool CanExport => IsReady && !Export.IsBusy;
-    public bool CanSavePhoto => Bitmap is not null && _writeBuffer is not null && _search is not null;
+    public bool CanSavePhoto => Bitmap is not null && _search is not null;
     public string TileText => TileTitle.Length == 0 ? "1" : IsPlaying ? "" : TileStatus;
 
     partial void OnMessageChanged(string value) => OnPropertyChanged(nameof(BufferingLabel));
@@ -260,7 +256,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         StopPlaybackInternal();
         if (_searchCts is { } cts) { cts.Cancel(); cts.Dispose(); _searchCts = null; }
         _search = null; _records = [];
-        IsReady = false; IsPlaying = false; Bitmap = null; _writeBuffer = null; _framesRef = null;
+        IsReady = false; IsPlaying = false; Bitmap = null; _picture.Reset();
         Cursor = 0; Segments = []; Names = []; TileTitle = ""; TileStatus = ""; Clock = "00:00:00";
         _startNotice = "";
         _startSecond = 0;
@@ -345,7 +341,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         StopPlaybackInternal();
         _startSecond = second;
         _startNotice = notice;
-        _framesRef = null; _lastVersion = -1; _copyBuffer = null; _writeBuffer = null;
+        _picture.Reset();
         Bitmap = null; IsPlaying = false; IsPaused = preservePaused; TileStatus = "Abrindo gravação…";
         TileTitle = $"{search.Device.Config.Name} · {FindChannelName(search.Device, search.Channel)}";
         Cursor = Math.Clamp((second - startSecond) / (double)span, 0, 1);
@@ -380,7 +376,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             await UiDispatch.InvokeAsync(() =>
             {
                 if (token != _playToken) return;
-                _player = created; _frames = frames; _framesRef = null; _lastVersion = -1;
+                _player = created; _frames = frames;
                 IsBusy = false; IsRunning = true; IsPaused = startPaused; IsBuffering = true;
                 Message = _startNotice.Length > 0 ? $"{_startNotice} · Reprodução · {speed}×" : $"Reprodução · {speed}×";
             });
@@ -419,7 +415,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     {
         _playToken++;
         if (_playCts is { } cts) { cts.Cancel(); cts.Dispose(); _playCts = null; }
-        _player = null; _frames = null; _framesRef = null;
+        _player = null; _frames = null;
         IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false;
     }
 
@@ -441,32 +437,19 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         StopPlaybackInternal();
     }
 
-    /// <summary>Chamado pelo timer da janela: copia o quadro mais recente e atualiza o cursor pelo progresso do FFmpeg.</summary>
-    public void PullFrame()
+    /// <summary>Chamado pelo timer da janela: copia o quadro mais recente e atualiza o cursor pelo progresso do FFmpeg. Devolve true quando há quadro novo.</summary>
+    public bool PullFrame()
     {
+        var drawn = false;
         var frames = _frames;
         if (frames is not null)
         {
-            if (!ReferenceEquals(frames, _framesRef)) { _framesRef = frames; _lastVersion = -1; _copyBuffer = null; _writeBuffer = null; }
-            var info = frames.Peek();
-            if (info is { } meta && meta.Version != _lastVersion)
+            if (_picture.Pull(frames) is not null)
             {
-                if (_copyBuffer is null || _copyBuffer.Length < meta.ByteCount) _copyBuffer = new byte[meta.ByteCount];
-                if (frames.CopyLatest(_copyBuffer, out var copied))
-                {
-                    if (_writeBuffer is null || _writeBuffer.PixelSize.Width != copied.Width || _writeBuffer.PixelSize.Height != copied.Height)
-                        _writeBuffer = new WriteableBitmap(new PixelSize(copied.Width, copied.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
-                    using (var locked = _writeBuffer.Lock())
-                    {
-                        var rowBytes = copied.Width * 4;
-                        if (locked.RowBytes == rowBytes) Marshal.Copy(_copyBuffer, 0, locked.Address, rowBytes * copied.Height);
-                        else for (var y = 0; y < copied.Height; y++) Marshal.Copy(_copyBuffer, y * rowBytes, locked.Address + y * locked.RowBytes, rowBytes);
-                    }
-                    _lastVersion = copied.Version;
-                    if (!ReferenceEquals(Bitmap, _writeBuffer)) Bitmap = _writeBuffer;
-                    if (!IsPlaying) IsPlaying = true;
-                    if (IsBuffering) IsBuffering = false;
-                }
+                drawn = true;
+                if (!ReferenceEquals(Bitmap, _picture.Bitmap)) Bitmap = _picture.Bitmap;
+                if (!IsPlaying) IsPlaying = true;
+                if (IsBuffering) IsBuffering = false;
             }
         }
         if (IsRunning && _player is { } player && _search is { } search)
@@ -477,6 +460,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             Cursor = Math.Clamp((second - search.Start.Second()) / (double)span, 0, 1);
             Clock = search.Start.AtSecond(second).Value[11..];
         }
+        return drawn;
     }
 
     /// <summary>Horário exibido na reprodução: data e relógio da gravação, nunca a hora do computador.</summary>
@@ -489,9 +473,9 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     /// <summary>Copia o quadro atual na thread da interface e o associa ao dispositivo, câmera e horário exibidos.</summary>
     public CapturedPhoto? CapturePhoto()
     {
-        if (_search is not { } search || Bitmap is null || _writeBuffer is null) return null;
+        if (_search is not { } search || Bitmap is null) return null;
         if (!TryGetPhotoTimestamp(out var takenAt)) return null;
-        var frame = PhotoCapture.Copy(_writeBuffer);
+        var frame = PhotoCapture.Copy(Bitmap);
         if (frame is null) return null;
         var device = _devices.FirstOrDefault(d => d.Id == search.Device.Id) ?? search.Device;
         return new CapturedPhoto(frame, device.Config.Name, ChannelNameForExport(search), takenAt);

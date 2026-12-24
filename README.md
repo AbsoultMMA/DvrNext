@@ -21,8 +21,9 @@
 - **Inicialização automática**: Registro no Windows, `~/.config/autostart/dvrnext.desktop` no Linux (respeitando `XDG_CONFIG_HOME`) e LaunchAgent no macOS.
 - **Fake DVR para demonstração**: `tools/FakeDvr` sobe o protocolo legado Dahua + RTSP H.264 com imagens aleatórias suaves por canal/substream (formas translúcidas em movimento lento, sem piscar) e aceita `--fail-channels` para simular canais sem vídeo; `scripts/run-fake-dvr.sh` cria o banco local com 6 canais (os canais 3 e 5 sem vídeo), inicia o FakeDvr e abre o DvrNext apontado para ele.
 - **Linux/macOS**: compila, testa e empacota em Linux (`scripts/fetch-ffmpeg.sh`, `scripts/publish.sh`, `scripts/build-deb.sh`); CI em `ubuntu-latest` e `windows-latest`.
+- **Uso contínuo (24/7)**: câmeras que nunca desistem de reconectar, vigia de imagem congelada, registros em arquivo sem credenciais, reabertura opcional após erro, PC acordado enquanto houver câmera aberta e suspensão do ao vivo com a janela minimizada por mais de 60 s.
 - **Acessibilidade e teclado**: nomes de automação nos principais controles, navegação por teclado no mosaico e na linha do tempo, fechamento de diálogos com Esc, `S` para salvar foto, Menu/Shift+F10 para abrir o menu do tile, Esc para cancelar o arrasto de canal e atalhos Ctrl+1–4 para as páginas.
-- **95 testes automatizados** passando, build com zero avisos e cenários de QA visual (`--scenario`, `--screenshot`, `--smoke-test`).
+- **153 testes automatizados** passando, build com zero avisos e cenários de QA visual (`--scenario`, `--screenshot`, `--smoke-test`).
 
 ## Executar no Linux
 
@@ -45,7 +46,7 @@ Para capturar telas ou rodar os cenários de QA sem abrir janela no desktop:
 export DOTNET_ROLL_FORWARD=Major   # apenas se só houver runtime 11+ instalado
 xvfb-run -a -s '-screen 0 1920x1080x24' dotnet src/DvrNext.App/bin/Release/net10.0/DvrNext.dll \
   --db /tmp/dvrnext-qa/demo.db --no-restore --theme dark --scenario view --screenshot /tmp/view.png --smoke-test
-./scripts/publish.sh                # gera dist/DvrNext-0.33.1-linux-x64.tar.gz + .sha256 e o .deb
+./scripts/publish.sh                # gera dist/DvrNext-0.34.0-linux-x64.tar.gz + .sha256 e o .deb
 ```
 
 Para testar sem tocar no banco real, use `--db /caminho/teste.db`. Opções de linha de comando: `--db <arquivo>`, `--rtsp-port <porta>` (padrão 554), `--tv` (abre em modo TV/tela cheia), `--theme system|light|dark`, `--window-size LARGURAxALTURA`, `--migrate-db <simneo.db>`, `--no-restore`, `--smoke-test`, `--screenshot <png>` e `--scenario <nome>` (`view`, `view-custom`, `panel-hidden`, `fake-live`, `tv`, `tv-live`, `tv-cycle`, `layout`, `layout-custom`, `layout-highlight`, `playback`, `calendar`, `devices`, `options`, `device-dialog`, `edit-dialog`, `device-dialog-both`, `import-dialog`, `delete-dialog`, `export-dialog`, `connect`, `photo-writer`, `names-8x8`). O tema do comando `--theme` vale para a execução; o padrão salvo em Opções prevalece nas execuções sem a flag. Atalhos: Esc fecha diálogos/overlays e sai do modo TV; F11 alterna o modo TV; Ctrl+1–4 alterna Visualização, Reprodução, Dispositivos e Opções; setas navegam nos tiles e na linha do tempo; arrastar um tile sobre outro troca as câmeras de posição; botão direito no tile abre o menu (também Menu/Shift+F10); S salva foto; arrastar um canal da barra lateral para um tile substitui a câmera e Esc cancela.
@@ -54,7 +55,7 @@ Para ver o app ao vivo sem DVR real, rode `./scripts/run-fake-dvr.sh`: ele cria 
 
 ## Executar no Windows
 
-O pacote autocontido x64 (gerado por `scripts\publish.ps1`) fica em `dist\DvrNext-0.33.1-win-x64.zip`: extraia e execute `DvrNext.exe`. A pasta `ffmpeg\` deve continuar ao lado do executável.
+O pacote autocontido x64 (gerado por `scripts\publish.ps1`) fica em `dist\DvrNext-0.34.0-win-x64.zip`: extraia e execute `DvrNext.exe`. A pasta `ffmpeg\` deve continuar ao lado do executável.
 
 Para testar sem tocar no banco real:
 
@@ -70,14 +71,14 @@ Requisitos: .NET SDK 10 (testado com 10.0.405 no Windows e 11.0.101 no Linux).
 .\scripts\fetch-ffmpeg.ps1          # baixa FFmpeg 8.1 LGPL shared (BtbN) para third_party\ffmpeg\win-x64
 dotnet build DvrNext.slnx -c Release
 dotnet test tests\DvrNext.Tests\DvrNext.Tests.csproj -c Release
-.\scripts\publish.ps1               # gera dist\DvrNext-0.33.1-win-x64 e o ZIP
+.\scripts\publish.ps1               # gera dist\DvrNext-0.34.0-win-x64 e o ZIP
 ```
 
 ```bash
 ./scripts/fetch-ffmpeg.sh           # baixa FFmpeg 8.1 LGPL estático (BtbN) para third_party/ffmpeg/linux-x64
 dotnet build DvrNext.slnx -c Release
 dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj -c Release
-./scripts/publish.sh                # gera dist/DvrNext-0.33.1-linux-x64.tar.gz, .sha256 e .deb
+./scripts/publish.sh                # gera dist/DvrNext-0.34.0-linux-x64.tar.gz, .sha256 e .deb
 ```
 
 `DVRNEXT_FFMPEG` e `DVRNEXT_FFPROBE` podem apontar para binários próprios; sem eles o app procura `ffmpeg/` ao lado do executável (ou `ffmpeg\` no Windows) e depois no `PATH`.
@@ -121,7 +122,7 @@ O levantamento de layout, espaçamento de nomes/ícones e requisitos para espelh
 - **Vídeo apenas para Intelbras/Dahua**, como no upstream; Jufeng/Xiongmai tem login, consulta de canais e keep-alive.
 - Pipeline com processos filhos `ffmpeg`/`ffprobe` (LGPL, build BtbN compartilhada no Windows e estática no Linux) em vez de FFmpeg em processo.
 - **Validação com DVR real é parcial**: login legado, descoberta de canais/keep-alive, RTSP ao vivo HD/SD (CPU e VAAPI) e a renderização de 4 canais simultâneos na interface foram confirmados em um DVR Dahua; o DVR sintético cobre o restante (buscas de gravação, fluxos), mas ainda faltam DHIP, playback/exportação/reconexão em DVR real e câmeras Jufeng.
-- **Validado em Windows x64** (0.33.1: build com zero avisos e 95 testes; a QA visual da 0.33.0 cobriu Visualização, Opções, modo TV e etiquetas 8×8, e nesta revisão a etiqueta compacta foi conferida no cenário `names-8x8`; o modo TV usa a tela cheia do monitor). A última validação Linux x64 registrada anteriormente foi com 66 testes; falta repetir build/testes e QA da 0.33.1 no Linux. Ainda faltam: QA manual da interface em Wayland nativo e escalas DPI 125/150%, seleção de monitor dedicado para o modo TV (hoje usa tela cheia na janela/espelhamento do sistema), teste interativo de seleção de arquivos (`StorageProvider`) em X11/Wayland/Flatpak, validação completa em DVR real e instaladores MSIX/Inno/AppImage assinados (o `.deb` é gerado por `scripts/build-deb.sh`).
+- **Validado em Windows x64** (0.34.0: build com zero avisos e 153 testes; a QA visual da 0.33.0 cobriu Visualização, Opções, modo TV e etiquetas 8×8, e na 0.33.1 a etiqueta compacta foi conferida no cenário `names-8x8`; o modo TV usa a tela cheia do monitor). A última validação Linux x64 registrada anteriormente foi com 66 testes; falta repetir build/testes e QA da 0.34.0 no Linux. Ainda faltam: QA manual da interface em Wayland nativo e escalas DPI 125/150%, seleção de monitor dedicado para o modo TV (hoje usa tela cheia na janela/espelhamento do sistema), teste interativo de seleção de arquivos (`StorageProvider`) em X11/Wayland/Flatpak, validação completa em DVR real e instaladores MSIX/Inno/AppImage assinados (o `.deb` é gerado por `scripts/build-deb.sh`).
 - **Credenciais fora do Windows**: usam AES-256-GCM com chave local em `credential.key` (`chmod 600`), sem Secret Service/libsecret nem Keychain do macOS.
 
 ## Arquitetura
@@ -140,7 +141,14 @@ Fluxo de reprodução: `ArchiveGateway` consulta `mediaFileFind` no DVR → `Pla
 
 ## Testes e QA
 
-- `tests/DvrNext.Tests`: 95 testes (domínio, storage, importação, protocolos com servidores TCP sintéticos, mídia com amostras H.264 geradas via FFmpeg local — incluindo fallback GPU→CPU, estatísticas de fps/bitrate, `RtspCountingProxy`, `StreamProbe` e aceitação das opções de linha de comando pelo FFmpeg —, fluxos de ViewModel, perfis de qualidade, grade livre, painel recolhível, troca de posições, barra de status, modo TV/`--tv`, auto-detecção/verificação de canais e cancelamento, opção `--rtsp-port`, DVR sintético e plataforma: autostart XDG, permissões da chave AES, caminhos XDG, instância única, migração de banco, opções de tema/janela e Esc). A 0.33.0 acrescentou cobertura do serviço de foto com gravador falso, nome de câmera/grade densa, menu e qualidade por câmera, reconexão, abertura de gravação a partir do ao vivo e arrasto de canal. A 0.33.1 adaptou o teste de timestamp da foto para uma busca real com alteração de `Date`, adicionou três casos de gravação atravessando a meia-noite e cobriu a etiqueta compacta sem o nome do DVR.
+- `tests/DvrNext.Tests`: 153 testes (domínio, storage, importação, protocolos com servidores TCP sintéticos, mídia com amostras H.264 geradas via FFmpeg local — incluindo fallback GPU→CPU, estatísticas de fps/bitrate, `RtspCountingProxy`, `StreamProbe` e aceitação das opções de linha de comando pelo FFmpeg —, fluxos de ViewModel, perfis de qualidade, grade livre, painel recolhível, troca de posições, barra de status, modo TV/`--tv`, auto-detecção/verificação de canais e cancelamento, opção `--rtsp-port`, DVR sintético e plataforma: autostart XDG, permissões da chave AES, caminhos XDG, instância única, migração de banco, opções de tema/janela e Esc). A 0.33.0 acrescentou cobertura do serviço de foto com gravador falso, nome de câmera/grade densa, menu e qualidade por câmera, reconexão, abertura de gravação a partir do ao vivo e arrasto de canal. A 0.33.1 adaptou o teste de timestamp da foto para uma busca real com alteração de `Date`, adicionou três casos de gravação atravessando a meia-noite e cobriu a etiqueta compacta sem o nome do DVR.
+- **Medição de longa duração (Windows)**: abra o DvrNext, veja o PID no Gerenciador de Tarefas (aba Detalhes) e rode o comando abaixo em outra janela do PowerShell. Ele grava um CSV por minuto e só lê; Ctrl+C encerra apenas a medição. Se "Reabrir automaticamente" estiver ligado, qualquer um dos dois PIDs serve.
+
+```powershell
+.\scripts\soak.ps1 -ProcessId 1234 -Hours 24     # use de 24 a 72 horas
+```
+
+  Deixe as câmeras abertas e a janela visível, porque minimizada por mais de 60 s ela suspende os vídeos. Meta: após a primeira hora, memória privada com variação menor que 10% e número de handles e de processos FFmpeg estável. Essa medição ainda não foi feita por 24 horas.
 - Cenários de QA: `--scenario <nome> --screenshot <arquivo.png> --smoke-test`.
 - Para o cenário `connect` (DVR sintético), no Windows:
 
