@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using Avalonia.Media;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using DvrNext.Core;
+using DvrNext.Media;
 
 namespace DvrNext.App.Services;
 
@@ -101,9 +103,13 @@ public sealed class PngPhotoWriter : IPhotoWriter
 /// <summary>Copia o conteúdo de um WriteableBitmap reutilizado para memória própria na thread de interface.</summary>
 public static class PhotoCapture
 {
-    public static PhotoFrame? Copy(WriteableBitmap? bitmap)
+    public static PhotoFrame? Copy(IImage? image)
     {
-        if (bitmap is null) return null;
+        if (image is Nv12Image video)
+        {
+            return video.Capture();
+        }
+        if (image is not WriteableBitmap bitmap) return null;
         var width = bitmap.PixelSize.Width;
         var height = bitmap.PixelSize.Height;
         if (width <= 0 || height <= 0) return null;

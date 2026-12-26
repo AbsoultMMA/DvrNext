@@ -5,17 +5,18 @@
              x:DataType="vm:ImportDialogViewModel"
              IsVisible="{Binding IsOpen}">
   <Grid Background="{DynamicResource DvrBackdropBrush}">
-    <Border Classes="dialog" Width="540" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
-      <StackPanel Spacing="12">
-        <TextBlock Text="Importar dispositivos" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
-        <Rectangle Classes="divider" />
+    <Border Classes="dialog" Width="540" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel Spacing="16">
+        <TextBlock Text="Importar equipamentos" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
         <TextBlock Text="{Binding Path}" Classes="label" TextWrapping="Wrap" />
+        <StackPanel Spacing="4">
         <TextBlock Text="Senha do ZIP / exportação" Classes="label" />
         <TextBox Classes="field" Text="{Binding Password, Mode=TwoWay}" PasswordChar="●" PlaceholderText="Informe a senha usada na exportação" AutomationProperties.Name="Senha do arquivo ZIP" />
+        </StackPanel>
         <TextBlock Text="{Binding Owner.Status}" Classes="label" TextWrapping="Wrap" MinHeight="32" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
           <Button Classes="action" Content="Cancelar" Command="{Binding Owner.CancelImportCommand}" />
-          <Button Classes="action accent" Content="Importar" Command="{Binding Owner.ImportCommand}" IsEnabled="{Binding !Owner.Busy}" MinWidth="100" />
+          <Button Classes="action accent" Content="Importar" Command="{Binding Owner.ImportCommand}" IsEnabled="{Binding !Owner.Busy}" MinWidth="96" />
         </StackPanel>
       </StackPanel>
     </Border>

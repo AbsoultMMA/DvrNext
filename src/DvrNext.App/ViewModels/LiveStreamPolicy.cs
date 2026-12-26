@@ -12,6 +12,11 @@ public sealed record LiveStreamPolicy
     public TimeSpan HealthyResetAfter { get; init; } = TimeSpan.FromSeconds(60);
     /// <summary>Tempo com a janela minimizada até suspender os vídeos ao vivo.</summary>
     public TimeSpan MinimizedSuspendAfter { get; init; } = TimeSpan.FromSeconds(60);
+    /// <summary>Tempo sem aparecer em nenhuma tela (outra página ou outra câmera ampliada) até suspender o vídeo.</summary>
+    public TimeSpan HiddenSuspendAfter { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>Espera antes de reabrir o vídeo maior, como ao ampliar, ou mais leve. Aumentar é rápido; diminuir não tem pressa.</summary>
+    public TimeSpan GrowAfter { get; init; } = TimeSpan.FromMilliseconds(700);
+    public TimeSpan ShrinkAfter { get; init; } = TimeSpan.FromSeconds(10);
     public TimeSpan MainQualityRetryInterval { get; init; } = TimeSpan.FromMinutes(10);
     public IReadOnlyList<TimeSpan> SlowRetryDelays { get; init; } =
         [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(5)];

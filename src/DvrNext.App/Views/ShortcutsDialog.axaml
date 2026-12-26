@@ -1,0 +1,36 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DvrNext.App.ViewModels"
+             x:Class="DvrNext.App.Views.ShortcutsDialog"
+             x:DataType="vm:MainWindowViewModel"
+             IsVisible="{Binding IsShortcutsOpen}">
+  <UserControl.DataTemplates>
+    <DataTemplate x:DataType="vm:ShortcutGroup">
+      <StackPanel Spacing="8" Margin="0,0,0,16">
+        <TextBlock Text="{Binding Title}" Classes="sectionTitle" />
+        <ItemsControl ItemsSource="{Binding Items}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:Shortcut">
+              <Grid ColumnDefinitions="108,*" Margin="0,0,0,4">
+                <Border Classes="key" HorizontalAlignment="Left"><TextBlock Text="{Binding Keys}" FontSize="12" FontWeight="SemiBold" /></Border>
+                <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource DvrTextBrush}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+  <Grid Background="{DynamicResource DvrBackdropBrush}">
+    <Border Classes="dialog" Width="760" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel Spacing="16">
+        <TextBlock Text="Atalhos do teclado" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
+        <Grid ColumnDefinitions="*,24,*">
+          <ItemsControl ItemsSource="{x:Static vm:Shortcuts.General}" />
+          <ItemsControl Grid.Column="2" ItemsSource="{x:Static vm:Shortcuts.Cameras}" />
+        </Grid>
+        <Button Classes="action" Content="Fechar" Command="{Binding CloseShortcutsCommand}" HorizontalAlignment="Right" MinWidth="96" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

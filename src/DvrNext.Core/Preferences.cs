@@ -13,6 +13,8 @@ public sealed class Preferences
     [JsonPropertyName("view")] public ViewPreferences View { get; set; } = new();
     [JsonPropertyName("auto_reopen")] public bool AutoReopen { get; set; }
     [JsonPropertyName("prevent_sleep")] public bool PreventSleep { get; set; } = true;
+    /// <summary>Modo leve: auto, on ou off.</summary>
+    [JsonPropertyName("lite_mode")] public string LiteMode { get; set; } = "auto";
 
     public static Preferences Parse(string? json)
     {

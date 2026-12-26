@@ -51,7 +51,7 @@ public partial class App : Application
                 try
                 {
                     var result = DatabaseMigration.MigrateSimNeoDatabase(migrationSource, options.DatabasePath);
-                    var notice = new StringBuilder($"Banco SIMNeo migrado de {migrationSource}: {result.DeviceCount} dispositivo(s).");
+                    var notice = new StringBuilder($"Banco SIMNeo migrado de {migrationSource}: {result.DeviceCount} equipamento(s).");
                     if (result.BackupPath is not null) notice.Append($" Backup do banco anterior: {result.BackupPath}.");
                     foreach (var warning in result.Warnings) notice.Append(' ').Append(warning);
                     migrationNotice = notice.ToString();
@@ -70,7 +70,7 @@ public partial class App : Application
                 if (options.SmokeTest || options.ScreenshotPath is not null)
                     Dispatcher.UIThread.Post(() => desktop.Shutdown(0));
                 else
-                    desktop.MainWindow = MessageWindow("O DvrNext já está aberto para este banco de dados.");
+                    desktop.MainWindow = MessageWindow("O DvrNext já está aberto para este banco de dados. Se a janela não aparece, procure o ícone na bandeja, ao lado do relógio.");
                 base.OnFrameworkInitializationCompleted();
                 return;
             }
@@ -83,12 +83,45 @@ public partial class App : Application
             picker.Attach(window);
             desktop.MainWindow = window;
             var shutDown = false;
-            window.Closing += (_, _) => { if (shutDown) return; shutDown = true; health?.Dispose(); viewModel.Shutdown(); guard.Dispose(); };
+            var tray = OperatingSystem.IsWindows() && !options.SmokeTest && options.ScreenshotPath is null ? new TrayService(window, viewModel, () => desktop.Shutdown()) : null;
+            AlertWindow? alert = null;
+            viewModel.BackgroundAlert += (text, error) =>
+            {
+                // Uma boa notícia só atualiza o aviso que já está na tela.
+                if (alert is null && !error) return;
+                if (alert is null)
+                {
+                    alert = new AlertWindow();
+                    alert.Closed += (_, _) => alert = null;
+                    alert.OpenRequested += () =>
+                    {
+                        if (tray is not null) tray.Restore();
+                        else { window.WindowState = WindowState.Normal; window.Activate(); }
+                        viewModel.ShowRecordingCommand.Execute(null);
+                    };
+                    alert.Set(text, error);
+                    alert.Show();
+                }
+                else alert.Set(text, error);
+            };
+            window.Activated += (_, _) => alert?.Close();
+            window.Closing += (_, e) =>
+            {
+                if (shutDown) return;
+                // Só o fechamento pelo usuário vai para a bandeja; desligar o Windows e "Encerrar" seguem até o fim.
+                if (e.CloseReason == WindowCloseReason.WindowClosing && tray?.TryHide() == true) { e.Cancel = true; return; }
+                shutDown = true; alert?.Close(); tray?.Dispose(); health?.Dispose(); viewModel.Shutdown(); guard.Dispose();
+            };
+            var initialized = false;
             window.Opened += async (_, _) =>
             {
+                // Opened volta a ocorrer quando a janela sai da bandeja.
+                if (initialized) return;
+                initialized = true;
                 await viewModel.InitializeAsync();
+                _ = viewModel.ChooseSmallVideoDecoderAsync(TimeSpan.FromSeconds(45));
                 if (migrationNotice is not null) viewModel.Status = migrationNotice;
-                health = new HealthMonitor(TimeSpan.FromHours(1), viewModel.BuildHealthLine);
+                health = new HealthMonitor(TimeSpan.FromHours(1), () => { _ = viewModel.KeepCopyAsync(); return viewModel.BuildHealthLine(); });
                 health.Start();
                 await RunAutomationAsync(desktop, window, viewModel, options);
             };
@@ -114,11 +147,12 @@ public partial class App : Application
             await Task.Delay(900);
             if (options.ScreenshotPath is { } path)
             {
+                Window shot = desktop.Windows.OfType<SecondScreenWindow>().FirstOrDefault() ?? desktop.Windows.OfType<AlertWindow>().FirstOrDefault() as Window ?? window;
                 var directory = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-                var size = new PixelSize(Math.Max(1, (int)Math.Round(window.Bounds.Width)), Math.Max(1, (int)Math.Round(window.Bounds.Height)));
+                var size = new PixelSize(Math.Max(1, (int)Math.Round(shot.Bounds.Width)), Math.Max(1, (int)Math.Round(shot.Bounds.Height)));
                 using var bitmap = new RenderTargetBitmap(size, new Vector(96, 96));
-                bitmap.Render(window);
+                bitmap.Render(shot);
                 bitmap.Save(path, new PngBitmapEncoderOptions());
             }
             desktop.Shutdown(scenarioOk && vm.InitializationError is null ? 0 : 4);
@@ -184,8 +218,6 @@ public partial class App : Application
                     var slot = vm.Slots[i];
                     slot.IsAssigned = true;
                     slot.Title = $"{entry.Row.Name} · {entry.Channel.Name}";
-                    slot.LiveStats = i % 2 == 0 ? "25 fps · 2.4 Mbps" : "12.5 fps · 640 kbps";
-                    slot.Details = "1280×720 · HD · CPU";
                     slot.Bitmap = picture;
                     slot.IsPlaying = true;
                 }
@@ -193,8 +225,14 @@ public partial class App : Application
                 break;
             }
             case "view": break;
+            case "alert":
+                var sample = new AlertWindow();
+                sample.Set("Gravação com problema. Loja Centro · Cam 2: O DVR não enviou vídeo para gravar.", true);
+                sample.Show();
+                break;
             case "fake-live":
             case "tv-live":
+            case "second-screen":
             {
                 vm.SelectedIndex = 0;
                 if (vm.SelectedRow is { } fakeRow) vm.OnSidebarDeviceClicked(fakeRow);
@@ -208,13 +246,26 @@ public partial class App : Application
                 var live = vm.Slots.Take(vm.LayoutSize).ToList();
                 var ok = live.Count > 0 && live.All(s => s.IsAssigned && s.IsPlaying);
                 if (scenario == "tv-live") vm.ToggleTvModeCommand.Execute(null);
+                if (scenario == "second-screen")
+                {
+                    // Num PC de um monitor só, a segunda tela abre como janela comum; a principal fica nas gravações.
+                    vm.SetScreenCount(2);
+                    if (!vm.IsSecondScreenOpen) vm.ToggleSecondScreenCommand.Execute(null);
+                    vm.TileExpanded = true; // ampliar na principal não muda a segunda tela
+                    vm.ShowPlaybackCommand.Execute(null);
+                    await Task.Delay(2000);
+                }
                 return ok;
             }
+            case "second-monitor": vm.SetScreenCount(2); break;
             case "tv": vm.ToggleTvModeCommand.Execute(null); break;
             case "tv-cycle":
                 vm.ToggleTvModeCommand.Execute(null);
                 vm.ToggleTvModeCommand.Execute(null);
                 break;
+            case "views":
+                vm.NewViewName = "Entrada"; vm.SaveCurrentViewCommand.Execute(null); vm.NewViewName = "Caixas"; vm.SaveCurrentViewCommand.Execute(null);
+                vm.OpenViewsCommand.Execute(null); break;
             case "layout": vm.OpenLayoutChooserCommand.Execute(null); break;
             case "layout-custom":
                 vm.ChooseCustomLayoutCommand.Execute(null);
@@ -230,12 +281,18 @@ public partial class App : Application
             case "playback": vm.ShowPlaybackCommand.Execute(null); break;
             case "calendar": vm.ShowPlaybackCommand.Execute(null); vm.Playback.OpenCalendarCommand.Execute(null); break;
             case "devices": vm.ShowDevicesCommand.Execute(null); break;
+            case "recording": vm.ShowRecordingCommand.Execute(null); break;
             case "options": vm.ShowOptionsCommand.Execute(null); break;
+            case "shortcuts": vm.OpenShortcutsCommand.Execute(null); break;
             case "device-dialog":
                 vm.ShowDevicesCommand.Execute(null); vm.NewDeviceCommand.Execute(null);
                 vm.DeviceDialog.Name = "DVR Portaria"; vm.DeviceDialog.UseIp = true; vm.DeviceDialog.UseSerial = false;
                 vm.DeviceDialog.Address = "192.168.15.40"; vm.DeviceDialog.Username = "admin"; vm.DeviceDialog.ChannelCount = "16";
                 break;
+            case "device-dialog-server":
+                vm.ShowDevicesCommand.Execute(null); vm.NewDeviceCommand.Execute(null);
+                vm.DeviceDialog.ManufacturerIndex = 2;
+                vm.DeviceDialog.Name = "Servidor da loja"; vm.DeviceDialog.Address = "192.168.15.50"; vm.DeviceDialog.Username = "Ana"; break;
             case "edit-dialog":
                 vm.ShowDevicesCommand.Execute(null); vm.SelectedIndex = 1; vm.EditSelectedCommand.Execute(null); break;
             case "device-dialog-both":

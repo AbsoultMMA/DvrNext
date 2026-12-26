@@ -10,3 +10,5 @@ third_party/ffmpeg/*.zip
 upstream-simneo/
 dist/
 TestResults/
+# Cache de ícones que o Windows criou aqui por engano
+%SystemDrive%/

@@ -369,11 +369,11 @@ public class MediaTests
         PlayerStartedInfo? started = null;
         await using (var player = new RtspVideoPlayer(Ffmpeg, sample, hardwareDecode: false, playback: true, generation: 42, rtspInput: false))
         {
-            player.Started += info => started = info;
+            // Pausa já no primeiro quadro: o arquivo é lido sem ritmo e, com o PC ocupado, acabaria antes de uma pausa feita daqui.
+            player.Started += info => { player.Pause(); started = info; };
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             var running = player.RunAsync(cts.Token);
-            await WaitUntilAsync(() => player.Frames.Peek()?.Version >= 3, 15000);
-            player.Pause();
+            await WaitUntilAsync(() => started is not null, 15000);
             await Task.Delay(120);
             var pausedAt = player.Frames.Peek()!.Value.Version;
             await Task.Delay(350);
@@ -409,6 +409,77 @@ public class MediaTests
         Assert.NotNull(started);
         Assert.Equal("CPU", started!.Backend);
         Assert.True(player.Frames.Peek()?.Version >= 1);
+    }
+
+    [Theory]
+    [InlineData("gpu-refused", "CPU")]
+    [InlineData("gpu-hevc", "GPU VAAPI")]
+    [InlineData("live", "GPU VAAPI")]
+    public async Task Player_reports_cpu_when_ffmpeg_silently_skips_the_gpu(string mode, string expected)
+    {
+        var started = new TaskCompletionSource<PlayerStartedInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var player = new RtspVideoPlayer(CopyFakeFfmpeg(mode), "rtsp://127.0.0.1:1/fake", hardwareDecode: true, playback: false, generation: 1, hardwareAccelOverride: "vaapi");
+        player.Started += info => started.TrySetResult(info);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var run = player.RunAsync(cts.Token);
+        Assert.Equal(expected, (await started.Task.WaitAsync(cts.Token)).Backend);
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+    }
+
+    [Fact]
+    public async Task Refused_password_is_not_repeated_on_the_cpu()
+    {
+        var fake = CopyFakeFfmpeg("auth-gate");
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(fake)!, "deny-auth"), "");
+        await using var player = new RtspVideoPlayer(fake, "rtsp://127.0.0.1:1/fake", hardwareDecode: true, playback: false, generation: 1, hardwareAccelOverride: "cuda");
+        var error = await Assert.ThrowsAsync<VideoPipelineException>(() => player.RunAsync(CancellationToken.None));
+        Assert.Equal(VideoFailureKind.Authentication, error.Kind);
+        Assert.Single(ReadFakePids(fake));
+    }
+
+    [Fact]
+    public void Old_intel_gpus_on_linux_try_every_driver_on_the_intel_card_first()
+    {
+        (string, string)[] nodes = [("/dev/dri/renderD128", "0x10de"), ("/dev/dri/renderD129", "0x8086"), ("/dev/dri/renderD130", "0x1002")];
+        Assert.Equal(
+        [
+            new("vaapi", "/dev/dri/renderD129"), new("vaapi", "/dev/dri/renderD129", "i965"), new("vaapi", "/dev/dri/renderD129", "iHD"),
+            new("vaapi", "/dev/dri/renderD130"), new("vaapi", "/dev/dri/renderD128"),
+        ], HardwareAcceleration.VaapiChoices(nodes, null));
+        Assert.All(HardwareAcceleration.VaapiChoices(nodes, "i965"), c => Assert.Null(c.LibvaDriver));
+        var info = new ProcessStartInfo();
+        HardwareAcceleration.ApplyEnvironment(info, new HardwareChoice("vaapi", "/dev/dri/renderD129", "i965"));
+        Assert.Equal("i965", info.Environment["LIBVA_DRIVER_NAME"]);
+        var args = FfmpegCommands.Video("rtsp://x", true, playback: false, hardwareAccel: "vaapi", hardwareDevice: "/dev/dri/renderD129");
+        Assert.Equal("/dev/dri/renderD129", args[args.IndexOf("-hwaccel_device") + 1]);
+        Assert.Contains("+allow_profile_mismatch", args);
+    }
+
+    /// <summary>Usa a GPU real quando existe; sem GPU, a CPU também é um resultado válido, desde que informado.</summary>
+    [Fact]
+    public async Task Real_video_plays_with_every_working_choice_and_the_label_is_true()
+    {
+        var directory = Directory.CreateTempSubdirectory("dvrnext-gpu-").FullName;
+        var sample = Path.Combine(directory, "sample.mp4");
+        await CreateSampleAsync(sample, 640, 360);
+        foreach (var choice in HardwareAcceleration.WorkingChoices(Ffmpeg, "auto"))
+        {
+            PlayerStartedInfo? started = null;
+            await using var player = new RtspVideoPlayer(Ffmpeg, sample, hardwareDecode: true, playback: true, generation: 1, rtspInput: false, hardwareAccelOverride: choice.Method);
+            player.Started += info => started = info;
+            await player.RunAsync(new CancellationTokenSource(TimeSpan.FromSeconds(15)).Token);
+            Assert.True(player.DecodedFrames >= 30);
+            Assert.True(started!.Backend == "CPU" || started.Backend == HardwareAcceleration.BackendLabel(choice.Method), started.Backend);
+        }
+    }
+
+    [Fact]
+    public void Device_test_reports_what_this_ffmpeg_cannot_start()
+    {
+        Assert.NotNull(HardwareAcceleration.DeviceError(Ffmpeg, new HardwareChoice("vaapi", "/dev/dri/nao-existe")));
+        if (OperatingSystem.IsWindows())
+            Assert.Equal(["d3d11va", "dxva2"], HardwareAcceleration.Choices(Ffmpeg, "auto").Select(c => c.Method));
     }
 
     [Fact]

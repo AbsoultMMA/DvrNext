@@ -42,7 +42,7 @@ public class StorageTests
     }
 
     [Fact]
-    public void Store_initializes_schema_version_4_and_persists_devices_with_protected_passwords()
+    public void Store_initializes_schema_version_5_and_persists_devices_with_protected_passwords()
     {
         var path = TempDb();
         var channels = new[] { new Channel(0, "Entrada"), new Channel(1, "Garagem") };
@@ -60,11 +60,24 @@ public class StorageTests
             Assert.Equal(37777, list[0].Config.Port);
             Assert.Equal('a', store.List()[0].Config.Name[0]);
         }
-        Assert.Equal(4, Scalar(path, "PRAGMA user_version;"));
+        Assert.Equal(5, Scalar(path, "PRAGMA user_version;"));
         using (var store = DvrNextStore.Open(path)) Assert.Equal(2, store.List().Count);
         // A senha não é gravada em texto puro no arquivo SQLite.
         var raw = File.ReadAllBytes(path);
         Assert.True(raw.Length > 0);
+    }
+
+    [Fact]
+    public void Store_never_reuses_a_deleted_device_id()
+    {
+        var path = TempDb();
+        using var store = DvrNextStore.Open(path);
+        store.InsertBatch([Draft("Primeiro", "192.0.2.10", "pw"), Draft("Segundo", "192.0.2.20", "pw")]);
+        var removed = store.List().Max(d => d.Id);
+        Assert.Equal(1, store.Delete(removed));
+        store.InsertBatch([Draft("Novo", "192.0.2.30", "pw")]);
+        var added = store.List().Single(d => d.Config.Name == "Novo");
+        Assert.True(added.Id > removed, "O número do aparelho excluído não pode ser reutilizado.");
     }
 
     [Fact]
@@ -144,7 +157,7 @@ public class StorageTests
     }
 
     [Fact]
-    public void Store_migrates_a_version_1_database_to_version_4()
+    public void Store_migrates_a_version_1_database_to_version_5()
     {
         var path = TempDb();
         Execute(path, """
@@ -153,10 +166,11 @@ public class StorageTests
             PRAGMA user_version = 1;
             """);
         using var store = DvrNextStore.Open(path);
-        Assert.Equal(4, Scalar(path, "PRAGMA user_version;"));
+        Assert.Equal(5, Scalar(path, "PRAGMA user_version;"));
         var draft = new DeviceDraft { Name = "Cloud", Address = "serial-01", Connection = ConnectionMode.P2p, Serial = null, Port = 37777, Username = "admin", Manufacturer = Manufacturer.Jufeng, Channels = [new Channel(0, "Câmera")] };
         store.InsertBatch([NewDevice.Create(draft, "pw")]);
         var loaded = store.List()[0];
+        Assert.True(loaded.Id >= 1000000);
         Assert.Equal(ConnectionMode.P2p, loaded.Config.Connection);
         Assert.Equal("SERIAL-01", loaded.Config.Address);
         Assert.Null(loaded.Config.Serial);

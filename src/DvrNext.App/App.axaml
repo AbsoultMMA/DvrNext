@@ -1,32 +1,41 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:sty="using:FluentAvalonia.Styling"
+             xmlns:controls="using:DvrNext.App.Controls"
              x:Class="DvrNext.App.App"
              RequestedThemeVariant="Default">
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
+          <!-- Tom do Mica para quando o sistema não oferece o efeito. Cor lisa: um degradê tão suave mostra faixas na tela. -->
+          <SolidColorBrush x:Key="DvrMicaBrush" Color="#EAEFF5" />
           <SolidColorBrush x:Key="DvrAccentBrush" Color="#0E9F4D" />
-          <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#E6F4EA" />
+          <!-- Verde para texto e símbolo: o de destaque é claro demais para ler (ContrastTests confere). -->
+          <SolidColorBrush x:Key="DvrAccentTextBrush" Color="#0A7A3B" />
+          <SolidColorBrush x:Key="DvrBusyBrush" Color="#8F5F00" />
+          <SolidColorBrush x:Key="DvrOffBrush" Color="#6B7684" />
+          <SolidColorBrush x:Key="DvrOnMarkBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#240E9F4D" />
           <SolidColorBrush x:Key="DvrTextBrush" Color="#1F2328" />
           <SolidColorBrush x:Key="DvrTextSecondaryBrush" Color="#59636E" />
-          <SolidColorBrush x:Key="DvrBorderBrush" Color="#E1E4E8" />
-          <SolidColorBrush x:Key="DvrSurfaceBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="DvrPaneBrush" Color="#F7F8FA" />
-          <SolidColorBrush x:Key="DvrBackgroundBrush" Color="#F3F4F6" />
-          <SolidColorBrush x:Key="DvrVideoBrush" Color="#202A36" />
-          <SolidColorBrush x:Key="DvrVideoBorderBrush" Color="#2B3948" />
+          <SolidColorBrush x:Key="DvrBorderBrush" Color="#1A1B2430" />
+          <SolidColorBrush x:Key="DvrSurfaceBrush" Color="#C8FFFFFF" />
+          <SolidColorBrush x:Key="DvrPaneBrush" Color="#0A1B2430" />
+          <SolidColorBrush x:Key="DvrBackgroundBrush" Color="#EEF1F5" />
+          <SolidColorBrush x:Key="DvrVideoBrush" Color="#0B0C0E" />
+          <SolidColorBrush x:Key="DvrVideoBorderBrush" Color="#23272D" />
           <SolidColorBrush x:Key="DvrOverlayTextBrush" Color="#E5E7EB" />
           <SolidColorBrush x:Key="DvrBackdropBrush" Color="#66000000" />
           <SolidColorBrush x:Key="DvrErrorBrush" Color="#C42B1C" />
-          <SolidColorBrush x:Key="DvrRowSelectedBrush" Color="#E6F4EA" />
-          <SolidColorBrush x:Key="DvrRowEvenBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="DvrRowOddBrush" Color="#FAFBFD" />
-          <SolidColorBrush x:Key="DvrSidebarSelectedBrush" Color="#EAF3EF" />
-          <SolidColorBrush x:Key="DvrTileBorderBrush" Color="#3A4A5E" />
-          <SolidColorBrush x:Key="DvrTileNumberBrush" Color="#7F90A6" />
-          <SolidColorBrush x:Key="DvrTileBarBrush" Color="#CC111827" />
+          <SolidColorBrush x:Key="DvrOnErrorBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="DvrRowSelectedBrush" Color="#240E9F4D" />
+          <SolidColorBrush x:Key="DvrRowEvenBrush" Color="#00FFFFFF" />
+          <SolidColorBrush x:Key="DvrRowOddBrush" Color="#081B2430" />
+          <SolidColorBrush x:Key="DvrSidebarSelectedBrush" Color="#1F0E9F4D" />
+          <SolidColorBrush x:Key="DvrTileBorderBrush" Color="#23272D" />
+          <SolidColorBrush x:Key="DvrTileNumberBrush" Color="#67727F" />
+          <SolidColorBrush x:Key="DvrTileBarBrush" Color="#B3000000" />
           <SolidColorBrush x:Key="DvrTimelineNameBackgroundBrush" Color="#F3F4F6" />
           <SolidColorBrush x:Key="DvrTimelineNameSelectedBrush" Color="#E6F4EA" />
           <SolidColorBrush x:Key="DvrTimelineNameForegroundBrush" Color="#1F2328" />
@@ -39,32 +48,42 @@
           <SolidColorBrush x:Key="DvrPreviewBackgroundBrush" Color="#E5E7EB" />
           <SolidColorBrush x:Key="DvrPreviewCellBrush" Color="#64748B" />
           <SolidColorBrush x:Key="DvrPreviewCellBorderBrush" Color="#F8FAFC" />
+          <SolidColorBrush x:Key="DvrTrayBrush" Color="#99FFFFFF" />
+          <SolidColorBrush x:Key="DvrDialogBrush" Color="#FBFCFD" />
+          <SolidColorBrush x:Key="DvrHoverBrush" Color="#0F1B2430" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
+          <!-- Tom do Mica para quando o sistema não oferece o efeito. Cor lisa: um degradê tão suave mostra faixas na tela. -->
+          <SolidColorBrush x:Key="DvrMicaBrush" Color="#1B2027" />
           <SolidColorBrush x:Key="DvrAccentBrush" Color="#16B05F" />
-          <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#173B28" />
-          <SolidColorBrush x:Key="DvrTextBrush" Color="#F0F2F4" />
-          <SolidColorBrush x:Key="DvrTextSecondaryBrush" Color="#A5AEB8" />
-          <SolidColorBrush x:Key="DvrBorderBrush" Color="#343B44" />
-          <SolidColorBrush x:Key="DvrSurfaceBrush" Color="#20252B" />
-          <SolidColorBrush x:Key="DvrPaneBrush" Color="#1A1F24" />
-          <SolidColorBrush x:Key="DvrBackgroundBrush" Color="#14181C" />
-          <SolidColorBrush x:Key="DvrVideoBrush" Color="#151B22" />
-          <SolidColorBrush x:Key="DvrVideoBorderBrush" Color="#2B3948" />
+          <SolidColorBrush x:Key="DvrAccentTextBrush" Color="#3DCB82" />
+          <SolidColorBrush x:Key="DvrBusyBrush" Color="#EAB308" />
+          <SolidColorBrush x:Key="DvrOffBrush" Color="#98A2AE" />
+          <SolidColorBrush x:Key="DvrOnMarkBrush" Color="#10151B" />
+          <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#3316B05F" />
+          <SolidColorBrush x:Key="DvrTextBrush" Color="#EDEFF2" />
+          <SolidColorBrush x:Key="DvrTextSecondaryBrush" Color="#B1BAC5" />
+          <SolidColorBrush x:Key="DvrBorderBrush" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="DvrSurfaceBrush" Color="#0EFFFFFF" />
+          <SolidColorBrush x:Key="DvrPaneBrush" Color="#0AFFFFFF" />
+          <SolidColorBrush x:Key="DvrBackgroundBrush" Color="#191D23" />
+          <SolidColorBrush x:Key="DvrVideoBrush" Color="#07080A" />
+          <SolidColorBrush x:Key="DvrVideoBorderBrush" Color="#23272D" />
           <SolidColorBrush x:Key="DvrOverlayTextBrush" Color="#E5E7EB" />
           <SolidColorBrush x:Key="DvrBackdropBrush" Color="#99000000" />
           <SolidColorBrush x:Key="DvrErrorBrush" Color="#FF7B72" />
-          <SolidColorBrush x:Key="DvrRowSelectedBrush" Color="#1C3A2A" />
-          <SolidColorBrush x:Key="DvrRowEvenBrush" Color="#20252B" />
-          <SolidColorBrush x:Key="DvrRowOddBrush" Color="#1C2127" />
-          <SolidColorBrush x:Key="DvrSidebarSelectedBrush" Color="#1E3A2C" />
-          <SolidColorBrush x:Key="DvrTileBorderBrush" Color="#3A4A5E" />
-          <SolidColorBrush x:Key="DvrTileNumberBrush" Color="#8FA2BA" />
-          <SolidColorBrush x:Key="DvrTileBarBrush" Color="#CC111827" />
-          <SolidColorBrush x:Key="DvrTimelineNameBackgroundBrush" Color="#262C33" />
+          <SolidColorBrush x:Key="DvrOnErrorBrush" Color="#1B0A09" />
+          <SolidColorBrush x:Key="DvrRowSelectedBrush" Color="#3316B05F" />
+          <SolidColorBrush x:Key="DvrRowEvenBrush" Color="#00FFFFFF" />
+          <SolidColorBrush x:Key="DvrRowOddBrush" Color="#06FFFFFF" />
+          <SolidColorBrush x:Key="DvrSidebarSelectedBrush" Color="#2E16B05F" />
+          <SolidColorBrush x:Key="DvrTileBorderBrush" Color="#1E2329" />
+          <SolidColorBrush x:Key="DvrTileNumberBrush" Color="#67727F" />
+          <SolidColorBrush x:Key="DvrTileBarBrush" Color="#B3000000" />
+          <SolidColorBrush x:Key="DvrTimelineNameBackgroundBrush" Color="#1A1E23" />
           <SolidColorBrush x:Key="DvrTimelineNameSelectedBrush" Color="#1C3A2A" />
           <SolidColorBrush x:Key="DvrTimelineNameForegroundBrush" Color="#F0F2F4" />
-          <SolidColorBrush x:Key="DvrTimelineTrackBrush" Color="#0F141A" />
+          <SolidColorBrush x:Key="DvrTimelineTrackBrush" Color="#0B0D10" />
           <SolidColorBrush x:Key="DvrTimelineTickBrush" Color="#5B6673" />
           <SolidColorBrush x:Key="DvrTimelineCursorBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="DvrTimelineNormalBrush" Color="#16B05F" />
@@ -73,12 +92,54 @@
           <SolidColorBrush x:Key="DvrPreviewBackgroundBrush" Color="#2A3138" />
           <SolidColorBrush x:Key="DvrPreviewCellBrush" Color="#8A98AB" />
           <SolidColorBrush x:Key="DvrPreviewCellBorderBrush" Color="#20252B" />
+          <SolidColorBrush x:Key="DvrTrayBrush" Color="#0DFFFFFF" />
+          <SolidColorBrush x:Key="DvrDialogBrush" Color="#23282F" />
+          <SolidColorBrush x:Key="DvrHoverBrush" Color="#12FFFFFF" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
+      <!--
+        Medidas da interface. Espaços: só 4, 8, 12, 16 e 24. Campos, botões e listas: 36 de altura.
+        O que precisa de outro número tem nome aqui; as telas usam o nome. O teste SpacingTests confere.
+      -->
+      <x:Double x:Key="DvrControlHeight">36</x:Double>
+      <x:Double x:Key="DvrPageMaxWidth">1080</x:Double>
+      <Thickness x:Key="DvrPageMargin">24</Thickness>
+      <Thickness x:Key="DvrPanelMargin">16</Thickness>
+      <Thickness x:Key="DvrCardPadding">16</Thickness>
+      <Thickness x:Key="DvrDialogPadding">24</Thickness>
+      <!-- Alinha a explicação com o texto da caixa de marcar (quadrado de 20 mais 8). -->
+      <Thickness x:Key="DvrHintIndent">28,0,0,0</Thickness>
+      <!-- Deixa a linha do contorno aparecer em volta do vídeo. -->
+      <Thickness x:Key="DvrOutlineInset">1</Thickness>
+      <!-- Abaixo dos botões do alto da tela Ao vivo; 88 é a largura do menu. -->
+      <Thickness x:Key="DvrBelowToolbarCenter">88,72,0,0</Thickness>
+      <Thickness x:Key="DvrBelowToolbarRight">0,72,32,24</Thickness>
+      <!-- Horas alinhadas com a faixa do TimelineControl, que começa em 118. -->
+      <Thickness x:Key="DvrTimelineLabels">126,0,8,0</Thickness>
       <StreamGeometry x:Key="IconChevronDown">M4,7 L10,12 L16,7</StreamGeometry>
       <StreamGeometry x:Key="IconChevronRight">M7,4 L12,10 L7,16</StreamGeometry>
-      <StreamGeometry x:Key="IconClose">M5,5 L15,15 M15,5 L5,15</StreamGeometry>
-      <StreamGeometry x:Key="IconPhoto">M4,8 H7.5 L9,5.5 H15 L16.5,8 H20 V19 H4 Z M12,11.5 A3,3 0 1 0 12,17.5 A3,3 0 1 0 12,11.5 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconLive">M5.5,6 H12.5 A3,3 0 0 1 15.5,9 V15 A3,3 0 0 1 12.5,18 H5.5 A3,3 0 0 1 2.5,15 V9 A3,3 0 0 1 5.5,6 Z M15.5,10.7 L20,7.8 A1,1 0 0 1 21.5,8.6 V15.4 A1,1 0 0 1 20,16.2 L15.5,13.3</StreamGeometry>
+      <StreamGeometry x:Key="IconLiveShape">M5.5,6 H12.5 A3,3 0 0 1 15.5,9 V15 A3,3 0 0 1 12.5,18 H5.5 A3,3 0 0 1 2.5,15 V9 A3,3 0 0 1 5.5,6 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconRecordings">M6.2,4.5 H17.8 A3.2,3.2 0 0 1 21,7.7 V16.3 A3.2,3.2 0 0 1 17.8,19.5 H6.2 A3.2,3.2 0 0 1 3,16.3 V7.7 A3.2,3.2 0 0 1 6.2,4.5 Z M10.2,9 L15,12 L10.2,15 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconRecordingsShape">M6.2,4.5 H17.8 A3.2,3.2 0 0 1 21,7.7 V16.3 A3.2,3.2 0 0 1 17.8,19.5 H6.2 A3.2,3.2 0 0 1 3,16.3 V7.7 A3.2,3.2 0 0 1 6.2,4.5 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconRecord">M3,12 A9,9 0 1 1 21,12 A9,9 0 1 1 3,12 Z M8.4,12 A3.6,3.6 0 1 1 15.6,12 A3.6,3.6 0 1 1 8.4,12 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconRecordShape">M8.4,12 A3.6,3.6 0 1 1 15.6,12 A3.6,3.6 0 1 1 8.4,12 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconCamera">M5.1,4.5 H18.9 A1.6,1.6 0 0 1 20.5,6.1 V6.4 A1.6,1.6 0 0 1 18.9,8 H5.1 A1.6,1.6 0 0 1 3.5,6.4 V6.1 A1.6,1.6 0 0 1 5.1,4.5 Z M5,8 V10.5 A7,7 0 0 0 19,10.5 V8 Z M9.9,11.6 A2.1,2.1 0 1 1 14.1,11.6 A2.1,2.1 0 1 1 9.9,11.6 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconCameraShape">M5,8 V10.5 A7,7 0 0 0 19,10.5 V8 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconDevice">M5.1,7 H18.9 A2.6,2.6 0 0 1 21.5,9.6 V14.9 A2.6,2.6 0 0 1 18.9,17.5 H5.1 A2.6,2.6 0 0 1 2.5,14.9 V9.6 A2.6,2.6 0 0 1 5.1,7 Z M6.3,12.2 H6.4 M9.4,12.2 H9.5 M13.5,12.2 H18</StreamGeometry>
+      <StreamGeometry x:Key="IconDeviceShape">M5.1,7 H18.9 A2.6,2.6 0 0 1 21.5,9.6 V14.9 A2.6,2.6 0 0 1 18.9,17.5 H5.1 A2.6,2.6 0 0 1 2.5,14.9 V9.6 A2.6,2.6 0 0 1 5.1,7 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconSettings">M3,7 H12.6 M17.8,7 H21 M3,17 H6.2 M11.4,17 H21 M12.6,7 A2.6,2.6 0 1 1 17.8,7 A2.6,2.6 0 1 1 12.6,7 Z M6.200000000000001,17 A2.6,2.6 0 1 1 11.4,17 A2.6,2.6 0 1 1 6.200000000000001,17 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconSettingsShape">M12.6,7 A2.6,2.6 0 1 1 17.8,7 A2.6,2.6 0 1 1 12.6,7 Z M6.200000000000001,17 A2.6,2.6 0 1 1 11.4,17 A2.6,2.6 0 1 1 6.200000000000001,17 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconExpand">M14,4 H18 A2,2 0 0 1 20,6 V10 M20,4.6 L14,10.2 M10,20 H6 A2,2 0 0 1 4,18 V14 M4,19.4 L10,13.8</StreamGeometry>
+      <StreamGeometry x:Key="IconScreen">M5.1,4 H18.9 A2.6,2.6 0 0 1 21.5,6.6 V13.9 A2.6,2.6 0 0 1 18.9,16.5 H5.1 A2.6,2.6 0 0 1 2.5,13.9 V6.6 A2.6,2.6 0 0 1 5.1,4 Z M8,20 H16 M12,16.5 V20</StreamGeometry>
+      <StreamGeometry x:Key="IconScreenShape">M5.1,4 H18.9 A2.6,2.6 0 0 1 21.5,6.6 V13.9 A2.6,2.6 0 0 1 18.9,16.5 H5.1 A2.6,2.6 0 0 1 2.5,13.9 V6.6 A2.6,2.6 0 0 1 5.1,4 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconList">M5.8,4.5 H18.2 A2.8,2.8 0 0 1 21,7.3 V16.7 A2.8,2.8 0 0 1 18.2,19.5 H5.8 A2.8,2.8 0 0 1 3,16.7 V7.3 A2.8,2.8 0 0 1 5.8,4.5 Z M9.3,4.5 V19.5</StreamGeometry>
+      <StreamGeometry x:Key="IconListShape">M5.8,4.5 H9.3 V19.5 H5.8 A2.8,2.8 0 0 1 3,16.7 V7.3 A2.8,2.8 0 0 1 5.8,4.5 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconPhoto">M4.8,7.5 H7 L8.3,5.4 A1.8,1.8 0 0 1 9.8,4.5 H14.2 A1.8,1.8 0 0 1 15.7,5.4 L17,7.5 H19.2 A2.3,2.3 0 0 1 21.5,9.8 V17.2 A2.3,2.3 0 0 1 19.2,19.5 H4.8 A2.3,2.3 0 0 1 2.5,17.2 V9.8 A2.3,2.3 0 0 1 4.8,7.5 Z M8.6,13.3 A3.4,3.4 0 1 1 15.4,13.3 A3.4,3.4 0 1 1 8.6,13.3 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconPhotoShape">M4.8,7.5 H7 L8.3,5.4 A1.8,1.8 0 0 1 9.8,4.5 H14.2 A1.8,1.8 0 0 1 15.7,5.4 L17,7.5 H19.2 A2.3,2.3 0 0 1 21.5,9.8 V17.2 A2.3,2.3 0 0 1 19.2,19.5 H4.8 A2.3,2.3 0 0 1 2.5,17.2 V9.8 A2.3,2.3 0 0 1 4.8,7.5 Z</StreamGeometry>
+      <StreamGeometry x:Key="IconClose">M6.5,6.5 L17.5,17.5 M17.5,6.5 L6.5,17.5</StreamGeometry>
+      <StreamGeometry x:Key="IconSave">M12,4 V14.5 M7.6,10.4 L12,14.8 L16.4,10.4 M4.5,16 V17.5 A2.5,2.5 0 0 0 7,20 H17 A2.5,2.5 0 0 0 19.5,17.5 V16</StreamGeometry>
+      <StreamGeometry x:Key="IconAdd">M12,5 V19 M5,12 H19</StreamGeometry>
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
@@ -93,7 +154,7 @@
       <Setter Property="FontSize" Value="12" />
     </Style>
     <Style Selector="TextBlock.pageTitle">
-      <Setter Property="FontSize" Value="26" />
+      <Setter Property="FontSize" Value="22" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource DvrTextBrush}" />
     </Style>
@@ -107,43 +168,88 @@
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource DvrTextBrush}" />
     </Style>
+    <!-- Explicação de uma opção, logo abaixo da caixa de marcar. -->
+    <Style Selector="TextBlock.hint">
+      <Setter Property="Foreground" Value="{DynamicResource DvrTextSecondaryBrush}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Margin" Value="{StaticResource DvrHintIndent}" />
+    </Style>
+    <Style Selector="Grid.page">
+      <Setter Property="Margin" Value="{StaticResource DvrPageMargin}" />
+    </Style>
+    <Style Selector="Grid.sidePanel">
+      <Setter Property="Margin" Value="{StaticResource DvrPanelMargin}" />
+    </Style>
+    <Style Selector="CheckBox, RadioButton">
+      <Setter Property="MinHeight" Value="32" />
+    </Style>
+    <Style Selector="Border.legend">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Height" Value="8" />
+      <Setter Property="CornerRadius" Value="2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
     <Style Selector="TextBox.field">
-      <Setter Property="Height" Value="36" />
-      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="Height" Value="{StaticResource DvrControlHeight}" />
+      <Setter Property="MinHeight" Value="{StaticResource DvrControlHeight}" />
       <Setter Property="MinWidth" Value="0" />
-      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="Padding" Value="12,0" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.action">
-      <Setter Property="Height" Value="34" />
-      <Setter Property="MinHeight" Value="34" />
-      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="Height" Value="{StaticResource DvrControlHeight}" />
+      <Setter Property="MinHeight" Value="{StaticResource DvrControlHeight}" />
+      <Setter Property="Padding" Value="12,0" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
+    <!-- Ação que apaga: nunca com a cor do Salvar. -->
+    <Style Selector="Button.danger /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource DvrErrorBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource DvrOnErrorBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DvrErrorBrush}" />
+    </Style>
+    <Style Selector="Button.danger:pointerover /template/ ContentPresenter, Button.danger:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource DvrErrorBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource DvrOnErrorBrush}" />
+      <Setter Property="Opacity" Value="0.88" />
+    </Style>
     <Style Selector="ComboBox.combo">
-      <Setter Property="Height" Value="34" />
-      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="Height" Value="{StaticResource DvrControlHeight}" />
+      <Setter Property="MinHeight" Value="{StaticResource DvrControlHeight}" />
+      <Setter Property="Padding" Value="12,0,0,0" />
       <Setter Property="FontSize" Value="14" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Rectangle.divider">
       <Setter Property="Height" Value="1" />
       <Setter Property="Fill" Value="{DynamicResource DvrBorderBrush}" />
     </Style>
-    <Style Selector="Ellipse.stateDot">
-      <Setter Property="Width" Value="8" />
-      <Setter Property="Height" Value="8" />
-      <Setter Property="Fill" Value="#8A94A3" />
+    <Style Selector="controls|StatusMark">
+      <Setter Property="Fill" Value="{DynamicResource DvrOffBrush}" />
+      <Setter Property="Symbol" Value="{DynamicResource DvrOnMarkBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Ellipse.stateDot.online">
-      <Setter Property="Fill" Value="#0E9F4D" />
+    <Style Selector="controls|StatusMark[Kind=Ok]">
+      <Setter Property="Fill" Value="{DynamicResource DvrAccentTextBrush}" />
     </Style>
-    <Style Selector="Ellipse.stateDot.error">
-      <Setter Property="Fill" Value="#C42B1C" />
+    <Style Selector="controls|StatusMark[Kind=Busy]">
+      <Setter Property="Fill" Value="{DynamicResource DvrBusyBrush}" />
+    </Style>
+    <Style Selector="controls|StatusMark[Kind=Error]">
+      <Setter Property="Fill" Value="{DynamicResource DvrErrorBrush}" />
+    </Style>
+    <Style Selector="Border.key">
+      <Setter Property="Background" Value="{DynamicResource DvrPaneBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DvrBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="8,4" />
     </Style>
     <Style Selector="Border.card">
       <Setter Property="CornerRadius" Value="8" />
@@ -152,15 +258,29 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="BoxShadow" Value="0 2 6 0 #14000000" />
     </Style>
+    <Style Selector="Border.box">
+      <Setter Property="Padding" Value="{StaticResource DvrCardPadding}" />
+    </Style>
     <Style Selector="Border.dialog">
+      <Setter Property="Padding" Value="{StaticResource DvrDialogPadding}" />
       <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Background" Value="{DynamicResource DvrSurfaceBrush}" />
+      <Setter Property="Background" Value="{DynamicResource DvrDialogBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource DvrBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="BoxShadow" Value="0 16 40 0 #40000000" />
     </Style>
     <Style Selector="Border.sidebarRow">
       <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.sidebarRow">
+      <Setter Property="FocusAdorner">
+        <FocusAdornerTemplate>
+          <Border BorderBrush="{DynamicResource DvrTextBrush}" BorderThickness="2" CornerRadius="6" />
+        </FocusAdornerTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Border.sidebarRow:pointerover">
+      <Setter Property="Background" Value="{DynamicResource DvrHoverBrush}" />
     </Style>
     <Style Selector="Border.sidebarRow.selected">
       <Setter Property="Background" Value="{DynamicResource DvrSidebarSelectedBrush}" />
@@ -188,8 +308,8 @@
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="Width" Value="51" />
-      <Setter Property="Height" Value="62" />
+      <Setter Property="Width" Value="56" />
+      <Setter Property="Height" Value="64" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -212,12 +332,17 @@
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
+    <!-- As mesmas cores dos botões verdes, também com o mouse em cima. -->
     <Style Selector="Button.day.selected">
-      <Setter Property="Background" Value="{DynamicResource DvrAccentBrush}" />
-      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.day.selected /template/ ContentPresenter, Button.day.selected:pointerover /template/ ContentPresenter, Button.day.selected:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
     </Style>
     <Style Selector="Button.day.today">
-      <Setter Property="BorderBrush" Value="{DynamicResource DvrAccentBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DvrAccentTextBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Button.day:disabled">
       <Setter Property="Opacity" Value="0" />
@@ -231,24 +356,118 @@
       <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="Button.panelToggle">
-      <Setter Property="Width" Value="28" />
-      <Setter Property="Height" Value="28" />
+      <Setter Property="Width" Value="{StaticResource DvrControlHeight}" />
+      <Setter Property="Height" Value="{StaticResource DvrControlHeight}" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="CornerRadius" Value="4" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="FontSize" Value="15" />
-      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.statusBar">
-      <Setter Property="Background" Value="{DynamicResource DvrSurfaceBrush}" />
+    <Style Selector="Border.rail">
+      <Setter Property="Width" Value="88" />
+    </Style>
+    <Style Selector="Border.tray">
+      <Setter Property="Margin" Value="0,8,8,8" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Background" Value="{DynamicResource DvrTrayBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DvrBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BoxShadow" Value="0 2 10 0 #1F000000" />
+    </Style>
+    <Style Selector="Border.tray.overStatus">
+      <Setter Property="Margin" Value="0,8,8,0" />
+    </Style>
+    <Style Selector="Border.tray.tv">
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Black" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="controls|FluentIcon">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.rail">
+      <Setter Property="Height" Value="64" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.rail controls|FluentIcon">
+      <Setter Property="Size" Value="24" />
+      <Setter Property="Foreground" Value="{DynamicResource DvrTextSecondaryBrush}" />
+    </Style>
+    <Style Selector="Button.rail TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource DvrTextSecondaryBrush}" />
+    </Style>
+    <Style Selector="Button.rail Border.mark">
+      <Setter Property="Width" Value="3" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="CornerRadius" Value="1.5" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Background" Value="{DynamicResource DvrAccentBrush}" />
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Button.rail.selected">
+      <Setter Property="Background" Value="{DynamicResource DvrHoverBrush}" />
+    </Style>
+    <Style Selector="Button.rail.selected Border.mark">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="Button.rail.selected controls|FluentIcon">
+      <Setter Property="Foreground" Value="{DynamicResource DvrAccentTextBrush}" />
+      <Setter Property="ShapeOpacity" Value="0.38" />
+    </Style>
+    <Style Selector="Button.rail.selected TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource DvrTextBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.segmented">
+      <Setter Property="Background" Value="{DynamicResource DvrPaneBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource DvrBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="Padding" Value="2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.segment">
+      <Setter Property="Height" Value="30" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="38" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.segment.selected">
+      <Setter Property="Background" Value="{DynamicResource DvrAccentSoftBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.statusBar">
+      <Setter Property="Padding" Value="16,8" />
+    </Style>
+    <Style Selector="TextBlock.meterLabel">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="Foreground" Value="{DynamicResource DvrTextSecondaryBrush}" />
+    </Style>
+    <Style Selector="TextBlock.meterValue">
+      <Setter Property="FontFamily" Value="JetBrains Mono, DejaVu Sans Mono, Consolas, monospace" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource DvrTextBrush}" />
     </Style>
     <Style Selector="Border.statusPill">
       <Setter Property="Background" Value="{DynamicResource DvrPaneBrush}" />
@@ -266,20 +485,6 @@
       <Setter Property="FontFamily" Value="JetBrains Mono, DejaVu Sans Mono, Consolas, monospace" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Foreground" Value="{DynamicResource DvrTextSecondaryBrush}" />
-    </Style>
-    <Style Selector="Ellipse.channelDot">
-      <Setter Property="Width" Value="7" />
-      <Setter Property="Height" Value="7" />
-      <Setter Property="Fill" Value="#8A94A3" />
-    </Style>
-    <Style Selector="Ellipse.channelDot.working">
-      <Setter Property="Fill" Value="#0E9F4D" />
-    </Style>
-    <Style Selector="Ellipse.channelDot.failed">
-      <Setter Property="Fill" Value="{DynamicResource DvrErrorBrush}" />
-    </Style>
-    <Style Selector="Ellipse.channelDot.checking">
-      <Setter Property="Fill" Value="#EAB308" />
     </Style>
   </Application.Styles>
 </Application>

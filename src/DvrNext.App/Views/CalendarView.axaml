@@ -3,8 +3,8 @@
              xmlns:vm="using:DvrNext.App.ViewModels"
              x:Class="DvrNext.App.Views.CalendarView"
              x:DataType="vm:CalendarViewModel"
-             Width="244">
-  <Border Background="{DynamicResource DvrSurfaceBrush}" BorderBrush="{DynamicResource DvrBorderBrush}" BorderThickness="1" CornerRadius="8" BoxShadow="0 8 24 0 #30000000" Padding="10,8,10,10">
+             Width="250">
+  <Border Background="{DynamicResource DvrDialogBrush}" BorderBrush="{DynamicResource DvrBorderBrush}" BorderThickness="1" CornerRadius="8" BoxShadow="0 8 24 0 #30000000" Padding="12">
     <StackPanel Spacing="4">
       <Grid ColumnDefinitions="28,*,28">
         <Button Grid.Column="0" Classes="calendarNav" Command="{Binding PreviousCommand}" Content="‹" FontSize="16" Foreground="{DynamicResource DvrTextBrush}" AutomationProperties.Name="Mês anterior" />
@@ -37,7 +37,7 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <Button Content="Hoje" Command="{Binding TodayCommand}" HorizontalAlignment="Stretch" Height="30" MinHeight="30" Padding="0" FontSize="12" />
+      <Button Content="Hoje" Command="{Binding TodayCommand}" HorizontalAlignment="Stretch" Height="32" MinHeight="32" Padding="0" Margin="0,4,0,0" FontSize="12" />
     </StackPanel>
   </Border>
 </UserControl>

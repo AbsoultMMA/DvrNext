@@ -14,6 +14,7 @@
     <ProjectReference Include="..\..\src\DvrNext.Core\DvrNext.Core.csproj" />
     <ProjectReference Include="..\..\src\DvrNext.Media\DvrNext.Media.csproj" />
     <ProjectReference Include="..\..\src\DvrNext.App\DvrNext.App.csproj" />
+    <ProjectReference Include="..\..\src\DvrNext.Server\DvrNext.Server.csproj" />
     <ProjectReference Include="..\FakeFfmpeg\FakeFfmpeg.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <Target Name="CopyFakeFfmpegToOutput" AfterTargets="Build" DependsOnTargets="ResolveProjectReferences">

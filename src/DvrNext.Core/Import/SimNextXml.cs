@@ -11,7 +11,7 @@ public static class SimNextXml
     public const int MaxXmlBytes = 20 * 1024 * 1024;
     public const int MaxDevices = 5000;
     public const int MaxChannels = 1024;
-    private const string Incompatible = "O XML não contém um cadastro de dispositivos compatível.";
+    private const string Incompatible = "O XML não contém um cadastro de equipamentos compatível.";
 
     public static string DecryptPassword(string encoded, string password)
     {
@@ -57,7 +57,7 @@ public static class SimNextXml
         var devicesElement = document.Root?.Element("Devices") ?? throw new ImportException(Incompatible);
         var items = devicesElement.Elements("Device").ToList();
         if (items.Count is 0 or > MaxDevices)
-            throw new ImportException("O arquivo precisa conter entre 1 e 5000 dispositivos.");
+            throw new ImportException("O arquivo precisa conter entre 1 e 5000 equipamentos.");
 
         var result = new List<NewDevice>(items.Count);
         foreach (var item in items)
@@ -80,7 +80,7 @@ public static class SimNextXml
             var cloud = Bool(item, "IsIntelbrasCloudEnabled");
             var serialNumber = Text(item, "SerialNumber").Trim();
             if (cloud && serialNumber.Length == 0)
-                throw new ImportException("O dispositivo Cloud não informa um serial válido.");
+                throw new ImportException("O equipamento Cloud não informa um serial válido.");
 
             var mainIp = Text(item, "MainIPAddress").Trim();
             var primary = mainIp.Length == 0 ? Text(item, "Address").Trim() : mainIp;

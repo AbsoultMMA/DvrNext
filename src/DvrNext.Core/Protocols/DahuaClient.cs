@@ -154,6 +154,14 @@ public sealed class DahuaClient : IAsyncDisposable
         return channels;
     }
 
+    /// <summary>Relógio do DVR, sem fuso.</summary>
+    public async Task<DateTime> CurrentTimeAsync(CancellationToken ct = default)
+    {
+        var response = await ExchangeAsync("global.getCurrentTime", null, null, ct).ConfigureAwait(false);
+        Check(response);
+        return DateTime.TryParseExact(Json.Str(Json.Child(response, "params")["time"]), "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var time) ? time : throw ProtocolError();
+    }
+
     public async Task KeepAliveAsync(CancellationToken ct = default)
     {
         var response = await ExchangeAsync("global.keepAlive", new JsonObject

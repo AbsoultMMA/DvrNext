@@ -3,6 +3,341 @@
 O DvrNext segue [SemVer](https://semver.org/lang/pt-BR/) (`MAJOR.MINOR.PATCH`). A versão fica em
 `src/DvrNext.App/DvrNext.App.csproj` e em `MainWindowViewModel.Version`; cada release recebe uma tag `vX.Y.Z`.
 
+## 0.52.0 — 2026-12-26
+
+**Atenção:** o cadastro muda de formato e não abre mais na 0.51 ou anterior. Antes da mudança, o programa guarda uma cópia no formato antigo na pasta `copias`, ao lado do cadastro.
+
+### Gravações protegidas
+- **Data errada não apaga mais gravações.** Se a data do computador pular mais de 3 dias ou voltar mais de 1, nenhuma gravação é apagada por ser antiga até alguém clicar em "A data está certa" ou a data voltar ao normal. A falta de espaço continua apagando as mais antigas. Quem deixa o computador desligado por mais de 3 dias também verá a pergunta.
+- **HD desconectado no Linux**: a gravação para e avisa, em vez de encher o disco do sistema. Ela volta sozinha com o HD, ou a pessoa aceita gravar ali mesmo.
+- **Aviso no canto da tela** quando a gravação falha com o DvrNext minimizado ou na bandeja. Fica até alguém fechar e não atrapalha o que está sendo digitado.
+- A compactação e a leitura de MP4 aguentam arquivos cortados, e o corte de trechos pula arquivos sem descrição de vídeo.
+
+### Cadastro protegido
+- **Cópia diária** do cadastro, com as 7 últimas guardadas, refeita quando um equipamento é incluído, alterado ou excluído.
+- **Cadastro com defeito** não parece mais uma lista vazia: o programa explica e oferece restaurar a cópia ou começar do zero. O arquivo com defeito nunca é apagado.
+- O número de um equipamento excluído não é mais reaproveitado por outro.
+
+### Reprodução e câmeras
+- **O relógio segue a imagem na tela.** O FFmpeg podia repetir quadros e adiantar o relógio; agora cada quadro sai uma vez. A leitura do horário também ficou mais leve.
+- Editar ou excluir um DVR encerra a reprodução, a busca e a exportação dele.
+- A foto é a imagem que está na tela. "Ampliar" não prende mais numa posição vazia, e câmeras não ficam paradas em "Testando".
+- A porta sugerida acompanha a troca de fabricante.
+
+### Servidor
+- As mesmas proteções de data e disco, com botões em Saúde e aviso no celular. Um cadastro com defeito volta sozinho da cópia mais nova, e o servidor avisa.
+- Pareamento de TV com limite por endereço, sem que pedidos antigos impeçam uma TV nova. Câmeras inválidas são recusadas.
+- Quando o servidor recusa por excesso de pedidos, o programa espera em vez de insistir.
+
+### Testes
+- 304 testes passando no Windows.
+- Não verificado: Linux (incluindo desmontar um HD de verdade), Proxmox, i5-3320M, escala de tela em 125% ou 150% e DVR real.
+
+## 0.51.0 — 2026-12-25
+
+### Leitura
+- **Contraste**: o relógio das gravações, o dia escolhido no calendário, o ícone da página atual e os números das posições vazias estavam claros demais. No tema escuro, o texto secundário também ficou mais claro.
+- **Símbolo junto da cor**: visto para funcionando, X para falha, três pontos para testando ou conectando e anel vazio para desconectado ou não testado. Vale para a lista de câmeras e para a gravação neste computador.
+- Passar o mouse na linha do tempo também diz se o trecho é movimento ou alarme.
+
+### Textos
+- "Dispositivo" virou "equipamento" em toda a interface, com singular e plural certos. O registro e os nomes de arquivo não mudaram.
+- A página Câmeras diz só que os cadastros ficam neste computador, com as senhas protegidas. SQLite e DPAPI foram para Ajustes, em Avançado (T.I.).
+- Saiu o aviso "Cadastro local pronto.", que não dizia nada.
+
+### Atalhos
+- **Ctrl+1 a 5 seguem a ordem do menu**. Gravar tinha ficado de fora: agora é Ctrl+3, Câmeras passou a Ctrl+4 e Ajustes a Ctrl+5. O teclado numérico também vale, e AltGr não troca mais de página.
+- **F1 mostra a lista de atalhos**, que também abre em Ajustes. As dicas do menu mostram o atalho de cada página.
+
+### Testes
+- 274 testes passando no Windows; os novos medem o contraste das cores nos dois temas.
+- Não verificado: Linux, escala de tela em 125% ou 150%, leitor de tela e DVR real.
+
+## 0.50.0 — 2026-12-25
+
+### Gravações
+- **Horas certas na linha do tempo**: as marcas seguem o período buscado. Antes, uma busca das 8h às 10h continuava dividida em 24 partes.
+- Passar o mouse na linha do tempo mostra a hora e avisa quando não há gravação ali. Há legenda das cores: normal, movimento e alarme.
+- Botões **−10 s** e **+10 s**. Cliques seguidos somam e abrem uma conexão só; num intervalo sem vídeo, o pulo vai para o trecho gravado mais próximo.
+- Durante o pulo a imagem anterior continua na tela, e a foto espera o vídeo novo chegar, para nunca sair com o horário errado. Pular em pausa mostra a imagem do novo ponto.
+
+### Lista de câmeras
+- **Pelo teclado**: Tab entra na lista, as setas andam, Enter abre, e esquerda/direita fecham e abrem o equipamento. O lugar é mantido quando a lista é atualizada.
+- **Botão direito**: abrir, ver gravações, conectar de novo e editar o cadastro.
+
+### Avisos e janelas
+- **Erros de conexão em linguagem simples**, dizendo o que conferir, com o botão "Editar cadastro". O motivo técnico fica na barra do T.I. e no registro.
+- **Ajustes**: avisa que há mudanças não salvas, com "Desfazer", e ao sair da página oferece "Salvar agora". "Mostrar o nome da câmera" também só muda ao salvar.
+- **Foto salva**: o aviso tem o botão "Abrir pasta". Os avisos têm fundo cheio, e os de erro ficam vermelhos; a cor de erro não aparecia.
+- **Excluir equipamento**: botão vermelho, texto que explica o que acontece com as gravações, e o Cancelar já selecionado. Com uma janela aberta, o teclado não alcança mais o que está atrás.
+
+### Testes
+- 269 testes passando no Windows. Teclas e cliques conferidos na janela real, com DVR simulado.
+- Não verificado: Linux, escala de tela em 125% ou 150%, leitor de tela e DVR real.
+
+## 0.49.0 — 2026-12-25
+
+### Espaçamento da interface
+- **Uma medida só**: os espaços das telas são 4, 8, 12, 16 ou 24, e campos, botões e listas têm 36 de altura. As poucas exceções têm nome em `App.axaml`.
+- **Listas**: o texto ficava 2 px acima do texto dos botões ao lado; agora fica no centro.
+- **Barra de rolagem**: fica na margem, sem encostar nas bolinhas de situação nem nos cartões.
+- **Calendário**: abre junto do botão da data, sem cobrir o menu nem os horários, e fecha ao clicar fora.
+- **Gravações**: a lista de câmeras usa a altura que sobra; antes mostrava só 4.
+- **Ajustes**: cada explicação fica junto da própria opção. O Salvar acompanha o conteúdo, também em Gravar, e as páginas têm largura máxima de 1080.
+- **Janela estreita**: a barra técnica reserva o lugar das duas linhas, e o vídeo não encolhe ao abrir a câmera. Foto, Gravações e Fechar ficam só com o ícone, para o nome e a dica caberem.
+- **Janela baixa**: a altura mínima passa de 660 para 560. O cadastro de DVR rola quando falta altura, com os botões sempre à vista.
+- Textos: "1 equipamento" no singular, e a janela de salvar gravação se chama "Salvar vídeo", como o botão que a abre.
+
+### Página do servidor
+- No celular, todas as abas ficam à vista. A tela de senha não tem mais rolagem à toa, e o campo de arquivo tem a altura dos outros.
+
+### Testes
+- 260 testes passando no Windows; os 2 novos recusam medida fora da escala no app e na página do servidor.
+- Não verificado: Linux, escala de tela em 125% ou 150%, segundo monitor e DVR real.
+
+## 0.48.0 — 2026-12-25
+
+### Muitas câmeras
+- **As câmeras não caem mais juntas ao abrir**: com 16 câmeras, faltavam threads para repassar o vídeo ao FFmpeg, que desistia depois de 8 segundos. O app e o servidor agora reservam as threads na partida.
+- **Câmera na tela não é aberta de novo só para o teste**: ao conectar, a imagem ao vivo já prova que ela funciona. Só as câmeras fora da tela, ou sem imagem, passam pelo teste separado.
+- **Modo leve**: o mosaico é redesenhado a cada 80 ms, e não a cada 40 ms. A câmera ampliada ou com zoom não muda.
+- **Sem o `ffprobe`, as câmeras continuam funcionando**: ele só é usado para salvar vídeo. Antes, sem ele nenhuma câmera abria.
+
+### Medição
+- 16 câmeras simuladas em 704×480, com o app limitado a 4 núcleos deste PC, 4 aberturas por versão e 20 a 24 segundos de espera: na 0.47, no máximo 6 câmeras tinham imagem; na 0.48, as 16 abriram em até 3,1 segundos, sem falhas. As conexões de vídeo caíram de 20–24 para 16.
+- Modo leve com as mesmas 16 câmeras, sem a placa: a parte de desenho da janela caiu de 11–15% para 2–5% de um núcleo (3 e 4 medições). O computador estava em uso, então o valor é aproximado.
+
+### Testes
+- 258 testes passando no Windows. Não verificado: Linux, i5-3320M, DVR real e o servidor com muitas câmeras.
+
+## 0.47.0 — 2026-12-24
+
+### Mais leve em PC antigo
+- **Vídeo em formato compacto (NV12)**: quando a placa desenha a interface, cada imagem ocupa 62% menos ao passar do FFmpeg para o app, e a placa converte as cores. Vale ao vivo e em Gravações. Antes de usar, o app desenha um padrão conhecido na placa e confere as cores; se errar, ou se o desenho for pelo processador, continua no formato anterior (BGRA). `DVRNEXT_NV12=0` desliga.
+- **Modo leve sem aceleração**: quando o processador decodifica o vídeo, o app pula o filtro de suavização do H.264. A imagem pequena fica um pouco menos lisa. A câmera ampliada não muda.
+
+### Abertura das câmeras
+- O FFmpeg não espera mais para medir a taxa de quadros antes de mostrar a imagem.
+- Os testes da placa de vídeo rodam ao mesmo tempo e começam assim que o cadastro é lido.
+- O que resta de espera é, em boa parte, o próximo quadro completo da câmera (a cada 2 segundos no simulador).
+
+### Pacote Linux
+- O app vem **pré-compilado (ReadyToRun)**, para abrir mais rápido. O programa, sem o FFmpeg, passa de 108 para 132 MB no disco.
+- O pacote Linux gerado no Windows não leva mais o FFmpeg do Windows, que ocupava 162 MB sem servir para nada.
+
+### Medição
+- Pré-compilação, medida com o pacote equivalente do Windows: a janela aparece em 1,1 s, contra 2,0 s (mediana de 7 aberturas), com 36% menos processador na partida. No Linux ainda não foi medida.
+- 4 câmeras simuladas em 1080p, qualidade HD, app e FFmpeg somados, médias em % de um núcleo: 68 na 0.46 e 55 na 0.47 (3 medições cada). Reduzindo na placa NVIDIA: 41 (1 medição).
+- Sem o filtro de suavização, decodificar o vídeo de amostra em 1080p custou de 29% a 37% menos. No app, em modo leve e sem placa: 45 na 0.46 e 38 na 0.47, com 2 medições cada e muita variação.
+- Primeira imagem em 1080p só com o FFmpeg, média de 8 aberturas: de 4,0 para 1,5 s no processador e de 3,3 para 1,9 s com a placa. No app com a placa, da conexão até a imagem, o ganho foi menor: de 4,1 para 3,9 s, sem contar a primeira rodada.
+
+### Testes
+- 255 testes passando no Windows, com as cores do formato novo comparadas às do FFmpeg. Não verificado: Mesa, VAAPI ou `i965`, i5-3320M, DVR real e Linux.
+
+## 0.46.0 — 2026-12-24
+
+### Mais leve em PC antigo
+- **Repasse do vídeo**: o trecho do app que mede a taxa agora envia ao FFmpeg tudo o que chegou de uma vez, e não pacote por pacote. Com 16 câmeras de 4 Mbps simuladas, caiu de 46–72% para menos de 10% de um núcleo.
+- **Reduzir a imagem na placa (VAAPI e NVIDIA)**: em HD, o quadro é reduzido na própria placa, e só a imagem pequena volta para a memória. Antes de usar, o app reduz uma imagem conhecida e confere o resultado; se a placa ou o driver falhar, continua do jeito anterior.
+- **Modo leve**: com VAAPI ou D3D11VA, os quadros a mais são descartados antes de sair da placa.
+- **Vídeo secundário na placa ou no processador**: na primeira vez, 45 segundos depois de abrir, o app compara os dois e passa a usar o mais leve. Guarda o resultado e mede de novo se a placa ou o FFmpeg mudar. Não vale para H.265 nem quando `DVRNEXT_HWACCEL` força um método.
+- A redução no processador usa um cálculo mais barato (média de área), sem serrilhar as letras.
+- A barra de T.I. e **Ajustes → Avançado** mostram quem desenha a interface: placa ou processador. No Linux, se for o processador, o texto diz qual pacote do Mesa conferir.
+
+### Medição
+- 4 câmeras simuladas em 1080p, qualidade HD, app e FFmpeg somados, médias em % de um núcleo: 76 na 0.45 e 62 na 0.46 (2 medições cada). No modo leve, 48 e 36 (4 medições cada). Reduzindo na placa NVIDIA: 39 (1 medição).
+
+### Testes
+- 245 testes passando no Windows. A redução na placa foi conferida com vídeo simulado e placa NVIDIA. Não verificado: VAAPI com Mesa ou `i965`, i5-3320M, DVR real e Linux.
+
+## 0.45.0 — 2026-12-24
+
+### Menos uso do processador
+- **Vídeo que ninguém vê para**: 30 segundos em outra página, ou com uma câmera ampliada, encerram os vídeos que não aparecem. Eles voltam sozinhos quando reaparecem. Com a segunda tela aberta nada para, e a gravação no PC não muda.
+- **Imagem no tamanho do quadradinho**: em HD, cada câmera é gerada no tamanho em que aparece (mínimo de 360 linhas), e não sempre em 720p. Ao ampliar ou dar zoom, o app abre a imagem maior e só troca quando ela está pronta. A foto de uma câmera pequena sai no tamanho gerado; para mais detalhe, amplie antes.
+- **Modo leve** (Ajustes → Avançado): automático, sempre ligado ou desligado. No automático, com o processador acima de 88% por 20 segundos, as câmeras pequenas passam a 12 quadros por segundo e imagem menor; se continuar, 6 quadros e vídeo secundário. Volta ao normal depois de 5 minutos de folga, ou mais se a sobrecarga se repetir. A câmera ampliada não muda.
+- **Aviso de H.265**: quando a placa de vídeo não acelera esse formato, o app avisa uma vez e mostra na câmera o que fazer.
+
+### Medição
+- 4 câmeras simuladas em 1080p, qualidade HD, com GPU, duas medições de 10 segundos por versão, app e FFmpeg somados: 102–114% de um núcleo na 0.44 e 54–58% na 0.45; 50% com o modo leve. Em Gravações, depois de os vídeos pararem: 2% (na 0.44 eles continuavam, com 82%).
+- Neste teste, as câmeras paradas levaram cerca de 4 segundos para voltar com imagem.
+
+### Testes
+- 240 testes passando no Windows. O modo leve automático foi testado com cargas simuladas e o aviso de H.265 com um FFmpeg de mentira. Não verificado: DVR real, câmera H.265 real, i5-3320M e Linux.
+
+## 0.44.0 — 2026-12-24
+
+### Segunda tela
+- O app percebe quando há outro monitor e mostra o botão **Segunda tela**. Com ele, as câmeras ficam em tela cheia no outro monitor e a janela principal fica livre para gravações e ajustes. Se o monitor for ligado com o app aberto, aparece um aviso.
+- A segunda tela mostra as mesmas câmeras, com os mesmos quadros: não abre outro vídeo nem outra conexão no DVR. Ampliar ou dar zoom na janela principal não muda a segunda tela; o rodízio e as telas salvas valem para as duas.
+- Se o monitor for desligado, ela fecha; ao voltar, reabre sozinha. Também é lembrada ao reabrir o app. Dois cliques ou Esc nela fecham.
+- Com ela aberta, minimizar a janela principal não para os vídeos, e o Windows não apaga a tela enquanto houver câmera aberta.
+
+### Corrigido
+- Os botões da barra de cima eram cortados na largura mínima da janela; agora a barra encolhe.
+
+### Testes
+- 226 testes passando no Windows. A segunda tela foi conferida com vídeo simulado em uma janela comum, porque este computador tem um monitor só. Não verificado: tela cheia num segundo monitor de verdade, escalas diferentes entre monitores e Linux.
+
+## 0.43.0 — 2026-12-24
+
+### Telas salvas e rodízio
+- Botão **Telas** na barra de cima: dê um nome ao que está na tela (“Caixas”, “Entrada”) e abra de novo com um clique. Guarda formato, câmeras e qualidade; até 30 telas.
+- **Rodízio**: troca as câmeras sozinho a cada 10, 15, 30, 60 ou 120 segundos, passando por todas as câmeras ou pelas telas salvas. Funciona em tela cheia e volta ligado ao reabrir o app, quando ele lembra as câmeras abertas.
+- O rodízio espera com câmera ampliada, com zoom, com uma janela aberta por cima ou com o app minimizado. Câmera que passa duas vezes sem imagem fica de fora por 5 minutos. Abrir uma câmera na lista encerra o rodízio; parar pelo botão devolve a tela de antes.
+
+### Zoom digital
+- Roda do mouse aproxima até 8×, ao vivo e nas gravações. Arrastar move a imagem; dois cliques ou Esc voltam ao normal. Só recorta o quadro já aberto, sem outro vídeo. A foto continua saindo inteira.
+
+### Corrigido
+- O ponto da câmera na lista fica verde assim que a imagem chega, mesmo que o último teste tenha falhado.
+- Ao adicionar um DVR, o cadastro pede só o endereço. O serial (nuvem), que não conecta, aparece apenas em cadastro importado que já tem um.
+
+### Testes
+- 225 testes passando no Windows. Rodízio e zoom conferidos na janela do app, com 6 câmeras simuladas. Não verificado: DVR real, PC antigo e Linux.
+
+## 0.42.0 — 2026-12-24
+
+### Profundidade Fluent no app
+- Fundo **Mica** do Windows 11. No Windows 10, no Linux ou com “Efeitos de transparência” desligado, o app usa uma cor lisa parecida, sem degradê, que mostrava faixas na tela.
+- O conteúdo fica numa bandeja arredondada sobre o fundo; cartões, listas e diálogos formam as camadas de cima. Em tela cheia, o fundo é preto e liso.
+- Ícones novos de dois tons, com cantos arredondados. A tela aberta tem uma marca verde no menu.
+
+### Página do servidor e TV com o mesmo visual
+- Menu lateral com ícones, bandeja, cartões, tema claro e escuro. No celular, o menu vira uma faixa no alto.
+- Barra de status do T.I. no rodapé: gravando, DVRs na rede, vídeos ao vivo, processos, memória, disco usado e tempo ligado. Quem só assiste não a vê.
+- TV: telas de escolha e de autorização novas, ponto verde na câmera com imagem e aviso simples em destaque, com o motivo técnico pequeno embaixo.
+- Sem desfoque ao vivo nas páginas, para não pesar em TV e computador antigos.
+
+### Testes
+- 213 testes passando no Windows; app, página e TV conferidos com DVR simulado. Uso de processador igual ao da 0.41 com 4 vídeos. Não verificado: Mica nativo (este Windows está com a transparência desligada), TV de verdade, DVR real e Linux.
+
+## 0.41.0 — 2026-12-24
+
+### Interface mais simples, com cara de estúdio
+- Menu lateral sempre com nome embaixo do ícone: **Ao vivo**, **Gravações**, **Gravar**, **Câmeras** e **Ajustes**. Cores mais neutras e vídeo sobre preto.
+- Sem câmera aberta, um cartão no centro diz o que fazer, com um botão só: abrir as câmeras, tentar de novo ou adicionar o primeiro DVR.
+- Quantidade de câmeras na tela em botões diretos: **1, 4, 9, 16** e **Outros…**. Qualidade com nomes comuns: Economia, Boa, Máxima e Automática.
+- As ações da câmera escolhida ficam logo abaixo do vídeo: Ampliar, Foto, Gravações, Fechar e Fechar todas. A câmera escolhida agora tem borda verde; antes, a borda não aparecia.
+- No vídeo ficam só o nome e um aviso em linguagem simples, como “Sem imagem. Tentando de novo sozinho”.
+- Gravar e Ajustes guardam o que é técnico em **Avançado (T.I.)**.
+
+### Barra de status para o T.I.
+- Rodapé da tela Ao vivo com os dados da câmera escolhida: posição, DVR, canal, transporte, codec, resolução, perfil, decodificação, fps, taxa, quadros, tempo no ar e quedas. Sem imagem, mostra o motivo técnico completo.
+- Embaixo, o total: câmeras ao vivo, fps e taxa somados, conexões, quantas usam GPU ou CPU, resultado do teste das câmeras, gravação e versão.
+- Os números de fps e taxa saíram de cima dos vídeos.
+
+### Correção
+- O teste automático das câmeras espera até 12 s, e não 8 s. Com o computador ocupado, câmera boa era dada como sem vídeo e não entrava na tela.
+
+### Testes
+- 213 testes passando no Windows; telas conferidas nos temas claro e escuro e na janela mínima, com DVR simulado. Não verificado: DVR real, Linux e telas com escala de 125% ou 150%.
+
+## 0.40.0 — 2026-12-24
+
+### Contas para quem só assiste (servidor)
+- Em **Acesso > Pessoas**, crie um usuário e escolha as câmeras dele, ou todas. Ele entra na mesma página, vê só essas câmeras e não muda nada no servidor.
+- **Pode assistir e baixar gravações** é opcional e vale só para as câmeras liberadas. Proteger e tirar proteção continuam com o administrador.
+- Ao vivo, tocar numa câmera a abre inteira em HD; tocar de novo volta.
+- Mudança de permissão vale na hora. Senha nova ou exclusão encerra os acessos abertos dessa pessoa, e o vídeo para em alguns segundos.
+- A tela de entrada agora pede o usuário. O administrador é **admin**, com a senha que já existia.
+- As tentativas de senha passam a ser contadas por conta: quem tem uma conta não consegue usá-la para continuar tentando a senha do administrador.
+
+### App do Windows assistindo pelo servidor
+- Novo tipo **Servidor DvrNext** em Novo dispositivo: endereço, porta, usuário e senha. As câmeras liberadas aparecem sozinhas e acompanham o que o servidor permitir.
+- O DVR não recebe conexões novas: app, TV e navegador dividem a mesma, por câmera e qualidade.
+- Câmeras vindas do servidor não aparecem na gravação local nem na exportação do cadastro. As gravações do servidor são vistas na página dele.
+
+### Testes
+- 213 testes passando no Windows. Com DVR simulado, FFmpeg real, navegador e app abertos nas mesmas duas câmeras, o DVR ficou com 2 conexões. Não verificado: DVR real, dois computadores em rede real, celular e Linux/Proxmox.
+
+## 0.39.0 — 2026-12-24
+
+### Compactação das gravações antigas (servidor e app)
+- **Compactar depois de (dias)**, em Gravação: passado o prazo, fica o vídeo completo onde houve movimento e só fotos, uma por quadro completo (em geral a cada 1 ou 2 segundos), onde a cena estava parada. Vem desligado e pede confirmação, porque não tem volta.
+- Pensado para PC antigo: não recodifica nada. Os horários e a duração não mudam, e a reprodução e o corte continuam funcionando.
+- Usa o movimento que o **DVR** marcou nas gravações dele. Só vale se o relógio do DVR estiver a até 30 segundos do relógio do PC e se o DVR tiver gravado também os momentos parados; o que ele não gravou fica inteiro.
+- Se o DVR não informar, procura movimento no próprio arquivo, em prioridade baixa e com pausas. Pode ser desligado. Sem nenhuma das duas informações, a gravação fica inteira.
+- Nunca mexe nas protegidas. O original só é trocado depois que o arquivo novo foi comparado com ele.
+- **Saúde** mostra a economia, e **Assistir** avisa quando o horário está compactado.
+
+### Testes
+- 210 testes passando no Windows. Com vídeo H.264 sintético e o FFmpeg real: compactação, duração, reprodução no navegador e corte atravessando trechos compactados. Não verificado: movimento informado por DVR real, detecção com câmera real, PC antigo e Linux/Proxmox.
+
+## 0.38.0 — 2026-12-24
+
+### Gravações no navegador (servidor)
+- Nova aba **Assistir**, com **linha do tempo** do dia: mostra o que foi gravado, o que está protegido e onde faltou gravação. Toque para ir ao horário, arraste para mover e use a roda do mouse ou **Mostrar** para aproximar.
+- A reprodução passa sozinha de um arquivo para o outro, pula as falhas e acompanha a gravação em andamento. Velocidade de 0,5× a 16×.
+- Gravação que começou na véspera aparece também no dia seguinte.
+- **Baixar trecho**: marque começo e fim e receba um MP4 só, mesmo que passe por vários arquivos ou pela meia-noite. Não recodifica, então pode começar um ou dois segundos antes. Limite de 2 horas por trecho.
+- Se a câmera mudou de resolução no meio do trecho, a página diz em que horário cortar.
+
+### Proteção contra a limpeza
+- **Proteger da limpeza**: a limpeza automática não apaga as gravações marcadas. Elas não contam no limite de tamanho, mas ocupam o disco até a proteção ser retirada.
+- A proteção fica num arquivo `.keep` ao lado do vídeo, então vale mesmo se o cadastro se perder. O app do Windows também a respeita.
+- **Saúde** mostra quanto as protegidas ocupam, e o aviso de disco cheio também.
+
+### Testes
+- 204 testes passando no Windows. Com gravações sintéticas e o FFmpeg real: corte na virada da noite, arquivo interrompido, falha de 8 horas e mudança de resolução. Não verificado: gravação de DVR real, H.265, Linux/Proxmox e celular real.
+
+## 0.37.0 — 2026-12-24
+
+### Avisos no celular (servidor)
+- Avisos por **Telegram** e **e-mail**: DVR sem resposta, câmera que parou de gravar, disco sem espaço, e a volta de cada um. Ao ligar, o servidor conta se ficou desligado.
+- Só avisa depois que o problema dura o tempo escolhido, uma vez por problema. Com o DVR fora do ar, manda um aviso, e não um por câmera.
+- Sem internet, guarda e tenta de novo por até 24 horas. A página mostra os últimos avisos e tem um botão de teste.
+- A lista de DVRs mostra se cada um responde na rede. A checagem não faz login.
+
+### Servidor
+- **Uma conexão para gravar e assistir**: a TV usa o vídeo da gravação quando a câmera já grava na mesma qualidade.
+- Troca de senha pela página, que encerra os outros acessos de administrador.
+- Dias da semana na agenda de gravação.
+- Ordem das câmeras na tela, arrastando ou com setas.
+- Importa os DVRs do programa do Windows.
+
+### App
+- **Exportar para o servidor**, em Dispositivos: gera um arquivo com os DVRs e as senhas, cifrado com uma senha escolhida na hora.
+- Corrigido: fechar o app ou reiniciar uma câmera no momento exato em que o DVR mudava de estado podia deixar um vídeo aberto sem dono até o app sair. Era a causa da falha intermitente num teste.
+
+### Testes
+- 199 testes passando no Windows. No navegador, com vídeo sintético e um Telegram simulado: vídeo dividido com a gravação, queda e volta do DVR com aviso, agenda e ordem das câmeras. Não verificado: Telegram e e-mail reais, Linux/Proxmox, TV e DVR reais.
+
+## 0.36.0 — 2026-12-24
+
+### DvrNext Server
+- Novo programa sem janela para Linux, feito para um contêiner ou VM no Proxmox. Conecta aos DVRs, grava e mostra as câmeras pelo navegador. Instalação em [docs/servidor-proxmox.md](docs/servidor-proxmox.md).
+- **Página para TV**: um endereço por tela, como `/tv/loja`, em tela cheia. Volta sozinha se o DVR, a rede ou o servidor cair, e recebe as mudanças feitas na administração.
+- **Uma conexão por câmera**, dividida entre todas as TVs, sem recodificar. É encerrada quando ninguém assiste. A gravação usa uma conexão própria.
+- **Administração**: DVRs, telas, TVs autorizadas, gravação (com lista para assistir e baixar) e saúde do servidor.
+- **Acesso**: senha criada com um código que só aparece no registro do servidor. Cada TV é autorizada por um código de 6 números e pode ser removida. Uma TV só abre câmeras que estão em alguma tela.
+- Senha recusada pelo DVR gera uma única tentativa para todas as câmeras dele, e não uma por câmera.
+- `scripts/publish-server.sh` gera o pacote, inclusive a partir do Windows.
+
+### Testes
+- 194 testes passando no Windows. No navegador, com vídeo sintético: quatro câmeras em duas telas, pareamento, queda do DVR, reinício do servidor e remoção de uma TV. Não verificado: instalação no Linux/Proxmox, TV real, DVR real e câmera H.265.
+
+## 0.35.0 — 2026-12-24
+
+### Gravação local no PC
+- Nova página **Gravação**: cada câmera pode gravar de forma contínua ou por agenda (inclusive passando da meia-noite), em HD ou SD. O menu do vídeo inicia uma gravação manual.
+- Grava direto do DVR, sem recodificar, sem áudio e sem depender do vídeo aberto na tela. Cada câmera abre uma conexão extra com o DVR.
+- Arquivos MP4 de cerca de 5 minutos, legíveis mesmo se o app ou o FFmpeg for encerrado à força.
+- Limpeza automática por dias, tamanho total e espaço livre mínimo, sempre dos mais antigos. Só apaga arquivos no formato do DvrNext em pastas identificadas por ele. Limites que apagariam vídeo na hora pedem um segundo clique.
+- Reconecta sozinho em caso de queda ou vídeo parado. Senha recusada só é tentada de novo após 30 minutos ou ao editar o cadastro.
+- Avisos de câmera sem gravar, disco quase cheio e pasta inacessível, e indicador "REC" na Visualização.
+- No Windows, fechar a janela mantém a gravação na bandeja. O PC fica acordado enquanto grava.
+
+### Aceleração de vídeo
+- Windows: DXVA2 como segunda opção, para placas antigas sem D3D11VA.
+- Linux: VAAPI testado em cada placa, com os drivers `i965` e `iHD` das Intel. Opções mostra o que foi detectado e qual pacote instalar. O `.deb` recomenda os drivers VAAPI.
+- Substream marcado como Baseline agora pode usar a GPU.
+- O vídeo só mostra "GPU" quando o quadro saiu da placa. Antes, o FFmpeg podia passar para a CPU sem o app perceber.
+- Senha recusada, queda de rede e canal inexistente não geram mais uma segunda tentativa pela CPU, o que dobrava os logins no DVR.
+
+### Testes
+- 186 testes passando no Windows. No app real, com vídeo sintético: queda do DVR, troca de arquivo, app encerrado à força, bandeja, D3D11VA e DXVA2. Não verificado: Linux, GPUs antigas, DVR real e gravação por vários dias.
+
 ## 0.34.0 — 2026-12-24
 
 Estabilidade e consumo para um PC ligado 24 horas por dia.

@@ -12,6 +12,7 @@ for (var i = 0; i < args.Length; i++)
 {
     if (args[i] == "--port" && i + 1 < args.Length) int.TryParse(args[++i], out port);
     else if (args[i] == "--rtsp-port" && i + 1 < args.Length) int.TryParse(args[++i], out rtspPort);
+    else if (args[i] == "--full-hd") FakeH264Stream.MainSize = (1920, 1080);
     else if (args[i] == "--channels" && i + 1 < args.Length) names = args[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     else if (args[i] == "--fail-channels" && i + 1 < args.Length)
     {
@@ -78,6 +79,7 @@ static async Task HandleAsync(TcpClient client, string[] names)
             var accepted = new byte[32]; accepted[0] = 0xb0; accepted[8] = 0; accepted[9] = 8; WriteUInt(accepted, 16, 7);
             await stream.WriteAsync(accepted, ct);
             Console.WriteLine("Login binário aceito.");
+            var recordingSent = false;
             while (true)
             {
                 await stream.ReadExactlyAsync(head, ct);
@@ -97,7 +99,14 @@ static async Task HandleAsync(TcpClient client, string[] names)
                 }
                 else if (method is "global.keepAlive" or "mediaFileFind.close" or "mediaFileFind.destroy") { }
                 else if (method == "mediaFileFind.factory.create") response["result"] = 42;
-                else if (method == "mediaFileFind.findFile") { }
+                else if (method == "mediaFileFind.findFile") recordingSent = false;
+                else if (method == "mediaFileFind.findNextFile" && !recordingSent)
+                {
+                    // Uma gravação simulada, do começo do dia até agora.
+                    recordingSent = true;
+                    var now = DateTime.Now;
+                    response["params"] = new JsonObject { ["found"] = 1, ["infos"] = new JsonArray(new JsonObject { ["StartTime"] = $"{now:yyyy-MM-dd} 00:00:00", ["EndTime"] = $"{now:yyyy-MM-dd HH:mm:ss}", ["Flags"] = new JsonArray("Timing") }) };
+                }
                 else if (method == "mediaFileFind.findNextFile") response["params"] = new JsonObject { ["found"] = 0 };
                 else { response["result"] = false; response["error"] = new JsonObject { ["code"] = 123 }; }
                 var payload = Encoding.UTF8.GetBytes(response.ToJsonString());

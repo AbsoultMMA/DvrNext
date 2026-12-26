@@ -1,0 +1,21 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:DvrNext.App.Controls"
+        x:Class="DvrNext.App.Views.AlertWindow"
+        Title="DvrNext · Aviso" Icon="/Assets/icon.ico" Width="400" SizeToContent="Height" CanResize="False"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False" WindowDecorations="None" WindowStartupLocation="Manual"
+        Background="{DynamicResource DvrDialogBrush}">
+  <Border BorderBrush="{DynamicResource DvrBorderBrush}" BorderThickness="1" Padding="16">
+    <StackPanel Spacing="12">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <controls:StatusMark x:Name="Mark" VerticalAlignment="Center" />
+        <TextBlock x:Name="Heading" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" VerticalAlignment="Center" />
+      </StackPanel>
+      <TextBlock x:Name="Message" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource DvrTextBrush}" />
+      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+        <Button x:Name="CloseButton" Classes="action" Content="Fechar" />
+        <Button x:Name="OpenButton" Classes="action accent" Content="Abrir DvrNext" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>

@@ -7,6 +7,8 @@ public static class ArchiveGateway
 {
     public static async Task<List<Recording>> SearchAsync(Device device, string password, ushort channel, Stamp start, Stamp end, byte subtype = 0, CancellationToken ct = default)
     {
+        if (device.Config.IsServer)
+            throw new ProtocolException(ProtocolErrorKind.Protocol, $"As gravações deste servidor ficam na página dele. Abra {ServerClient.BaseUrl(device.Config)}/admin no navegador.");
         if (device.Config.Manufacturer != Manufacturer.Dahua)
             throw new ProtocolException(ProtocolErrorKind.Protocol, "Reprodução disponível para Intelbras/Dahua nesta versão.");
         if (device.Config.Connection != ConnectionMode.Address)

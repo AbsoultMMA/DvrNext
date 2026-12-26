@@ -43,8 +43,15 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     private SearchData? _search;
     private List<Recording> _records = [];
     private CancellationTokenSource? _searchCts, _playCts, _exportCts;
+    private long? _searchingDeviceId;
     private long _searchToken, _playToken, _exportToken;
     private int _startSecond;
+    /// <summary>Trechos gravados dentro do período pesquisado, em segundos do dia.</summary>
+    private List<(int Start, int End)> _intervals = [];
+    private int _second;
+    /// <summary>Destino dos cliques em voltar e avançar, enquanto a nova posição não abre.</summary>
+    private int? _skipTo;
+    private long _skipToken;
     private RtspVideoPlayer? _player;
     private VideoFrameBuffer? _frames;
     private readonly FrameBitmap _picture = new();
@@ -66,18 +73,21 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     [ObservableProperty] private bool _isReady;
     [ObservableProperty] private bool _isRunning;
     [ObservableProperty] private bool _isBuffering;
+    [ObservableProperty] private bool _isOldFrame;
     [ObservableProperty] private bool _isPaused;
     [ObservableProperty] private int _speedIndex;
     [ObservableProperty] private double _cursor;
     [ObservableProperty] private string _clock = "00:00:00";
-    [ObservableProperty] private string _rangeStart = "00:00:00";
-    [ObservableProperty] private string _rangeEnd = "23:59:59";
+    [ObservableProperty] private int _rangeStart;
+    [ObservableProperty] private int _rangeEnd = 86400;
     [ObservableProperty] private IReadOnlyList<string> _names = [];
     [ObservableProperty] private IReadOnlyList<TimelineSegment> _segments = [];
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private string _tileTitle = "";
     [ObservableProperty] private string _tileStatus = "";
-    [ObservableProperty] private WriteableBitmap? _bitmap;
+    /// <summary>A placa desenha NV12 com as cores certas; vale a partir do próximo vídeo.</summary>
+    public bool CompactFrames { get; set; }
+    [ObservableProperty] private IImage? _bitmap;
 
     public PlaybackViewModel(Func<long, string?> passwordProvider, string ffmpegPath, string ffprobePath, Func<string, string?, Task<string?>> pickSave, Func<bool> gpuEnabled, int rtspPort = 554)
     {
@@ -92,21 +102,24 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
 
     public string SearchButtonText => IsBusy ? "Buscando / abrindo…" : "Buscar gravações";
     public string PlayPauseLabel => IsRunning && !IsPaused ? "Pausar" : "Reproduzir";
-    public string BufferingLabel => IsBuffering && !IsPaused ? "Carregando buffer de vídeo…" : Message;
+    public string BufferingLabel => IsBuffering ? "Carregando vídeo…" : Message;
     public bool CanPlayPause => IsReady && !IsBusy;
+    public bool CanSkip => IsReady;
     public bool CanStop => IsRunning || IsBusy;
     public bool CanExport => IsReady && !Export.IsBusy;
-    public bool CanSavePhoto => Bitmap is not null && _search is not null;
-    public string TileText => TileTitle.Length == 0 ? "1" : IsPlaying ? "" : TileStatus;
+    /// <summary>Durante um pulo a imagem anterior continua na tela com o relógio já no horário novo: a foto espera o vídeo chegar.</summary>
+    public bool CanSavePhoto => Bitmap is not null && _search is not null && !IsOldFrame;
+    public string TileText => TileTitle.Length == 0 ? "Escolha a câmera e o dia ao lado\ne clique em Buscar gravações" : IsPlaying ? "" : TileStatus;
 
     partial void OnMessageChanged(string value) => OnPropertyChanged(nameof(BufferingLabel));
     partial void OnIsBusyChanged(bool value) { OnPropertyChanged(nameof(SearchButtonText)); OnPropertyChanged(nameof(CanPlayPause)); OnPropertyChanged(nameof(CanStop)); }
-    partial void OnIsReadyChanged(bool value) { OnPropertyChanged(nameof(CanPlayPause)); OnPropertyChanged(nameof(CanExport)); }
+    partial void OnIsReadyChanged(bool value) { OnPropertyChanged(nameof(CanSkip)); OnPropertyChanged(nameof(CanPlayPause)); OnPropertyChanged(nameof(CanExport)); }
     partial void OnIsRunningChanged(bool value) { OnPropertyChanged(nameof(PlayPauseLabel)); OnPropertyChanged(nameof(CanStop)); }
     partial void OnIsPausedChanged(bool value) { OnPropertyChanged(nameof(PlayPauseLabel)); OnPropertyChanged(nameof(BufferingLabel)); }
     partial void OnIsBufferingChanged(bool value) => OnPropertyChanged(nameof(BufferingLabel));
     partial void OnIsPlayingChanged(bool value) => OnPropertyChanged(nameof(TileText));
-    partial void OnBitmapChanged(WriteableBitmap? value) => OnPropertyChanged(nameof(CanSavePhoto));
+    partial void OnIsOldFrameChanged(bool value) => OnPropertyChanged(nameof(CanSavePhoto));
+    partial void OnBitmapChanged(IImage? value) => OnPropertyChanged(nameof(CanSavePhoto));
     partial void OnTileTitleChanged(string value) => OnPropertyChanged(nameof(TileText));
     partial void OnTileStatusChanged(string value) => OnPropertyChanged(nameof(TileText));
 
@@ -195,10 +208,10 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     {
         var now = localNow ?? DateTime.Now;
         var index = _devices.FindIndex(d => d.Id == device.Id);
-        if (index < 0) { Message = "Dispositivo não encontrado no cadastro."; return; }
+        if (index < 0) { Message = "Equipamento não encontrado no cadastro."; return; }
         SelectedDeviceIndex = index;
         var option = Channels.FirstOrDefault(c => c.Number == channel);
-        if (option is null) { Message = "Canal não encontrado no cadastro."; return; }
+        if (option is null) { Message = "Câmera não encontrada no cadastro."; return; }
         foreach (var item in Channels) item.IsChecked = ReferenceEquals(item, option);
         Date = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         DateLabel = now.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
@@ -226,24 +239,26 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         if (_searchCts is { } previousSearch) { previousSearch.Cancel(); previousSearch.Dispose(); _searchCts = null; }
         var token = ++_searchToken;
         ResetPlaybackView();
+        _searchingDeviceId = search.Device.Id;
         IsBusy = true; Message = "Buscando gravações no DVR…";
         var cts = new CancellationTokenSource(); _searchCts = cts;
         _ = Task.Run(async () =>
         {
             try
             {
-                var password = _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
+                var password = _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
                 var records = await ArchiveGateway.SearchAsync(search.Device, password, search.Channel, search.Start, search.End, 0, cts.Token).ConfigureAwait(false);
-                await UiDispatch.InvokeAsync(() => { if (token == _searchToken) HandleFound(search, records, initialSecond); });
+                await UiDispatch.InvokeAsync(() => { if (token == _searchToken) { _searchingDeviceId = null; HandleFound(search, records, initialSecond); } });
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 AppLog.Warn("Falha ao buscar gravações no DVR.", ex);
-                var message = ex is ProtocolException or InvalidOperationException ? ex.Message : $"Não foi possível buscar gravações: {ex.Message}";
+                var message = ex is ProtocolException or InvalidOperationException ? FriendlyError.Text(ex) : $"Não foi possível buscar gravações: {ex.Message}";
                 await UiDispatch.InvokeAsync(() =>
                 {
                     if (token != _searchToken) return;
+                    _searchingDeviceId = null;
                     IsBusy = false; IsRunning = false; IsBuffering = false;
                     Message = message;
                 });
@@ -255,11 +270,25 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     {
         StopPlaybackInternal();
         if (_searchCts is { } cts) { cts.Cancel(); cts.Dispose(); _searchCts = null; }
-        _search = null; _records = [];
+        _searchingDeviceId = null;
+        _search = null; _records = []; _intervals = [];
         IsReady = false; IsPlaying = false; Bitmap = null; _picture.Reset();
         Cursor = 0; Segments = []; Names = []; TileTitle = ""; TileStatus = ""; Clock = "00:00:00";
         _startNotice = "";
-        _startSecond = 0;
+        _startSecond = _second = 0;
+    }
+
+    /// <summary>Descarta busca, reprodução e exportação que dependam de um dispositivo alterado ou excluído.</summary>
+    public void StopForDevice(long deviceId)
+    {
+        var affected = _search?.Device.Id == deviceId || _searchingDeviceId == deviceId;
+        if (!affected) return;
+        _searchToken++;
+        if (_searchCts is { } cts) { cts.Cancel(); cts.Dispose(); _searchCts = null; }
+        if (Export.IsBusy) CancelExport();
+        Export.IsOpen = false;
+        ResetPlaybackView();
+        Message = "Equipamento alterado ou excluído. Busque gravações de novo.";
     }
 
     private void HandleFound(SearchData search, List<Recording> records, int? initialSecond = null)
@@ -285,7 +314,8 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         }
         Segments = segments;
         Names = [FindChannelName(search.Device, search.Channel)];
-        RangeStart = search.Start.Value[11..]; RangeEnd = search.End.Value[11..];
+        _intervals = [.. clipped.Select(interval => (interval.Start.Second(), interval.End.Second()))];
+        RangeStart = startSecond; RangeEnd = endSecond;
         IsBusy = false; IsReady = clipped.Count > 0;
         if (clipped.Count == 0) { Message = "Nenhuma gravação neste período."; return; }
         if (initialSecond is not { } preferred)
@@ -326,7 +356,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     public void Seek(double fraction) => SeekInternal(fraction, false);
     public void SelectTimelineSlot(int slot) { /* Há apenas uma posição de reprodução, como no SIMNeo. */ }
 
-    private void SeekInternal(double fraction, bool preservePaused, int? initialSecond = null, string notice = "")
+    private void SeekInternal(double fraction, bool preservePaused, int? initialSecond = null, string notice = "", bool keepPicture = false)
     {
         if (_search is not { } search) return;
         var startSecond = search.Start.Second(); var endSecond = search.End.Second(); var span = Math.Max(1, endSecond - startSecond);
@@ -339,13 +369,14 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             second = next.Value;
         }
         StopPlaybackInternal();
-        _startSecond = second;
+        _startSecond = _second = second;
         _startNotice = notice;
         _picture.Reset();
-        Bitmap = null; IsPlaying = false; IsPaused = preservePaused; TileStatus = "Abrindo gravação…";
+        if (keepPicture && Bitmap is not null) IsOldFrame = true;
+        else { Bitmap = null; IsPlaying = false; }
+        IsPaused = preservePaused; TileStatus = "Abrindo gravação…";
         TileTitle = $"{search.Device.Config.Name} · {FindChannelName(search.Device, search.Channel)}";
-        Cursor = Math.Clamp((second - startSecond) / (double)span, 0, 1);
-        Clock = search.Start.AtSecond(second).Value[11..];
+        ShowPosition(search, second);
         Message = notice.Length > 0 ? notice : "Conectando à gravação…";
         IsBusy = true;
         var token = ++_playToken;
@@ -362,14 +393,14 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         RtspVideoPlayer? player = null;
         try
         {
-            var password = _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
+            var password = _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
             var ip = await DeviceEndpoints.ResolveAsync(search.Device.Config, ct).ConfigureAwait(false);
             var upstream = new IPEndPoint(ip, _rtspPort);
             var endpoint = upstream;
             if (speed > 1) { proxy = RtspSpeedProxy.Start(upstream, speed); endpoint = proxy.LocalEndpoint; }
             var start = search.Start.AtSecond(startSecond);
             var url = RtspUrls.Playback(endpoint, search.Device.Config.Username, password, search.Channel, start, search.End);
-            player = new RtspVideoPlayer(_ffmpegPath, url, gpu, playback: true, generation: token);
+            player = new RtspVideoPlayer(_ffmpegPath, url, gpu, playback: true, generation: token, nv12: CompactFrames);
             if (startPaused) player.Pause();
             var created = player;
             var frames = created.Frames;
@@ -386,6 +417,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             {
                 if (token != _playToken) return;
                 IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false;
+                if (IsOldFrame) { Bitmap = null; IsPlaying = false; IsOldFrame = false; }
                 Message = "Fim do período de reprodução.";
                 Cursor = 1.0;
                 if (search.End.Second() > 0) Clock = search.End.Value[11..];
@@ -399,8 +431,8 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             await UiDispatch.InvokeAsync(() =>
             {
                 if (token != _playToken) return;
-                IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false; IsPlaying = false; Bitmap = null; TileStatus = $"Não foi possível reproduzir este canal: {message}";
-                Message = $"Não foi possível reproduzir este canal: {message}";
+                IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false; IsPlaying = false; Bitmap = null; IsOldFrame = false; TileStatus = $"Não foi possível abrir a gravação: {message}";
+                Message = $"Não foi possível abrir a gravação: {message}";
             });
         }
         finally
@@ -413,6 +445,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
 
     private void StopPlaybackInternal()
     {
+        _skipToken++; _skipTo = null; IsOldFrame = false;
         _playToken++;
         if (_playCts is { } cts) { cts.Cancel(); cts.Dispose(); _playCts = null; }
         _player = null; _frames = null;
@@ -427,6 +460,47 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         var paused = !IsPaused;
         if (paused) player.Pause(); else player.Resume();
         IsPaused = paused;
+    }
+
+    /// <summary>Tempo de espera antes de reabrir: vários cliques seguidos viram uma conexão só com o DVR.</summary>
+    internal static TimeSpan SkipDelay { get; set; } = TimeSpan.FromMilliseconds(300);
+
+    [RelayCommand] private void SkipBack() => Skip(-10);
+    [RelayCommand] private void SkipForward() => Skip(10);
+
+    private void Skip(int delta)
+    {
+        if (!IsReady || _search is not { } search) return;
+        if (SkipTarget(_intervals, _skipTo ?? _second, delta) is not { } target) { Message = "Não há gravação depois deste horário."; return; }
+        ShowPosition(search, target);
+        _skipTo = target;
+        IsOldFrame = Bitmap is not null;
+        var token = ++_skipToken;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(SkipDelay).ConfigureAwait(false);
+            UiDispatch.Post(() => { if (token == _skipToken) SeekInternal(0, IsPaused, target, keepPicture: true); });
+        });
+    }
+
+    /// <summary>Onde cai o pulo. Num intervalo sem vídeo, vai para o trecho gravado mais próximo na direção pedida.</summary>
+    internal static int? SkipTarget(IReadOnlyList<(int Start, int End)> intervals, int from, int delta)
+    {
+        if (intervals.Count == 0) return null;
+        var target = from + delta;
+        if (intervals.Any(i => i.Start <= target && i.End > target)) return target;
+        if (delta > 0) return intervals.Where(i => i.Start > target).Select(i => (int?)i.Start).Min();
+        var before = intervals.Where(i => i.End <= target).ToList();
+        if (before.Count == 0) return intervals.Min(i => i.Start);
+        var last = before.MaxBy(i => i.End);
+        return Math.Max(last.Start, last.End + delta);
+    }
+
+    private void ShowPosition(SearchData search, int second)
+    {
+        var start = search.Start.Second();
+        Cursor = Math.Clamp((second - start) / (double)Math.Max(1, search.End.Second() - start), 0, 1);
+        Clock = search.Start.AtSecond(second).Value[11..];
     }
 
     [RelayCommand]
@@ -444,21 +518,21 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         var frames = _frames;
         if (frames is not null)
         {
-            if (_picture.Pull(frames) is not null)
+            if (_picture.Pull(frames) is { } shown)
             {
                 drawn = true;
                 if (!ReferenceEquals(Bitmap, _picture.Bitmap)) Bitmap = _picture.Bitmap;
+                if (_skipTo is null) IsOldFrame = false;
                 if (!IsPlaying) IsPlaying = true;
                 if (IsBuffering) IsBuffering = false;
+                if (IsRunning && _skipTo is null && _search is { } search)
+                {
+                    var second = _startSecond + (int)(Math.Max(0, shown.PositionMs) / 1000);
+                    second = Math.Clamp(second, search.Start.Second(), search.End.Second());
+                    _second = second;
+                    ShowPosition(search, second);
+                }
             }
-        }
-        if (IsRunning && _player is { } player && _search is { } search)
-        {
-            var second = _startSecond + (int)(Math.Max(0, player.PositionMs) / 1000);
-            second = Math.Clamp(second, search.Start.Second(), search.End.Second());
-            var span = Math.Max(1, search.End.Second() - search.Start.Second());
-            Cursor = Math.Clamp((second - search.Start.Second()) / (double)span, 0, 1);
-            Clock = search.Start.AtSecond(second).Value[11..];
         }
         return drawn;
     }
@@ -473,7 +547,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     /// <summary>Copia o quadro atual na thread da interface e o associa ao dispositivo, câmera e horário exibidos.</summary>
     public CapturedPhoto? CapturePhoto()
     {
-        if (_search is not { } search || Bitmap is null) return null;
+        if (_search is not { } search || Bitmap is null || IsOldFrame) return null;
         if (!TryGetPhotoTimestamp(out var takenAt)) return null;
         var frame = PhotoCapture.Copy(Bitmap);
         if (frame is null) return null;
@@ -567,7 +641,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         {
             try
             {
-                var password = _passwordProvider(device.Id) ?? throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
+                var password = _passwordProvider(device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
                 var records = await ArchiveGateway.SearchAsync(device, password, channel, start, end, hd ? (byte)0 : (byte)1, cts.Token).ConfigureAwait(false);
                 if (records.Count == 0)
                     throw new ExportException($"Não há gravações {label} neste canal e período. Essa qualidade precisa estar gravada no DVR.");
@@ -588,7 +662,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             catch (Exception ex)
             {
                 AppLog.Warn("Falha ao exportar MP4.", ex);
-                var message = ex is ExportException or ProtocolException or InvalidOperationException or MediaException ? ex.Message : $"Exportação não concluída: {ex.Message}";
+                var message = ex is ProtocolException ? FriendlyError.Text(ex) : ex is ExportException or InvalidOperationException or MediaException ? ex.Message : $"Exportação não concluída: {ex.Message}";
                 await UiDispatch.InvokeAsync(() =>
                 {
                     if (token != _exportToken) return;

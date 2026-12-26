@@ -1,0 +1,15 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:DvrNext.App.ViewModels"
+        xmlns:controls="using:DvrNext.App.Controls"
+        x:Class="DvrNext.App.Views.SecondScreenWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="DvrNext · Segunda tela" Icon="/Assets/icon.ico" Background="Black" ShowInTaskbar="False" ShowActivated="False"
+        WindowDecorations="None" WindowStartupLocation="Manual" Width="960" Height="540">
+  <Grid Background="Black">
+    <controls:MosaicPanel x:Name="Mosaic" PresetIndex="{Binding LayoutIndex}" CustomColumns="{Binding CustomColumns}" CustomRows="{Binding CustomRows}" IsHitTestVisible="False" />
+    <Border x:Name="Hint" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="24" Padding="12,8" CornerRadius="6" Background="#B0000000" IsHitTestVisible="False">
+      <TextBlock Text="Segunda tela · dê dois cliques aqui para fechar" Foreground="White" FontSize="13" />
+    </Border>
+  </Grid>
+</Window>

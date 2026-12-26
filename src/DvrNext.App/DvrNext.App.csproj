@@ -10,7 +10,11 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <Version>0.34.0</Version>
+    <Version>0.52.0</Version>
+  </PropertyGroup>
+  <!-- Pacote Linux já compilado para a máquina: abre mais rápido em PC antigo e ocupa mais disco. -->
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('linux'))">
+    <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
@@ -23,13 +27,14 @@
     <PackageReference Include="FluentAvaloniaUI" Version="3.1.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
   </ItemGroup>
-  <ItemGroup Condition="Exists('..\..\third_party\ffmpeg\win-x64\bin\ffmpeg.exe')">
+  <!-- Cada pacote leva só o FFmpeg do seu sistema. -->
+  <ItemGroup Condition="!$(RuntimeIdentifier.StartsWith('linux')) and Exists('..\..\third_party\ffmpeg\win-x64\bin\ffmpeg.exe')">
     <None Include="..\..\third_party\ffmpeg\win-x64\bin\ffmpeg.exe" Link="ffmpeg\ffmpeg.exe" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\third_party\ffmpeg\win-x64\bin\ffprobe.exe" Link="ffmpeg\ffprobe.exe" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\third_party\ffmpeg\win-x64\bin\*.dll" Link="ffmpeg\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\third_party\ffmpeg\win-x64\LICENSE.txt" Link="ffmpeg\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <ItemGroup Condition="Exists('..\..\third_party\ffmpeg\linux-x64\bin\ffmpeg')">
+  <ItemGroup Condition="!$(RuntimeIdentifier.StartsWith('win')) and Exists('..\..\third_party\ffmpeg\linux-x64\bin\ffmpeg')">
     <None Include="..\..\third_party\ffmpeg\linux-x64\bin\ffmpeg" Link="ffmpeg\ffmpeg" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\third_party\ffmpeg\linux-x64\bin\ffprobe" Link="ffmpeg\ffprobe" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\third_party\ffmpeg\linux-x64\LICENSE.txt" Link="ffmpeg\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />

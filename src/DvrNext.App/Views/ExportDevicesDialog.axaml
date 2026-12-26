@@ -1,0 +1,28 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DvrNext.App.ViewModels"
+             x:Class="DvrNext.App.Views.ExportDevicesDialog"
+             x:DataType="vm:ExportDevicesViewModel"
+             IsVisible="{Binding IsOpen}">
+  <Grid Background="{DynamicResource DvrBackdropBrush}">
+    <Border Classes="dialog" Width="540" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel Spacing="16">
+        <TextBlock Text="Exportar para o servidor" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
+        <TextBlock Text="Cria um arquivo com seus equipamentos e as senhas deles, protegido pela senha abaixo. Importe na administração do DvrNext Server e depois apague o arquivo." Classes="label" TextWrapping="Wrap" />
+        <StackPanel Spacing="4">
+        <TextBlock Text="Senha do arquivo" Classes="label" />
+        <TextBox Classes="field" Text="{Binding Password, Mode=TwoWay}" PasswordChar="●" PlaceholderText="8 letras ou mais" AutomationProperties.Name="Senha do arquivo exportado" />
+        </StackPanel>
+        <StackPanel Spacing="4">
+        <TextBlock Text="Repita a senha" Classes="label" />
+        <TextBox Classes="field" Text="{Binding Repeat, Mode=TwoWay}" PasswordChar="●" AutomationProperties.Name="Repita a senha do arquivo" />
+        </StackPanel>
+        <TextBlock Text="{Binding Error}" Classes="label" TextWrapping="Wrap" MinHeight="20" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+          <Button Classes="action" Content="Cancelar" Command="{Binding Owner.CancelExportDevicesCommand}" />
+          <Button Classes="action accent" Content="Exportar…" Command="{Binding Owner.ExportDevicesCommand}" IsEnabled="{Binding !Owner.Busy}" MinWidth="96" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

@@ -5,19 +5,18 @@
              x:DataType="vm:ExportViewModel"
              IsVisible="{Binding IsOpen}">
   <Grid Background="{DynamicResource DvrBackdropBrush}">
-    <Border Classes="dialog" Width="600" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
-      <StackPanel Spacing="14">
-        <StackPanel Spacing="3">
-          <TextBlock Text="Exportar Video" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
+    <Border Classes="dialog" Width="600" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel Spacing="16">
+        <StackPanel Spacing="4">
+          <TextBlock Text="Salvar vídeo" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
           <TextBlock Text="{Binding ChannelName}" Classes="label" TextTrimming="CharacterEllipsis" />
         </StackPanel>
-        <Rectangle Classes="divider" />
-        <Grid ColumnDefinitions="*,*">
+        <Grid ColumnDefinitions="*,12,*">
           <StackPanel Spacing="4">
             <TextBlock Text="Hora inicial" Classes="label" />
             <TextBox Classes="field" Text="{Binding From, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="Hora inicial" />
           </StackPanel>
-          <StackPanel Grid.Column="1" Spacing="4" Margin="12,0,0,0">
+          <StackPanel Grid.Column="2" Spacing="4">
             <TextBlock Text="Hora final" Classes="label" />
             <TextBox Classes="field" Text="{Binding To, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="Hora final" />
           </StackPanel>
@@ -34,10 +33,10 @@
             <Button Grid.Column="1" Classes="action" Content="Escolher…" Command="{Binding BrowseCommand}" Width="100" Margin="8,0,0,0" IsEnabled="{Binding !IsBusy}" />
           </Grid>
         </StackPanel>
-        <TextBlock Text="{Binding Message}" Classes="label" TextWrapping="Wrap" MinHeight="36" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
-          <Button Classes="action" MinWidth="150" Content="{Binding CloseButtonText}" Command="{Binding CloseOrCancelCommand}" />
-          <Button Classes="action accent" MinWidth="140" Content="Exportar Video" Command="{Binding ExportCommand}" IsEnabled="{Binding CanStartExport}" />
+        <TextBlock Text="{Binding Message}" Classes="label" TextWrapping="Wrap" MinHeight="32" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+          <Button Classes="action" MinWidth="96" Content="{Binding CloseButtonText}" Command="{Binding CloseOrCancelCommand}" />
+          <Button Classes="action accent" MinWidth="96" Content="Salvar vídeo" Command="{Binding ExportCommand}" IsEnabled="{Binding CanStartExport}" />
         </StackPanel>
       </StackPanel>
     </Border>

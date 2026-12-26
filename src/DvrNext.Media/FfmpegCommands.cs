@@ -6,15 +6,52 @@ public static class FfmpegCommands
     {
         var width = Math.Clamp(maxWidth, 160, 8192);
         var height = Math.Clamp(maxHeight, 120, 8192);
-        return $"scale=w='min({width},iw)':h='min({height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2";
+        return $"scale=w='min({width},iw)':h='min({height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=area";
     }
 
-    public static List<string> Video(string url, bool hardwareDecode, bool playback, bool rtspInput = true, string? hardwareAccel = null, int maxWidth = 1280, int maxHeight = 720)
+    /// <summary>Reduz a imagem na placa e só então a traz para a memória comum.</summary>
+    internal static string GpuScaleFilter(string method, int maxWidth, int maxHeight)
     {
-        var args = new List<string> { "-hide_banner", "-nostdin", "-loglevel", "info" };
-        AddInputOptions(args, hardwareDecode, rtspInput, hardwareAccel);
+        var size = $"w='min({Math.Clamp(maxWidth, 160, 8192)},iw)':h='min({Math.Clamp(maxHeight, 120, 8192)},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:format=nv12";
+        return (method == "vaapi" ? "scale_vaapi=" + size + ":mode=fast" : "scale_cuda=" + size) + ",hwdownload,format=nv12";
+    }
+
+    internal static string DeviceSpec(string method, string? device) => $"{method}=dvr" + (string.IsNullOrWhiteSpace(device) ? "" : ":" + device);
+
+    public static List<string> Video(string url, bool hardwareDecode, bool playback, bool rtspInput = true, string? hardwareAccel = null, int maxWidth = 1280, int maxHeight = 720, string? hardwareDevice = null, int maxFps = 0, GpuFrameMode gpuFrames = GpuFrameMode.None, bool nv12 = false, bool skipLoopFilter = false)
+    {
+        // Com GPU, o nível verbose informa o formato do quadro: é a única forma de saber se o FFmpeg caiu para a CPU.
+        var usesGpu = hardwareDecode && !string.IsNullOrWhiteSpace(hardwareAccel);
+        var args = new List<string> { "-hide_banner", "-nostdin", "-loglevel", usesGpu ? "verbose" : "info" };
+        // A taxa de quadros vem do próprio vídeo; medi-la antes de abrir atrasava a primeira imagem em mais de um segundo.
+        if (rtspInput && !playback) args.AddRange(new[] { "-fpsprobesize", "0" });
+        // Pesa menos no processador e deixa a imagem um pouco menos lisa; só para câmera pequena no modo leve.
+        if (skipLoopFilter) args.AddRange(new[] { "-skip_loop_filter", "all" });
+        if (!usesGpu) gpuFrames = GpuFrameMode.None;
+        if (gpuFrames == GpuFrameMode.Scale) args.AddRange(new[] { "-init_hw_device", DeviceSpec(hardwareAccel!, hardwareDevice), "-filter_hw_device", "dvr" });
+        AddInputOptions(args, hardwareDecode, rtspInput, hardwareAccel, gpuFrames == GpuFrameMode.Scale ? "dvr" : hardwareDevice);
+        // Mantém o quadro na placa para os filtros abaixo.
+        if (gpuFrames != GpuFrameMode.None) args.AddRange(new[] { "-hwaccel_output_format", hardwareAccel == "d3d11va" ? "d3d11" : hardwareAccel! });
+        // Ao vivo de um servidor DvrNext: não há como voltar no arquivo, e a análise curta mostra a imagem antes.
+        if (!rtspInput && url.StartsWith("http://", StringComparison.Ordinal)) args.AddRange(new[] { "-seekable", "0", "-analyzeduration", "1000000", "-probesize", "1000000" });
         args.Add("-i"); args.Add(url);
-        args.AddRange(new[] { "-an", "-sn", "-dn", "-vf", ScaleFilter(maxWidth, maxHeight), "-pix_fmt", "bgra", "-f", "rawvideo" });
+        // O select só descarta quadros; o filtro fps repetiria quadros de câmera mais lenta que o limite.
+        var filter = maxFps > 0 ? $"select='isnan(prev_selected_t)+gt(floor(t*{maxFps}),floor(prev_selected_t*{maxFps}))'," : "";
+        var videoFilter = filter + gpuFrames switch
+        {
+            // Se a placa não decodificar o formato (H.265 em GPU antiga), o quadro chega do processador e o hwupload o envia; se já está nela, ele só passa.
+            GpuFrameMode.Scale => $"format=nv12|{hardwareAccel},hwupload,{GpuScaleFilter(hardwareAccel!, maxWidth, maxHeight)}",
+            GpuFrameMode.Drop => "hwdownload,format=nv12|p010le," + ScaleFilter(maxWidth, maxHeight),
+            _ => ScaleFilter(maxWidth, maxHeight),
+        };
+        // A reprodução liga cada quadro ao próprio PTS para o relógio não adiantar sobre a imagem exibida.
+        // Sem a soma de verificação, que percorria a imagem inteira e pesava em PC antigo.
+        if (playback) videoFilter += ",showinfo=checksum=0";
+        args.AddRange(new[] { "-an", "-sn", "-dn", "-vf", videoFilter });
+        // Entrega só os quadros que chegaram. Ao vivo, sem a taxa medida, o FFmpeg repetiria quadros sem parar; na reprodução,
+        // cada quadro repetido desencontraria a contagem do showinfo e o relógio andaria errado.
+        args.AddRange(new[] { "-fps_mode", "passthrough" });
+        args.AddRange(new[] { "-pix_fmt", nv12 ? "nv12" : "bgra", "-f", "rawvideo" });
         if (playback) args.AddRange(new[] { "-progress", "pipe:2", "-stats_period", "0.1" });
         else args.AddRange(new[] { "-stats_period", "0.5" });
         args.Add("pipe:1");
@@ -32,7 +69,47 @@ public static class FfmpegCommands
         return args;
     }
 
-    private static void AddInputOptions(List<string> args, bool hardwareDecode, bool rtspInput, string? hardwareAccel = null)
+    /// <summary>
+    /// Gravação contínua sem recodificar. O MP4 é fragmentado e cada fragmento vai logo para o disco (flush_packets no
+    /// segmento), então o arquivo abre mesmo se o processo for morto. Sem -nostdin: "q" encerra com o arquivo fechado.
+    /// </summary>
+    public static List<string> RecordSegments(string url, string pattern, int segmentSeconds, bool rtspInput = true, bool live = false)
+    {
+        var args = new List<string> { "-hide_banner", "-y", "-loglevel", "warning", "-nostats" };
+        AddInputOptions(args, false, rtspInput);
+        args.Add("-i"); args.Add(url);
+        args.AddRange(new[] { "-map", "0:v:0", "-an", "-sn", "-dn", "-c:v", "copy",
+            "-f", "segment", "-segment_time", segmentSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "-segment_format", "mp4", "-segment_format_options", "movflags=+frag_keyframe+empty_moov+default_base_moof:flush_packets=1",
+            "-reset_timestamps", "1", "-strftime", "1", "-progress", live ? "pipe:2" : "pipe:1", "-stats_period", "1", pattern });
+        // Segunda saída da mesma conexão: o vídeo ao vivo das TVs. O andamento passa para a saída de erros.
+        if (live) args.AddRange(LiveOutput);
+        return args;
+    }
+
+    /// <summary>Junta a lista de arquivos num MP4 comum, que abre em qualquer programa e pode ser enviado por mensagem.</summary>
+    public static List<string> JoinClip(string list, string output) =>
+        ["-hide_banner", "-nostdin", "-y", "-loglevel", "warning", "-f", "concat", "-safe", "0", "-i", list, "-map", "0:v:0", "-an", "-c:v", "copy", "-movflags", "+faststart", "-f", "mp4", output];
+
+    /// <summary>Quadros cinza pequenos para achar movimento. Sem o filtro de suavização do H.264, que não faz falta aqui e pesa.</summary>
+    public static List<string> MotionFrames(string file, int width, int height, int rate) =>
+        ["-hide_banner", "-nostdin", "-loglevel", "error", "-threads", "1", "-skip_loop_filter", "all", "-i", file, "-map", "0:v:0", "-an",
+            "-vf", $"fps={rate}:start_time=0,scale={width}:{height}:flags=area,format=gray", "-f", "rawvideo", "pipe:1"];
+
+    private static readonly string[] LiveOutput = ["-map", "0:v:0", "-an", "-sn", "-dn", "-c:v", "copy", "-f", "mp4",
+        "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "200000", "-flush_packets", "1", "pipe:1"];
+
+    /// <summary>Ao vivo para o navegador: mesma imagem do DVR em MP4 fragmentado curto, sem recodificar.</summary>
+    public static List<string> LiveFragments(string url, bool rtspInput = true)
+    {
+        var args = new List<string> { "-hide_banner", "-nostdin", "-loglevel", "warning", "-nostats" };
+        AddInputOptions(args, false, rtspInput);
+        args.Add("-i"); args.Add(url);
+        args.AddRange(LiveOutput);
+        return args;
+    }
+
+    private static void AddInputOptions(List<string> args, bool hardwareDecode, bool rtspInput, string? hardwareAccel = null, string? hardwareDevice = null)
     {
         if (rtspInput)
         {
@@ -45,7 +122,12 @@ public static class FfmpegCommands
         {
             // O método é escolhido exclusivamente por HardwareAcceleration.Resolve; null significa CPU.
             var method = hardwareAccel;
-            if (!string.IsNullOrWhiteSpace(method)) args.AddRange(new[] { "-hwaccel", method });
+            if (!string.IsNullOrWhiteSpace(method))
+            {
+                // Muitos DVRs marcam o substream como Baseline puro, que os drivers recusam embora saibam decodificar.
+                args.AddRange(new[] { "-hwaccel", method, "-hwaccel_flags", "+allow_profile_mismatch" });
+                if (!string.IsNullOrWhiteSpace(hardwareDevice)) args.AddRange(new[] { "-hwaccel_device", hardwareDevice });
+            }
         }
     }
 

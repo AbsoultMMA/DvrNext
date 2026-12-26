@@ -4,41 +4,188 @@ using DvrNext.Core;
 
 namespace DvrNext.Media;
 
+/// <summary>Uma forma de decodificar na GPU: método do FFmpeg e, no VAAPI, a placa e o driver da libva.</summary>
+public sealed record HardwareChoice(string Method, string? Device = null, string? LibvaDriver = null);
+
 /// <summary>
-/// Escolhe a aceleração de decodificação do FFmpeg conforme a plataforma.
-/// No Windows usa D3D11VA (como no SIMNeo); no Linux detecta VAAPI/CUDA/QSV e permite
-/// forçar/desligar com a variável de ambiente DVRNEXT_HWACCEL (auto, vaapi, cuda, qsv, none).
+/// Escolhe a aceleração de decodificação do FFmpeg conforme a plataforma, tentando opções em ordem.
+/// Windows: D3D11VA e depois DXVA2 (GPUs antigas). Linux: NVDEC e depois VAAPI em cada placa; nas Intel, também com
+/// os drivers i965 (HD 2000 a 5000) e iHD (Broadwell em diante). A variável DVRNEXT_HWACCEL força um método ou desliga.
 /// </summary>
 public static class HardwareAcceleration
 {
     private static readonly ConcurrentDictionary<string, IReadOnlyCollection<string>> ProbeCache = new(StringComparer.Ordinal);
-    private static readonly string[] KnownMethods = ["d3d11va", "vaapi", "cuda", "qsv", "videotoolbox"];
+    private static readonly ConcurrentDictionary<(string Path, HardwareChoice Choice), Lazy<string?>> DeviceCache = new();
+    private static readonly ConcurrentDictionary<HardwareChoice, long> Rejected = new();
+    private static readonly ConcurrentDictionary<HardwareChoice, bool> Proven = new();
+    private static readonly TimeSpan RejectionTime = TimeSpan.FromMinutes(30);
+    private static readonly string[] KnownMethods = ["d3d11va", "dxva2", "vaapi", "cuda", "qsv", "videotoolbox"];
 
-    public static string? Resolve(string ffmpegPath, bool requested, string? configured = null)
+    /// <summary>Método preferido para a configuração, sem testar o dispositivo.</summary>
+    public static string? Resolve(string ffmpegPath, bool requested, string? configured = null) =>
+        requested ? Choices(ffmpegPath, configured).FirstOrDefault()?.Method : null;
+
+    /// <summary>Opções em ordem de preferência, ainda sem testar o dispositivo.</summary>
+    public static IReadOnlyList<HardwareChoice> Choices(string ffmpegPath, string? configured = null)
     {
-        if (!requested) return null;
         configured ??= Environment.GetEnvironmentVariable("DVRNEXT_HWACCEL");
         var value = configured?.Trim().ToLowerInvariant();
-        if (value is "none" or "cpu" or "off" or "0" or "false") return null;
-        if (value == "nvdec" || value == "nvidia") return "cuda";
-        if (value is not (null or "" or "auto")) return KnownMethods.Contains(value) ? value : null;
-        // No Windows o padrão (auto/vazio) é D3D11VA; uma configuração explícita acima é respeitada.
-        if (OperatingSystem.IsWindows()) return "d3d11va";
+        if (value is "none" or "cpu" or "off" or "0" or "false") return [];
+        if (value is "nvdec" or "nvidia") return [new("cuda")];
+        if (value is not (null or "" or "auto"))
+        {
+            if (!KnownMethods.Contains(value)) return [];
+            if (value == "vaapi" && OperatingSystem.IsLinux() && VaapiChoices(RenderNodes(), LibvaOverride()) is { Count: > 0 } vaapi) return vaapi;
+            return [new(value)];
+        }
+        if (OperatingSystem.IsWindows()) return [new("d3d11va"), new("dxva2")];
 
-        // Automático: só liga se o FFmpeg suportar e o dispositivo existir.
-        if (OperatingSystem.IsMacOS())
-            return Probe(ffmpegPath).Contains("videotoolbox", StringComparer.OrdinalIgnoreCase) ? "videotoolbox" : null;
-        if (!OperatingSystem.IsLinux()) return null;
+        // Automático: só oferece o que o FFmpeg suporta e que tem dispositivo.
         var methods = Probe(ffmpegPath);
-        if (methods.Contains("cuda", StringComparer.OrdinalIgnoreCase) && HasAnyDevice("/dev/nvidia0", "/dev/nvidiactl")) return "cuda";
-        if (methods.Contains("vaapi", StringComparer.OrdinalIgnoreCase) && HasDriRenderNode()) return "vaapi";
-        return null;
+        if (OperatingSystem.IsMacOS()) return methods.Contains("videotoolbox") ? [new("videotoolbox")] : [];
+        if (!OperatingSystem.IsLinux()) return [];
+        var result = new List<HardwareChoice>();
+        if (methods.Contains("cuda") && HasAnyDevice("/dev/nvidia0", "/dev/nvidiactl")) result.Add(new("cuda"));
+        if (methods.Contains("vaapi")) result.AddRange(VaapiChoices(RenderNodes(), LibvaOverride()));
+        return result;
     }
 
+    private static string? LibvaOverride() => Environment.GetEnvironmentVariable("LIBVA_DRIVER_NAME") is { Length: > 0 } driver ? driver : null;
+
+    /// <summary>
+    /// VAAPI em cada placa, com a Intel primeiro. Sem LIBVA_DRIVER_NAME definido pelo usuário, tenta a escolha da libva
+    /// e depois força cada driver Intel: com os dois instalados, a libva pode parar no que não atende a GPU antiga.
+    /// </summary>
+    public static List<HardwareChoice> VaapiChoices(IEnumerable<(string Path, string Vendor)> nodes, string? libvaOverride)
+    {
+        const string intel = "0x8086", amd = "0x1002";
+        var result = new List<HardwareChoice>();
+        foreach (var (path, vendor) in nodes.OrderBy(n => n.Vendor switch { intel => 0, amd => 1, _ => 2 }).ThenBy(n => n.Path, StringComparer.Ordinal))
+        {
+            result.Add(new("vaapi", path));
+            if (vendor != intel || libvaOverride is not null) continue;
+            result.Add(new("vaapi", path, "i965"));
+            result.Add(new("vaapi", path, "iHD"));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Opções que iniciam neste computador (testadas uma vez por execução), sem as que recusaram vídeo há pouco.
+    /// Um método forçado pelo usuário é mantido mesmo se o teste falhar, para o erro aparecer nos registros.
+    /// </summary>
+    public static IReadOnlyList<HardwareChoice> WorkingChoices(string ffmpegPath, string? configured = null)
+    {
+        var all = Choices(ffmpegPath, configured);
+        // Cada teste abre um processo que quase só espera o driver; juntos, a primeira câmera aparece antes.
+        if (all.Count > 1) Parallel.ForEach(all, c => DeviceError(ffmpegPath, c));
+        var working = all.Where(c => DeviceError(ffmpegPath, c) is null && !IsRejected(c)).ToList();
+        if (working.Count == 0 && all.Count > 0 && (configured ?? Environment.GetEnvironmentVariable("DVRNEXT_HWACCEL"))?.Trim().ToLowerInvariant() is not (null or "" or "auto"))
+            return [all[0]];
+        // Se a libva já funciona sozinha numa placa, repetir com o driver forçado não acrescenta nada.
+        return working.Where(c => c.LibvaDriver is null || !working.Contains(c with { LibvaDriver = null })).ToList();
+    }
+
+    /// <summary>A GPU não decodificou este vídeo. Pula a opção por um tempo, a menos que ela já tenha funcionado em outro.</summary>
+    public static void ReportRejected(HardwareChoice choice, string reason)
+    {
+        if (Proven.ContainsKey(choice)) return;
+        if (Rejected.TryAdd(choice, Stopwatch.GetTimestamp())) AppLog.Warn($"Aceleração {Label(choice)} não decodificou o vídeo ({reason}); tentando a próxima opção.");
+    }
+
+    public static void ReportWorking(HardwareChoice choice)
+    {
+        Rejected.TryRemove(choice, out _);
+        if (Proven.TryAdd(choice, true)) AppLog.Info($"Aceleração de vídeo em uso: {Label(choice)}.");
+    }
+
+    private static bool IsRejected(HardwareChoice choice)
+    {
+        if (!Rejected.TryGetValue(choice, out var since)) return false;
+        if (Stopwatch.GetElapsedTime(since) < RejectionTime) return true;
+        Rejected.TryRemove(choice, out _);
+        return false;
+    }
+
+    public static string Label(HardwareChoice choice)
+    {
+        var details = string.Join(", ", new[] { choice.Device, choice.LibvaDriver is null ? null : "driver " + choice.LibvaDriver }.Where(d => d is not null));
+        return BackendLabel(choice.Method) + (details.Length > 0 ? $" ({details})" : "");
+    }
+
+    /// <summary>Resumo para a tela de Opções, com o que instalar quando falta driver no Linux.</summary>
+    public static string Describe(string ffmpegPath)
+    {
+        var all = Choices(ffmpegPath);
+        if (WorkingChoices(ffmpegPath) is [var first, ..]) return "Detectado neste computador: " + Label(first) + ".";
+        if (!OperatingSystem.IsLinux()) return "Nenhuma aceleração disponível neste computador; o vídeo usa a CPU.";
+        var nodes = RenderNodes();
+        if (nodes.Count == 0) return "Nenhuma placa de vídeo com aceleração encontrada em /dev/dri; o vídeo usa a CPU.";
+        if (all.Select(c => DeviceError(ffmpegPath, c)).Any(e => e?.Contains("Permission denied", StringComparison.OrdinalIgnoreCase) == true))
+            return "Sem permissão para usar a placa de vídeo; o vídeo usa a CPU. Adicione seu usuário ao grupo render e entre de novo na sessão.";
+        return "A placa existe, mas nenhum driver VAAPI funcionou; o vídeo usa a CPU. Intel HD 2000 a 5000 (2ª a 4ª geração): instale i965-va-driver. Intel mais nova: intel-media-va-driver. AMD: mesa-va-drivers.";
+    }
+
+    /// <summary>Inicia só o dispositivo, sem vídeo. Devolve null se funcionou ou a última linha de erro.</summary>
+    public static string? DeviceError(string ffmpegPath, HardwareChoice choice) =>
+        DeviceCache.GetOrAdd((ffmpegPath, choice), static key => new Lazy<string?>(() => TestDevice(key.Path, key.Choice))).Value;
+
+    private static string? TestDevice(string ffmpegPath, HardwareChoice choice)
+    {
+        try
+        {
+            var info = new ProcessStartInfo { FileName = ffmpegPath, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+            ApplyEnvironment(info, choice);
+            var device = $"{choice.Method}=dvr" + (choice.Device is { } path ? ":" + path : "");
+            foreach (var argument in new[] { "-hide_banner", "-nostdin", "-loglevel", "error", "-init_hw_device", device, "-f", "lavfi", "-i", "nullsrc=s=16x16", "-frames:v", "1", "-f", "null", "-" })
+                info.ArgumentList.Add(argument);
+            using var process = FfmpegProcess.Start(info);
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(5000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                return "o driver não respondeu em 5 s";
+            }
+            var error = stderr.GetAwaiter().GetResult().Trim();
+            _ = stdout.GetAwaiter().GetResult();
+            if (process.ExitCode == 0) return null;
+            var summary = error.Length == 0 ? $"código {process.ExitCode}" : string.Join(" | ", error.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Take(3));
+            AppLog.Info($"Aceleração {Label(choice)} indisponível: {summary}");
+            return summary;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Não foi possível testar a aceleração {Label(choice)}.", ex);
+            return ex.Message;
+        }
+    }
+
+    internal static void ApplyEnvironment(ProcessStartInfo info, HardwareChoice? choice)
+    {
+        if (choice?.LibvaDriver is { } driver) info.Environment["LIBVA_DRIVER_NAME"] = driver;
+    }
+
+    private static List<(string Path, string Vendor)> RenderNodes()
+    {
+        try
+        {
+            if (!Directory.Exists("/dev/dri")) return [];
+            return [.. Directory.EnumerateFileSystemEntries("/dev/dri", "renderD*").Select(path => (path, Vendor(Path.GetFileName(path))))];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+
+        static string Vendor(string node)
+        {
+            try { return File.ReadAllText($"/sys/class/drm/{node}/device/vendor").Trim(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+        }
+    }
     public static string BackendLabel(string? hwaccel) => hwaccel switch
     {
         null or "" => "CPU",
         "d3d11va" => "GPU D3D11VA",
+        "dxva2" => "GPU DXVA2",
         "vaapi" => "GPU VAAPI",
         "cuda" => "GPU NVDEC",
         "qsv" => "GPU QSV",
@@ -101,10 +248,4 @@ public static class HardwareAcceleration
     }
 
     private static bool HasAnyDevice(params string[] paths) => paths.Any(p => File.Exists(p) || Directory.Exists(p));
-
-    private static bool HasDriRenderNode()
-    {
-        try { return Directory.Exists("/dev/dri") && Directory.EnumerateFileSystemEntries("/dev/dri", "renderD*").Any(); }
-        catch { return false; }
-    }
 }

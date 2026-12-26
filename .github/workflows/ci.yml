@@ -39,6 +39,9 @@ jobs:
       - name: Publicar artefato (Linux)
         if: runner.os == 'Linux'
         run: dotnet publish src/DvrNext.App/DvrNext.App.csproj -c Release -r linux-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o artifacts/linux-x64
+      - name: Publicar servidor (Linux)
+        if: runner.os == 'Linux'
+        run: bash scripts/publish-server.sh && cp dist/DvrNext-Server-*.tar.gz artifacts/
       - name: Publicar artefato (Windows)
         if: runner.os == 'Windows'
         run: dotnet publish src/DvrNext.App/DvrNext.App.csproj -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o artifacts/win-x64

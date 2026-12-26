@@ -34,7 +34,7 @@ public static class SimNextZip
                 if (entries.Count > MaxEntries) throw new ImportException("O ZIP contém arquivos demais.");
                 var xmlEntries = entries.Where(e => !e.IsDirectory && e.Name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).ToList();
                 if (xmlEntries.Count != 1)
-                    throw new ImportException("Selecione um ZIP contendo exatamente um arquivo XML de dispositivos.");
+                    throw new ImportException("Selecione um ZIP contendo exatamente um arquivo XML de equipamentos.");
                 var selected = xmlEntries[0];
                 if (selected.Size > SimNextXml.MaxXmlBytes) throw new ImportException("O XML excede o limite de 20 MB.");
                 byte[] bytes;

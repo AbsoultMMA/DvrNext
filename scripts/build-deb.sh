@@ -2,7 +2,7 @@
 # Gera dist/DvrNext-<versao>-<rid>.deb a partir da pasta publicada (requer ar/binutils).
 set -euo pipefail
 
-VERSION="${1:-0.34.0}"
+VERSION="${1:-0.52.0}"
 RID="${2:-linux-x64}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PAYLOAD="$ROOT/dist/DvrNext-$VERSION-$RID"
@@ -53,6 +53,7 @@ Architecture: $DEB_ARCH
 Maintainer: AbsoultMMA <absoultmma@users.noreply.github.com>
 Installed-Size: $INSTALLED_SIZE
 Depends: libc6, libgcc-s1, libstdc++6, libx11-6, libice6, libsm6, libfontconfig1, libfreetype6, libgl1, libglib2.0-0, zlib1g, libssl3 | libssl1.1
+Recommends: va-driver-all, libva2, libva-drm2
 Description: DvrNext - monitoramento de DVRs e câmeras IP
  Aplicativo Avalonia/.NET para visualizar DVRs e câmeras IP Dahua/Intelbras,
  com reprodução, exportação MP4 e importação de dispositivos do SIM Next.

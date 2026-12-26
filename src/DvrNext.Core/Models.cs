@@ -22,6 +22,13 @@ public sealed class DeviceDraft
     public Manufacturer Manufacturer { get; set; } = Manufacturer.Dahua;
     public List<Channel> Channels { get; set; } = [];
 
+    /// <summary>
+    /// Marca, no campo de serial, um DvrNext Server cadastrado como dispositivo. Assim o banco continua no formato do SIMNeo,
+    /// que não aceita um fabricante novo.
+    /// </summary>
+    public const string ServerMark = "DVRNEXT-SERVER";
+    public bool IsServer => Connection == ConnectionMode.Address && Serial == ServerMark;
+
     public DeviceDraft Clone() => new()
     {
         Serial = Serial,
@@ -62,7 +69,7 @@ public sealed class DeviceDraft
     public void Validate()
     {
         if (string.IsNullOrWhiteSpace(Name) || string.IsNullOrWhiteSpace(Username))
-            throw new DeviceValidationException("Informe nome e usuário do dispositivo.");
+            throw new DeviceValidationException("Informe nome e usuário do equipamento.");
         if (Address.Length == 0 || Address.Any(char.IsWhiteSpace) || Address.IndexOfAny(['/', '\\', '@', '?', '#']) >= 0)
             throw new DeviceValidationException("Informe apenas o IP ou domínio, sem URL ou espaços.");
         if (Connection == ConnectionMode.P2p && !IsSerialText(Address))

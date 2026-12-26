@@ -8,6 +8,8 @@ public interface IFilePickerService
 {
     Task<string?> PickZipAsync();
     Task<string?> PickSaveMp4Async(string suggestedName, string? currentPath);
+    Task<string?> PickFolderAsync(string? currentPath);
+    Task<string?> PickSaveDevicesAsync(string suggestedName);
     void OpenFolder(string path);
 }
 
@@ -26,6 +28,28 @@ public sealed class FilePickerService : IFilePickerService
             FileTypeFilter = [new FilePickerFileType("Arquivo ZIP do SIM Next") { Patterns = ["*.zip"] }],
         });
         return files.Count == 0 ? null : files[0].TryGetLocalPath();
+    }
+
+    public async Task<string?> PickFolderAsync(string? currentPath)
+    {
+        if (_window?.StorageProvider is not { CanPickFolder: true } provider) return null;
+        var start = !string.IsNullOrWhiteSpace(currentPath) && Directory.Exists(currentPath) ? await provider.TryGetFolderFromPathAsync(currentPath) : null;
+        var folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Pasta das gravações", AllowMultiple = false, SuggestedStartLocation = start });
+        return folders.Count == 0 ? null : folders[0].TryGetLocalPath();
+    }
+
+    public async Task<string?> PickSaveDevicesAsync(string suggestedName)
+    {
+        if (_window?.StorageProvider is not { CanSave: true } provider) return null;
+        var file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Exportar equipamentos",
+            SuggestedFileName = suggestedName,
+            DefaultExtension = "dvrnext",
+            FileTypeChoices = [new FilePickerFileType("Cadastro do DvrNext") { Patterns = ["*.dvrnext"] }],
+            ShowOverwritePrompt = true,
+        });
+        return file?.TryGetLocalPath();
     }
 
     /// <summary>Abre uma pasta no gerenciador de arquivos do sistema; usado pelo botão de registros.</summary>

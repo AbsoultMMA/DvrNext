@@ -12,7 +12,7 @@ namespace DvrNext.Media;
 /// Proxy RTSP local que reescreve o endereço do servidor para o proxy e mede os bytes RTP recebidos.
 /// Permite mostrar o bitrate real da transmissão (o FFmpeg reporta o bitrate do rawvideo de saída).
 /// </summary>
-public sealed class RtspCountingProxy : IAsyncDisposable
+public sealed class RtspCountingProxy : IVideoRelay
 {
     private readonly TcpListener _listener;
     private readonly string _upstreamHost;
@@ -171,7 +171,10 @@ public sealed class RtspCountingProxy : IAsyncDisposable
 
     private async Task PumpServerAsync(Stream server, Stream client, CancellationToken ct, int[] playing)
     {
-        var reader = new BufferedReader(server);
+        // Junta tudo o que já chegou e envia de uma vez, logo antes de esperar mais dados. Enviar pacote por pacote
+        // acordava o FFmpeg centenas de vezes por segundo em cada câmera.
+        var output = new BatchWriter(client);
+        var reader = new BufferedReader(server, output);
         var interleavedHeader = new byte[4];
         while (true)
         {
@@ -198,9 +201,9 @@ public sealed class RtspCountingProxy : IAsyncDisposable
                 interleavedHeader[3] = (byte)(length & 0xFF);
                 try
                 {
-                    await client.WriteAsync(interleavedHeader, ct).ConfigureAwait(false);
+                    await output.WriteAsync(interleavedHeader, ct).ConfigureAwait(false);
                     Count(4, playing);
-                    await reader.CopyExactlyAsync(client, length, n => Count(n, playing), ct).ConfigureAwait(false);
+                    await reader.CopyExactlyAsync(output, length, n => Count(n, playing), ct).ConfigureAwait(false);
                 }
                 catch { break; }
                 continue;
@@ -222,8 +225,8 @@ public sealed class RtspCountingProxy : IAsyncDisposable
                 newHeader = Regex.Replace(newHeader, @"(?im)^Content-Length:\s*\d+", $"Content-Length: {newBody.Length}");
             try
             {
-                await client.WriteAsync(Encoding.ASCII.GetBytes(newHeader), ct).ConfigureAwait(false);
-                if (newBody.Length > 0) await client.WriteAsync(newBody, ct).ConfigureAwait(false);
+                await output.WriteAsync(Encoding.ASCII.GetBytes(newHeader), ct).ConfigureAwait(false);
+                if (newBody.Length > 0) await output.WriteAsync(newBody, ct).ConfigureAwait(false);
             }
             catch { break; }
             if (playing[0] != 0) Count(headerBytes.Length + body.Length, playing);
@@ -258,14 +261,38 @@ public sealed class RtspCountingProxy : IAsyncDisposable
         _cts.Dispose();
     }
 
-    private sealed class BufferedReader(Stream stream)
+    /// <summary>Acumula o que vai para o FFmpeg até o leitor precisar esperar ou o buffer encher.</summary>
+    private sealed class BatchWriter(Stream stream)
     {
-        private readonly byte[] _buffer = new byte[16 * 1024];
+        private readonly byte[] _buffer = new byte[64 * 1024];
+        private int _length;
+
+        public async ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken ct)
+        {
+            if (data.Length > _buffer.Length - _length) await FlushAsync(ct).ConfigureAwait(false);
+            if (data.Length > _buffer.Length) { await stream.WriteAsync(data, ct).ConfigureAwait(false); return; }
+            data.CopyTo(_buffer.AsMemory(_length));
+            _length += data.Length;
+        }
+
+        public async ValueTask FlushAsync(CancellationToken ct)
+        {
+            if (_length == 0) return;
+            var count = _length;
+            _length = 0;
+            await stream.WriteAsync(_buffer.AsMemory(0, count), ct).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class BufferedReader(Stream stream, BatchWriter output)
+    {
+        private readonly byte[] _buffer = new byte[64 * 1024];
         private int _pos;
         private int _length;
 
         private async ValueTask<bool> FillAsync(CancellationToken ct)
         {
+            await output.FlushAsync(ct).ConfigureAwait(false);
             _pos = 0;
             _length = await stream.ReadAsync(_buffer, ct).ConfigureAwait(false);
             return _length > 0;
@@ -312,7 +339,7 @@ public sealed class RtspCountingProxy : IAsyncDisposable
             return bytes;
         }
 
-        public async Task CopyExactlyAsync(Stream destination, int count, Action<int>? onChunk, CancellationToken ct)
+        public async Task CopyExactlyAsync(BatchWriter destination, int count, Action<int>? onChunk, CancellationToken ct)
         {
             var remaining = count;
             while (remaining > 0)

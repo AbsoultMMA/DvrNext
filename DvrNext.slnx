@@ -3,6 +3,7 @@
     <Project Path="src/DvrNext.App/DvrNext.App.csproj" />
     <Project Path="src/DvrNext.Core/DvrNext.Core.csproj" />
     <Project Path="src/DvrNext.Media/DvrNext.Media.csproj" />
+    <Project Path="src/DvrNext.Server/DvrNext.Server.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/DvrNext.Tests/DvrNext.Tests.csproj" />

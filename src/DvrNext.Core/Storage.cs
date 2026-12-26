@@ -3,11 +3,12 @@ using Microsoft.Data.Sqlite;
 namespace DvrNext.Core;
 
 /// <summary>
-/// Banco local compatível com o SIMNeo 0.26.2 (esquema na versão 4, chave de preferências "preferences").
+/// Banco local. Lê o do SIMNeo 0.26.2 (esquemas 1 a 4) e o atualiza para a versão 5, que o SIMNeo não abre.
 /// A senha é protegida com DPAPI no Windows, como no aplicativo original.
 /// </summary>
 public sealed class DvrNextStore : IDisposable
 {
+    private const long CurrentVersion = 5;
     private const string SchemaV1 = """
         CREATE TABLE devices (
             id INTEGER PRIMARY KEY,
@@ -26,6 +27,27 @@ public sealed class DvrNextStore : IDisposable
             PRIMARY KEY (device_id, number)
         );
         PRAGMA user_version = 1;
+        """;
+
+    // O número identifica a câmera também nas gravações em disco. Não pode passar para outro aparelho depois de excluído.
+    private const string SchemaV5 = """
+        CREATE TABLE devices_v5 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            address TEXT NOT NULL COLLATE NOCASE,
+            port INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
+            username TEXT NOT NULL,
+            manufacturer TEXT NOT NULL CHECK (manufacturer IN ('dahua', 'jufeng')),
+            password_dpapi BLOB NOT NULL,
+            connection_mode TEXT NOT NULL DEFAULT 'address' CHECK(connection_mode IN ('address','p2p')),
+            serial TEXT,
+            UNIQUE (address, port, username, manufacturer)
+        );
+        INSERT INTO devices_v5 (id, name, address, port, username, manufacturer, password_dpapi, connection_mode, serial)
+            SELECT id, name, address, port, username, manufacturer, password_dpapi, connection_mode, serial FROM devices;
+        DROP TABLE devices;
+        ALTER TABLE devices_v5 RENAME TO devices;
+        PRAGMA user_version = 5;
         """;
 
     private readonly SqliteConnection _connection;
@@ -55,6 +77,7 @@ public sealed class DvrNextStore : IDisposable
         connection.Open();
         try
         {
+            KeepOldFormat(connection, full);
             Initialize(connection);
         }
         catch
@@ -82,17 +105,31 @@ public sealed class DvrNextStore : IDisposable
         catch { return null; }
     }
 
+    /// <summary>A mudança de formato não tem volta, e o programa anterior não abre o novo: guarda uma cópia antes.</summary>
+    private static void KeepOldFormat(SqliteConnection connection, string path)
+    {
+        var version = Convert.ToInt64(Scalar(connection, null, "PRAGMA user_version;"));
+        if (version is < 1 or >= CurrentVersion) return;
+        try { DatabaseBackup.SaveBeforeUpgrade(connection, path, version); }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException) { throw new InvalidOperationException("Não foi possível guardar uma cópia do cadastro antes de atualizar o formato. Confira o espaço em disco. " + ex.Message, ex); }
+    }
+
+    /// <summary>Procura defeitos no arquivo. Lança <see cref="DatabaseDamagedException"/>.</summary>
+    public void EnsureHealthy() { lock (_gate) DatabaseBackup.EnsureHealthy(_connection); }
+
     private static void Initialize(SqliteConnection connection)
     {
-        Execute(connection, null, "PRAGMA foreign_keys = ON;");
+        // A recriação da tabela abaixo não pode apagar os canais em cascata; o modo volta ao normal depois do commit.
+        Execute(connection, null, "PRAGMA foreign_keys = OFF;");
         Execute(connection, null, "PRAGMA busy_timeout = 3000;");
         Execute(connection, null, "PRAGMA journal_mode = WAL;");
         using var transaction = connection.BeginTransaction();
         var version = Convert.ToInt64(Scalar(connection, transaction, "PRAGMA user_version;"));
+        var originalVersion = version;
         switch (version)
         {
             case 0: Execute(connection, transaction, SchemaV1); break;
-            case >= 1 and <= 4: break;
+            case >= 1 and <= 5: break;
             default: throw new InvalidOperationException("O banco foi criado por uma versão mais recente do DvrNext.");
         }
         if (version < 2)
@@ -101,7 +138,15 @@ public sealed class DvrNextStore : IDisposable
             Execute(connection, transaction, "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); PRAGMA user_version=3;");
         if (version < 4)
             Execute(connection, transaction, "ALTER TABLE devices ADD COLUMN serial TEXT; PRAGMA user_version=4;");
+        if (version < 5)
+        {
+            Execute(connection, transaction, SchemaV5);
+            // Bancos antigos podem ter números já excluídos com gravações no disco; um banco novo começa no 1.
+            if (originalVersion > 0)
+                Execute(connection, transaction, "INSERT INTO sqlite_sequence(name, seq) SELECT 'devices', 1000000 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name='devices'); UPDATE sqlite_sequence SET seq=1000000 WHERE name='devices' AND seq<1000000;");
+        }
         transaction.Commit();
+        Execute(connection, null, "PRAGMA foreign_keys = ON;");
     }
 
     private static void Execute(SqliteConnection connection, SqliteTransaction? transaction, string sql)
@@ -269,7 +314,7 @@ public sealed class DvrNextStore : IDisposable
                 command.Parameters.AddWithValue("$id", id);
                 changed = command.ExecuteNonQuery();
             }
-            if (changed == 0) throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
+            if (changed == 0) throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
             if (device.Password.Length > 0)
             {
                 using var command = _connection.CreateCommand();
@@ -323,12 +368,15 @@ public sealed class DvrNextStore : IDisposable
             command.CommandText = "SELECT password_dpapi FROM devices WHERE id=$id";
             command.Parameters.AddWithValue("$id", id);
             var value = command.ExecuteScalar();
-            if (value is not byte[] blob) throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
+            if (value is not byte[] blob) throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
             return _protector.Unprotect(blob);
         }
     }
 
-    /// <summary>Acrescenta canais novos e preserva os nomes locais e os canais já existentes.</summary>
+    /// <summary>
+    /// Acrescenta canais novos e preserva os nomes locais e os canais já existentes. De um servidor DvrNext, retira também
+    /// as câmeras que ele deixou de liberar.
+    /// </summary>
     public void SyncChannels(long id, IReadOnlyList<Channel> channels)
     {
         lock (_gate)
@@ -354,7 +402,7 @@ public sealed class DvrNextStore : IDisposable
                     current = new Device(reader.GetInt64(0), draft);
                 }
             }
-            if (current is null) throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
+            if (current is null) throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
             var validated = current.Config.Clone();
             validated.Channels = [.. channels];
             validated.Validate();
@@ -367,6 +415,15 @@ public sealed class DvrNextStore : IDisposable
                 command.Parameters.AddWithValue("$id", id);
                 command.Parameters.AddWithValue("$number", channel.Number);
                 command.Parameters.AddWithValue("$name", channel.Name);
+                command.ExecuteNonQuery();
+            }
+            if (current.Config.IsServer)
+            {
+                using var command = _connection.CreateCommand();
+                command.Transaction = transaction;
+                // Números vindos de ushort: não há texto externo na consulta.
+                command.CommandText = $"DELETE FROM channels WHERE device_id=$id AND number NOT IN ({string.Join(',', channels.Select(c => c.Number))})";
+                command.Parameters.AddWithValue("$id", id);
                 command.ExecuteNonQuery();
             }
             transaction.Commit();

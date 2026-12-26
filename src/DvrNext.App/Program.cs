@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using DvrNext.App.Services;
 using DvrNext.Core;
+using DvrNext.Media;
 
 namespace DvrNext.App;
 
@@ -28,6 +29,7 @@ internal sealed class Program
                 return exitCode;
             }
         }
+        MediaThreads.Reserve();
         var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "";
         AppLog.Info($"DvrNext {version} iniciado (pid {Environment.ProcessId}, SO {RuntimeInformation.OSDescription}).");
         int code;

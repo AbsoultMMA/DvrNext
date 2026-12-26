@@ -5,17 +5,27 @@
              x:DataType="vm:DeviceFormViewModel"
              IsVisible="{Binding IsOpen}">
   <Grid Background="{DynamicResource DvrBackdropBrush}">
-    <Border Classes="dialog" Width="600" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
-      <StackPanel Spacing="10">
+    <Border Classes="dialog" Width="600" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <Grid RowDefinitions="Auto,*,Auto">
+      <StackPanel Spacing="4">
         <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
-        <Rectangle Classes="divider" />
+        <TextBlock Text="Não sabe o endereço ou a senha? Peça a quem instalou as câmeras." Classes="label" TextWrapping="Wrap" />
+      </StackPanel>
+      <!-- Só rola em tela baixa; a barra fica na margem da janela. -->
+      <ScrollViewer Grid.Row="1" Margin="0,16,-16,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="8" Margin="0,0,16,0">
         <Grid ColumnDefinitions="150,*">
           <TextBlock Text="Nome" Classes="label" VerticalAlignment="Center" />
-          <TextBox Grid.Column="1" Classes="field" Text="{Binding Name, Mode=TwoWay}" AutomationProperties.Name="Nome do dispositivo" />
+          <TextBox Grid.Column="1" Classes="field" Text="{Binding Name, Mode=TwoWay}" AutomationProperties.Name="Nome do equipamento" />
         </Grid>
         <Grid ColumnDefinitions="150,*">
+          <TextBlock Text="Tipo" Classes="label" VerticalAlignment="Center" />
+          <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding ManufacturerOptions}" SelectedIndex="{Binding ManufacturerIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="Tipo de equipamento" />
+        </Grid>
+        <TextBlock Text="Mostra as câmeras pelo servidor, sem abrir conexões no DVR. Use o usuário e a senha criados na página dele, em Acesso." Classes="label" TextWrapping="Wrap" IsVisible="{Binding IsServer}" />
+        <Grid ColumnDefinitions="150,*" IsVisible="{Binding ShowConnectionChoice}">
           <TextBlock Text="Conexão" Classes="label" VerticalAlignment="Center" />
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="20">
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="24">
             <CheckBox Content="IP" IsChecked="{Binding UseIp, Mode=TwoWay}" />
             <CheckBox Content="Serial" IsChecked="{Binding UseSerial, Mode=TwoWay}" />
           </StackPanel>
@@ -28,14 +38,11 @@
           <TextBlock Text="Serial (Cloud)" Classes="label" VerticalAlignment="Center" />
           <TextBox Grid.Column="1" Classes="field" Text="{Binding Serial, Mode=TwoWay}" AutomationProperties.Name="Serial" />
         </Grid>
+        <TextBlock Text="O acesso pela nuvem, por serial, ainda não conecta. Marque IP e informe o endereço do DVR na rede." TextWrapping="Wrap" Classes="label" IsVisible="{Binding ShowSerialField}" />
         <TextBlock Text="Marque IP, serial ou ambos para continuar." Foreground="{DynamicResource DvrErrorBrush}" TextWrapping="Wrap" Classes="label" IsVisible="{Binding ShowNoConnectionHint}" />
         <Grid ColumnDefinitions="150,*">
-          <TextBlock Text="Porta de serviço" Classes="label" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding PortLabel}" Classes="label" VerticalAlignment="Center" />
           <TextBox Grid.Column="1" Classes="field" Text="{Binding Port, Mode=TwoWay}" AutomationProperties.Name="Porta de serviço" />
-        </Grid>
-        <Grid ColumnDefinitions="150,*">
-          <TextBlock Text="Fabricante" Classes="label" VerticalAlignment="Center" />
-          <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding ManufacturerOptions}" SelectedIndex="{Binding ManufacturerIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" />
         </Grid>
         <Grid ColumnDefinitions="150,*">
           <TextBlock Text="Usuário" Classes="label" VerticalAlignment="Center" />
@@ -45,19 +52,22 @@
           <TextBlock Text="Senha" Classes="label" VerticalAlignment="Center" />
           <TextBox Grid.Column="1" Classes="field" Text="{Binding Password, Mode=TwoWay}" PasswordChar="●" PlaceholderText="{Binding PasswordPlaceholder}" AutomationProperties.Name="Senha" />
         </Grid>
-        <Grid ColumnDefinitions="150,*">
-          <TextBlock Text="Número de canais" Classes="label" VerticalAlignment="Center" />
-          <TextBox Grid.Column="1" Classes="field" Text="{Binding ChannelCount, Mode=TwoWay}" AutomationProperties.Name="Número de canais" />
+        <Grid ColumnDefinitions="150,*" IsVisible="{Binding IsDvr}">
+          <TextBlock Text="Quantidade de câmeras" Classes="label" VerticalAlignment="Center" />
+          <TextBox Grid.Column="1" Classes="field" Text="{Binding ChannelCount, Mode=TwoWay}" AutomationProperties.Name="Quantidade de câmeras" />
         </Grid>
         <TextBlock Text="{Binding ProbeMessage}" TextWrapping="Wrap" Classes="label" IsVisible="{Binding HasProbeMessage}" />
-        <Rectangle Classes="divider" />
-        <TextBlock Text="{Binding Owner.Status}" Classes="label" TextWrapping="Wrap" />
+      </StackPanel>
+      </ScrollViewer>
+      <StackPanel Grid.Row="2" Spacing="12" Margin="0,12,0,0">
+        <TextBlock Text="{Binding Owner.Status}" Classes="label" TextWrapping="Wrap" IsVisible="{Binding Owner.Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         <Grid ColumnDefinitions="Auto,*,Auto,Auto">
           <Button Grid.Column="0" Classes="action" Content="{Binding TestButtonText}" Command="{Binding TestCommand}" IsEnabled="{Binding CanTest}" />
           <Button Grid.Column="2" Classes="action" Content="Cancelar" Command="{Binding CancelDialogCommand}" Margin="0,0,8,0" />
-          <Button Grid.Column="3" Classes="action accent" Content="{Binding SaveButtonText}" Command="{Binding SaveCommand}" IsEnabled="{Binding CanSave}" MinWidth="92" />
+          <Button Grid.Column="3" Classes="action accent" Content="{Binding SaveButtonText}" Command="{Binding SaveCommand}" IsEnabled="{Binding CanSave}" MinWidth="96" />
         </Grid>
       </StackPanel>
+      </Grid>
     </Border>
   </Grid>
 </UserControl>

@@ -16,12 +16,15 @@ using DvrNext.Media;
 
 namespace DvrNext.Tests;
 
-public class AppFlowTests
+public partial class AppFlowTests
 {
     private sealed class NullPicker : IFilePickerService
     {
         public Task<string?> PickZipAsync() => Task.FromResult<string?>(null);
         public Task<string?> PickSaveMp4Async(string suggestedName, string? currentPath) => Task.FromResult<string?>(null);
+        public Task<string?> PickFolderAsync(string? currentPath) => Task.FromResult<string?>(null);
+        public string? SaveDevicesPath { get; set; }
+        public Task<string?> PickSaveDevicesAsync(string suggestedName) => Task.FromResult(SaveDevicesPath);
         public List<string> OpenedFolders { get; } = [];
         public void OpenFolder(string path) => OpenedFolders.Add(path);
     }
@@ -110,7 +113,7 @@ public class AppFlowTests
         public void Dispose() => UiDispatch.PostOverride = _previous;
     }
 
-    private static string CopyFakeFfmpeg(string mode)
+    internal static string CopyFakeFfmpeg(string mode)
     {
         var source = Path.Combine(AppContext.BaseDirectory, "fakeffmpeg");
         var directory = Path.Combine(Path.GetTempPath(), "dvrnext-fake-" + Guid.NewGuid().ToString("N"));
@@ -239,7 +242,7 @@ public class AppFlowTests
         Assert.Equal(2, vm.Devices.Count);
         Assert.Equal("DVR Recepção", vm.Devices[0].Name);
         Assert.Equal("Loja Centro", vm.Devices[1].Name);
-        Assert.Equal("2 dispositivos · 5 canais", vm.Total);
+        Assert.Equal("2 equipamentos · 5 câmeras", vm.Total);
         Assert.Equal(0, vm.SelectedIndex);
         Assert.Equal("DVR Recepção", vm.SelectedName);
         Assert.Equal("Intelbras / Dahua", vm.SelectedManufacturer);
@@ -247,16 +250,16 @@ public class AppFlowTests
         Assert.Equal(3, vm.Devices[0].Channels.Count);
         Assert.Equal("01   Entrada", vm.Devices[0].Channels[0].Text);
         Assert.False(vm.Busy);
-        Assert.Equal("Cadastro local pronto.", vm.Status);
+        Assert.Equal("", vm.Status);
         Assert.Equal(["DVR Recepção", "Loja Centro"], vm.Playback.DeviceNames);
         Assert.Equal(3, vm.Playback.Channels.Count);
         Assert.Equal("Entrada", vm.Playback.Channels[0].Name);
         Assert.Equal(4, vm.LayoutSize);
-        Assert.Equal("v0.34.0", vm.AppVersion);
+        Assert.Equal("v0.52.0", vm.AppVersion);
         Assert.Equal(64, vm.Slots.Count);
         Assert.True(vm.Slots[0].IsVisible); Assert.True(vm.Slots[3].IsVisible); Assert.False(vm.Slots[4].IsVisible);
         vm.Search = "loja";
-        Assert.Single(vm.Devices); Assert.Equal("Loja Centro", vm.SelectedName); Assert.Equal("2 dispositivos · 5 canais", vm.Total);
+        Assert.Single(vm.Devices); Assert.Equal("Loja Centro", vm.SelectedName); Assert.Equal("2 equipamentos · 5 câmeras", vm.Total);
         vm.Search = "inexistente";
         Assert.Empty(vm.Devices); Assert.Equal(-1, vm.SelectedIndex); Assert.Null(vm.SelectedRow); Assert.True(vm.HasNoDevices);
         vm.Search = "";
@@ -270,8 +273,8 @@ public class AppFlowTests
         await using var vm = await LoadedVmAsync(db);
         vm.NewDeviceCommand.Execute(null);
         var form = vm.DeviceDialog;
-        Assert.True(form.IsOpen); Assert.Equal("Novo dispositivo", form.Title);
-        Assert.False(form.ShowIpField); Assert.True(form.ShowSerialField); Assert.Equal("Canal 01", "Canal 01");
+        Assert.True(form.IsOpen); Assert.Equal("Adicionar DVR ou câmera", form.Title);
+        Assert.True(form.ShowIpField); Assert.False(form.ShowSerialField); Assert.False(form.ShowConnectionChoice); Assert.Equal("Canal 01", "Canal 01");
         form.Name = "DVR Teste"; form.UseIp = true; form.UseSerial = false; form.Address = "192.0.2.50"; form.Username = "admin"; form.Password = "segredo"; form.ChannelCount = "3";
         Assert.True(form.ShowIpField); Assert.False(form.ShowSerialField);
         await form.SaveCommand.ExecuteAsync(null);
@@ -281,12 +284,12 @@ public class AppFlowTests
         Assert.Equal("192.0.2.50:37777", vm.SelectedRow!.Endpoint);
         Assert.Equal(3, vm.SelectedRow.Channels.Count);
         Assert.Equal(["Canal 01", "Canal 02", "Canal 03"], vm.SelectedRow.Device.Config.Channels.Select(c => c.Name));
-        Assert.Equal("1 dispositivo(s) salvo(s).", vm.Status);
+        Assert.Equal("1 equipamento salvo.", vm.Status);
         using (var store = DvrNextStore.Open(db)) { var d = store.List().Single(); Assert.Equal("segredo", store.Password(d.Id)); Assert.Equal(3, d.Config.Channels.Count); }
 
         vm.SelectedIndex = 0;
         vm.EditSelectedCommand.Execute(null);
-        Assert.True(form.IsOpen); Assert.True(form.IsEditing); Assert.Equal("Editar dispositivo", form.Title);
+        Assert.True(form.IsOpen); Assert.True(form.IsEditing); Assert.Equal("Editar DVR ou câmera", form.Title);
         Assert.Equal("Vazio mantém a senha atual", form.PasswordPlaceholder);
         Assert.Equal("", form.Password); Assert.Equal("192.0.2.50", form.Address); Assert.True(form.UseIp); Assert.False(form.UseSerial);
         form.Name = "DVR Editado"; form.ChannelCount = "2";
@@ -302,16 +305,42 @@ public class AppFlowTests
         Assert.True(form.IsOpen); Assert.Contains("IP ou domínio", vm.Status);
         form.Address = "192.0.2.9"; form.Port = "0";
         await form.SaveCommand.ExecuteAsync(null);
-        Assert.True(form.IsOpen); Assert.Equal("Confira a porta (1–65535) e o número de canais (1–1024).", vm.Status);
+        Assert.True(form.IsOpen); Assert.Equal("Confira a porta (1–65535) e a quantidade de câmeras (1–1024).", vm.Status);
         form.Port = "37777"; form.ChannelCount = "0";
         await form.SaveCommand.ExecuteAsync(null);
-        Assert.Equal("Confira a porta (1–65535) e o número de canais (1–1024).", vm.Status);
+        Assert.Equal("Confira a porta (1–65535) e a quantidade de câmeras (1–1024).", vm.Status);
         form.ChannelCount = "2"; form.UseIp = false; form.UseSerial = true; form.Serial = "serial-abc"; form.Name = "Somente Serial"; form.Password = "pw";
         await form.SaveCommand.ExecuteAsync(null);
         Assert.False(form.IsOpen);
         var serial = vm.Devices.Single(d => d.Name == "Somente Serial");
         Assert.Equal(ConnectionMode.P2p, serial.Device.Config.Connection); Assert.Equal("SERIAL-ABC", serial.Device.Config.Address); Assert.Null(serial.Device.Config.Serial);
+        vm.OnDeviceRowDoubleClicked(serial);
+        Assert.True(form.ShowConnectionChoice); Assert.True(form.ShowSerialField); Assert.Equal("SERIAL-ABC", form.Serial);
+        form.Cancel();
         Assert.Equal(2, vm.Devices.Count);
+    }
+
+    [Fact]
+    public async Task Device_form_changes_suggested_port_by_manufacturer_and_keeps_custom_port()
+    {
+        var db = TempDb();
+        await using var vm = await LoadedVmAsync(db);
+        vm.NewDeviceCommand.Execute(null);
+        var form = vm.DeviceDialog;
+        Assert.Equal("37777", form.Port);
+        form.ManufacturerIndex = 1;
+        Assert.Equal("34567", form.Port);
+        form.ManufacturerIndex = 2;
+        Assert.Equal("8080", form.Port);
+        form.ManufacturerIndex = 0;
+        Assert.Equal("37777", form.Port);
+        form.ManufacturerIndex = 1;
+        form.Port = "45678";
+        form.ManufacturerIndex = 0;
+        Assert.Equal("45678", form.Port);
+        form.ManufacturerIndex = 2;
+        Assert.Equal("45678", form.Port);
+        form.Cancel();
     }
 
     [Fact]
@@ -340,7 +369,7 @@ public class AppFlowTests
         vm.ImportDialog.Password = "teste";
         await vm.ImportCommand.ExecuteAsync(null);
         Assert.Single(vm.Devices); Assert.Equal("Importado", vm.SelectedName); Assert.False(vm.ImportDialog.IsOpen);
-        Assert.Equal("1 dispositivo(s) salvo(s).", vm.Status);
+        Assert.Equal("1 equipamento salvo.", vm.Status);
         Assert.Equal("Portão", vm.Playback.Channels.Single().Name);
         using (var store = DvrNextStore.Open(db)) { var d = store.List().Single(); Assert.Equal("camera-sintetica", store.Password(d.Id)); Assert.Equal("Portão", d.Config.Channels.Single().Name); }
         vm.ImportDialog.Open(zipPath); vm.ImportDialog.Password = "teste";
@@ -358,8 +387,8 @@ public class AppFlowTests
             vm.ChooseLayoutCommand.Execute(8);
             Assert.Equal(8, vm.LayoutIndex); Assert.Equal(6, vm.LayoutSize); Assert.True(vm.LayoutPresets[8].IsSelected); Assert.Equal(8, vm.CurrentLayout.Index);
             Assert.All(vm.Slots.Take(6), s => Assert.True(s.IsVisible)); Assert.All(vm.Slots.Skip(6), s => Assert.False(s.IsVisible));
-            vm.SelectSlot(4); vm.ToggleExpandCommand.Execute(null);
-            Assert.True(vm.TileExpanded); Assert.Equal("Mosaico", vm.ExpandButtonText);
+            vm.SelectSlot(4); vm.TileExpanded = true;
+            Assert.True(vm.TileExpanded); Assert.Equal("Ver todas", vm.ExpandButtonText);
             Assert.True(vm.Slots[4].IsVisible); Assert.False(vm.Slots[0].IsVisible); Assert.False(vm.Slots[5].IsVisible); Assert.True(vm.Slots[4].IsSelected);
             vm.SelectSlot(2);
             Assert.True(vm.Slots[2].IsVisible); Assert.False(vm.Slots[4].IsVisible);
@@ -367,13 +396,13 @@ public class AppFlowTests
             Assert.Equal(1, vm.LayoutSize); Assert.Equal(0, vm.SelectedSlot); Assert.False(vm.TileExpanded);
             vm.ChooseLayoutCommand.Execute(13);
             Assert.Equal(4, vm.LayoutSize); Assert.Equal(13, vm.LayoutIndex);
-            vm.ChooseLayoutCommand.Execute(8); vm.SelectSlot(2); vm.ToggleExpandCommand.Execute(null);
+            vm.ChooseLayoutCommand.Execute(8); vm.SelectSlot(2); vm.TileExpanded = true;
             vm.GlobalQualityIndex = 1;
             vm.OptionRestore = false; vm.OptionGpu = false;
             vm.PanelWidth = 360;
             if (!OperatingSystem.IsWindows()) vm.OptionStartup = vm.StartupSupported;
             vm.SaveOptionsCommand.Execute(null);
-            Assert.Equal("Opções salvas. A visualização atual será lembrada ao fechar.", vm.OptionsMessage);
+            Assert.Equal("Ajustes salvos. As câmeras abertas serão lembradas ao fechar.", vm.OptionsMessage);
             using var store = DvrNextStore.Open(db);
             var saved = Preferences.Parse(store.GetSetting("preferences"));
             Assert.False(saved.Restore); Assert.False(saved.Gpu);
@@ -411,9 +440,10 @@ public class AppFlowTests
         var db = TempDb();
         await using (var vm = await LoadedVmAsync(db))
         {
-            Assert.Equal(["SD", "HD", "HD+", "Auto"], vm.QualityOptions);
+            Assert.Equal(["Economia (SD)", "Boa (HD)", "Máxima (HD+)", "Automática"], vm.QualityOptions);
             vm.UpdateLiveSummary(true);
-            Assert.Equal("Nenhum canal ao vivo", vm.LiveSummary);
+            Assert.Equal("Nenhuma câmera ao vivo", vm.LiveSummary);
+            Assert.True(vm.ShowStartCard); Assert.True(vm.ShowStatusBar);
             vm.GlobalQualityIndex = 2; // HD+
             vm.SaveOptionsCommand.Execute(null);
             using (var store = DvrNextStore.Open(db))
@@ -447,10 +477,10 @@ public class AppFlowTests
         var db = TempDb();
         await using (var vm = await LoadedVmAsync(db))
         {
-            Assert.True(vm.IsPanelVisible); Assert.Equal("◧", vm.PanelToggleGlyph);
+            Assert.True(vm.IsPanelVisible);
             Assert.Equal(224, vm.PanelWidth);
             vm.TogglePanelCommand.Execute(null);
-            Assert.False(vm.IsPanelVisible); Assert.Equal("◨", vm.PanelToggleGlyph);
+            Assert.False(vm.IsPanelVisible);
             vm.TogglePanelCommand.Execute(null);
             Assert.True(vm.IsPanelVisible);
 
@@ -568,9 +598,10 @@ public class AppFlowTests
             slot.Attach(new Binding(vm.Devices[0].Device.Id, 0, "Entrada"));
             Assert.True(slot.ShowCameraTitle);
             vm.OptionShowCameraName = false;
+            Assert.True(slot.ShowCameraTitle); // nada muda até salvar
+            vm.SaveOptionsCommand.Execute(null);
             Assert.False(slot.ShowCameraTitle);
             Assert.All(vm.Slots, s => Assert.False(s.ShowCameraName));
-            vm.SaveOptionsCommand.Execute(null);
             using (var store = DvrNextStore.Open(db))
                 Assert.False(Preferences.Parse(store.GetSetting("preferences")).View.ShowCameraName);
             vm.Shutdown();
@@ -580,11 +611,57 @@ public class AppFlowTests
             Assert.False(vm.OptionShowCameraName);
             Assert.All(vm.Slots, s => Assert.False(s.ShowCameraName));
             vm.OptionShowCameraName = true;
-            Assert.True(vm.Slots[0].ShowCameraName);
             vm.Shutdown();
         }
         using (var store = DvrNextStore.Open(db))
-            Assert.True(Preferences.Parse(store.GetSetting("preferences")).View.ShowCameraName);
+            Assert.False(Preferences.Parse(store.GetSetting("preferences")).View.ShowCameraName); // fechou sem salvar
+    }
+
+    [Fact]
+    public async Task Shortcut_list_behaves_like_the_other_dialogs()
+    {
+        using var inlineUi = new InlineUi();
+        var db = TempDb();
+        Seed(db, ("DVR A", "192.0.2.10", "pw", ["Entrada"]));
+        await using var vm = await LoadedVmAsync(db);
+        vm.OpenShortcutsCommand.Execute(null);
+        Assert.True(vm.IsShortcutsOpen); Assert.True(vm.HasModalDialog);
+        Assert.False(vm.HandlePhotoShortcut());
+        // Em tela cheia, o Esc fecha a lista primeiro e só depois volta à janela.
+        vm.IsTvMode = true;
+        Assert.True(vm.HandleEscape());
+        Assert.False(vm.IsShortcutsOpen); Assert.True(vm.IsTvMode);
+        vm.DeleteDialogOpen = true;
+        vm.OpenShortcutsCommand.Execute(null);
+        Assert.False(vm.IsShortcutsOpen);
+    }
+
+    [Fact]
+    public async Task Changed_options_are_announced_until_saved_or_undone()
+    {
+        using var inlineUi = new InlineUi();
+        var db = TempDb();
+        Seed(db, ("DVR A", "192.0.2.10", "pw", ["Entrada"]));
+        await using var vm = await LoadedVmAsync(db);
+        vm.ShowOptionsCommand.Execute(null);
+        Assert.False(vm.HasUnsavedOptions);
+        vm.ShowViewCommand.Execute(null);
+        Assert.False(vm.IsPhotoMessageVisible);
+
+        vm.ShowOptionsCommand.Execute(null);
+        vm.OptionPreventSleep = false; vm.OptionThemeIndex = 2;
+        Assert.True(vm.HasUnsavedOptions);
+        Assert.Contains("ainda não foram salvas", vm.OptionsNotice);
+        vm.ResetOptionsCommand.Execute(null);
+        Assert.False(vm.HasUnsavedOptions); Assert.True(vm.OptionPreventSleep); Assert.Equal(0, vm.OptionThemeIndex);
+
+        vm.OptionPreventSleep = false;
+        vm.ShowViewCommand.Execute(null);
+        Assert.True(vm.IsPhotoMessageVisible); Assert.Equal("Salvar agora", vm.ToastActionText);
+        vm.RunToastActionCommand.Execute(null);
+        Assert.False(vm.HasUnsavedOptions); Assert.Equal("Ajustes salvos.", vm.PhotoMessage); Assert.Equal("", vm.ToastActionText);
+        using var store = DvrNextStore.Open(db);
+        Assert.False(Preferences.Parse(store.GetSetting("preferences")).PreventSleep);
     }
 
     [Fact]
@@ -595,7 +672,7 @@ public class AppFlowTests
         await using var vm = await LoadedVmAsync(db);
         var device = vm.Devices[0].Device;
         Assert.Equal("Livre", vm.SelectedStreamState);
-        Assert.Equal("Posição 1 · sem canal", vm.SelectedStreamTitle);
+        Assert.Equal("Posição 1 · sem câmera", vm.SelectedStreamTitle);
         Assert.False(vm.IsSelectedStreamLive);
         vm.AssignSlot(device, 0, 0);
         vm.AssignSlot(device, 1, 1);
@@ -606,9 +683,13 @@ public class AppFlowTests
         Assert.Equal("Conectando", vm.SelectedStreamState);
         Assert.False(vm.IsSelectedStreamLive);
         Assert.Equal("Conectando…", vm.SelectedStreamTechnical);
+        Assert.False(vm.ShowStartCard);
+        Assert.Equal("192.0.2.10:37777", vm.StatusFields.Single(f => f.Label == "DVR").Value);
+        Assert.Equal("1", vm.StatusFields.Single(f => f.Label == "CANAL").Value);
+        Assert.Equal("Conectando…", vm.StatusFields.Single(f => f.Label == "SITUAÇÃO").Value);
 
         vm.SwapSlots(0, 0); vm.SwapSlots(-1, 1); vm.SwapSlots(0, 64); vm.SwapSlots(3, 4);
-        Assert.Equal("Cadastro local pronto.", vm.Status);
+        Assert.Equal("", vm.Status);
         Assert.Equal("DVR A · Entrada", vm.Slots[0].Title);
 
         vm.SwapSlots(0, 1);
@@ -625,6 +706,389 @@ public class AppFlowTests
     }
 
     [Fact]
+    public async Task Saved_views_store_only_the_visible_cameras_and_open_again_after_restart()
+    {
+        var db = TempDb();
+        Seed(db, ("DVR A", "192.0.2.10", "pw", ["Entrada", "Garagem", "Pátio", "Recepção", "Corredor"]));
+        await using (var vm = await LoadedVmAsync(db))
+        {
+            var device = vm.Devices[0].Device;
+            vm.SaveCurrentViewCommand.Execute(null);
+            Assert.Equal("Digite um nome para a tela.", vm.ViewsMessage);
+            vm.NewViewName = "Caixas";
+            vm.SaveCurrentViewCommand.Execute(null);
+            Assert.Equal("Abra pelo menos uma câmera antes de salvar.", vm.ViewsMessage);
+            for (ushort i = 0; i < 4; i++) vm.AssignSlot(device, i, i);
+            vm.ChooseLayoutCommand.Execute(0);
+            vm.SaveCurrentViewCommand.Execute(null);
+            Assert.Equal("1 câmera", Assert.Single(vm.SavedViews).Detail);
+            vm.ChooseLayoutCommand.Execute(1);
+            vm.NewViewName = "Todas"; vm.SaveCurrentViewCommand.Execute(null);
+            vm.NewViewName = "todas"; vm.SaveCurrentViewCommand.Execute(null); // mesmo nome atualiza
+            Assert.Equal(["Caixas", "Todas"], vm.SavedViews.Select(v => v.Name));
+            // As opções gerais não podem apagar as telas.
+            vm.SaveOptionsCommand.Execute(null);
+            vm.Shutdown();
+        }
+        await using var again = await LoadedVmAsync(db);
+        Assert.Equal(0, again.ActiveVideos);
+        again.OpenViewsCommand.Execute(null);
+        again.SavedViews[1].OpenCommand.Execute(null);
+        Assert.False(again.IsViewsOpen);
+        Assert.Equal(4, again.LayoutSize);
+        Assert.Equal(["DVR A · Entrada", "DVR A · Garagem", "DVR A · Pátio", "DVR A · Recepção"], again.Slots.Take(4).Select(s => s.Title));
+        again.SavedViews[0].OpenCommand.Execute(null);
+        Assert.Equal(1, again.LayoutSize);
+        Assert.Equal(1, again.Slots.Count(s => s.IsAssigned));
+        again.SavedViews[0].DeleteCommand.Execute(null);
+        Assert.Equal(2, again.SavedViews.Count); // o primeiro clique só pergunta
+        again.SavedViews[0].DeleteCommand.Execute(null);
+        Assert.Equal("Todas", Assert.Single(again.SavedViews).Name);
+    }
+
+    [Fact]
+    public async Task Rotation_walks_all_cameras_pauses_when_needed_and_gives_the_old_screen_back()
+    {
+        var db = TempDb();
+        Seed(db, ("DVR A", "192.0.2.10", "pw", ["C1", "C2", "C3", "C4", "C5", "C6"]));
+        await using var vm = await LoadedVmAsync(db);
+        var device = vm.Devices[0].Device;
+        string[] Shown() => [.. vm.Slots.Take(4).Select(s => s.Title.Replace("DVR A · ", "")).Order()];
+        ushort[] mine = [5, 1, 4, 0];
+        for (var i = 0; i < 4; i++) vm.AssignSlot(device, mine[i], i);
+        vm.ToggleRotationCommand.Execute(null);
+        Assert.True(vm.IsRotating);
+        Assert.Equal(["C1", "C2", "C3", "C4"], Shown());
+        vm.RotateNext();
+        Assert.Equal(["C3", "C4", "C5", "C6"], Shown());
+        vm.RotateNext();
+        Assert.Equal(["C1", "C2", "C3", "C4"], Shown());
+
+        Assert.False(vm.IsRotationPaused);
+        vm.TileExpanded = true; Assert.True(vm.IsRotationPaused);
+        vm.TileExpanded = false; vm.OpenViewsCommand.Execute(null); Assert.True(vm.IsRotationPaused);
+        vm.CloseViewsCommand.Execute(null); vm.ShowPlaybackCommand.Execute(null); Assert.True(vm.IsRotationPaused);
+        vm.ShowViewCommand.Execute(null); Assert.False(vm.IsRotationPaused);
+
+        // Ao salvar durante o rodízio, fica guardada a tela da pessoa.
+        vm.SaveOptionsCommand.Execute(null);
+        using (var store = DvrNextStore.Open(db))
+            Assert.Equal(mine, Preferences.Parse(store.GetSetting("preferences")).View.Slots.Take(4).Select(s => s!.Channel));
+
+        vm.ToggleRotationCommand.Execute(null);
+        Assert.False(vm.IsRotating);
+        Assert.Equal(["DVR A · C6", "DVR A · C2", "DVR A · C5", "DVR A · C1"], vm.Slots.Take(4).Select(s => s.Title));
+
+        // Escolher uma câmera na lista encerra o rodízio e mantém a escolha.
+        vm.ToggleRotationCommand.Execute(null);
+        vm.SelectSlot(0);
+        vm.OnSidebarChannelClicked(vm.Devices[0], vm.Devices[0].Channels[4]);
+        Assert.False(vm.IsRotating);
+        Assert.Equal("DVR A · C5", vm.Slots[0].Title);
+    }
+
+    [Fact]
+    public async Task Second_screen_follows_the_monitor_is_remembered_and_keeps_live_video_while_minimized()
+    {
+        using var inlineUi = new InlineUi();
+        var db = TempDb();
+        Seed(db, ("DVR A", "192.0.2.10", "pw", ["C1", "C2"]));
+        await using (var vm = NewVmWithPolicy(db, new FakeChannelProbe(), new LiveStreamPolicy { MinimizedSuspendAfter = TimeSpan.FromMilliseconds(50) }))
+        {
+            await vm.InitializeAsync();
+            vm.SetScreenCount(1);
+            vm.ToggleSecondScreenCommand.Execute(null);
+            Assert.False(vm.HasSecondScreen); Assert.False(vm.IsSecondScreenOpen);
+            vm.SetScreenCount(2); // monitor ligado com o app aberto
+            Assert.True(vm.HasSecondScreen); Assert.False(vm.IsSecondScreenOpen);
+            Assert.Contains("Segundo monitor encontrado", vm.PhotoMessage);
+            vm.ToggleSecondScreenCommand.Execute(null);
+            Assert.True(vm.IsSecondScreenOpen);
+
+            vm.ShowPlaybackCommand.Execute(null);
+            Assert.False(vm.ShouldDrawLive); Assert.True(vm.IsLiveShown); Assert.False(vm.IsRotationPaused);
+            vm.SetWindowMinimized(true);
+            await Task.Delay(300);
+            Assert.False(vm.IsLiveSuspended);
+            vm.SetScreenCount(1); // monitor desligado
+            Assert.False(vm.IsSecondScreenOpen);
+            await PumpUntilAsync(() => vm.IsLiveSuspended, 5000);
+            vm.SetScreenCount(2); // religado: volta sozinho
+            Assert.True(vm.IsSecondScreenOpen); Assert.False(vm.IsLiveSuspended);
+            vm.SetInTray(true); Assert.False(vm.IsSecondScreenOpen);
+            vm.SetInTray(false); Assert.True(vm.IsSecondScreenOpen);
+        }
+        await using (var again = NewVm(db, skipRestore: false))
+        {
+            again.SetScreenCount(2);
+            await again.InitializeAsync();
+            Assert.True(again.IsSecondScreenOpen);
+            again.CloseSecondScreen();
+        }
+        await using var last = NewVm(db, skipRestore: false);
+        last.SetScreenCount(2);
+        await last.InitializeAsync();
+        Assert.False(last.IsSecondScreenOpen);
+    }
+
+    [Fact]
+    public async Task Videos_nobody_sees_stop_after_a_while_and_come_back_when_shown()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        var names = new[] { "Entrada", "Garagem" };
+        dvr.Channels = names.Select((name, index) => new Channel((ushort)index, name)).ToList();
+        using var fake = new FakeFfmpegEnvironment("live");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", names);
+        var policy = new LiveStreamPolicy { HiddenSuspendAfter = TimeSpan.FromMilliseconds(200) };
+        await using var vm = NewVmWithPolicy(db, WorkingProbeForFourChannels(), policy);
+        await vm.InitializeAsync();
+        var device = vm.Devices[0].Device;
+        vm.AssignSlot(device, 0, 0); vm.AssignSlot(device, 1, 1);
+        await PumpUntilAsync(() => vm.Slots.Take(2).All(s => s.IsPlaying), 12000);
+
+        // Ampliar uma câmera para só as outras.
+        vm.SelectSlot(0); vm.TileExpanded = true;
+        await PumpUntilAsync(() => !vm.Slots[1].IsStreaming, 5000);
+        Assert.True(vm.Slots[0].IsPlaying); Assert.True(vm.Slots[1].IsAssigned); Assert.False(vm.IsLiveSuspended);
+        vm.TileExpanded = false;
+        Assert.True(vm.Slots[1].IsStreaming);
+        await PumpUntilAsync(() => vm.Slots[1].IsPlaying, 12000);
+
+        // Uma passada rápida por outra página não derruba nada.
+        var before = ReadLiveStarts(fake.Directory).Count;
+        vm.ShowOptionsCommand.Execute(null); vm.ShowViewCommand.Execute(null);
+        await Task.Delay(400);
+        Assert.Equal(before, ReadLiveStarts(fake.Directory).Count);
+
+        vm.ShowPlaybackCommand.Execute(null);
+        await PumpUntilAsync(() => vm.IsLiveSuspended && vm.Slots.All(s => !s.IsStreaming), 5000);
+        vm.ShowViewCommand.Execute(null);
+        await PumpUntilAsync(() => vm.Slots.Take(2).All(s => s.IsPlaying), 12000);
+        // No segundo monitor continuam aparecendo.
+        vm.SetScreenCount(2); vm.ToggleSecondScreenCommand.Execute(null);
+        vm.ShowPlaybackCommand.Execute(null);
+        await Task.Delay(500);
+        Assert.All(vm.Slots.Take(2), s => Assert.True(s.IsPlaying));
+        vm.CloseSecondScreen();
+    }
+
+    [Fact]
+    public async Task Changing_the_wanted_video_swaps_processes_without_losing_the_picture()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = [new Channel(0, "Entrada")];
+        using var fake = new FakeFfmpegEnvironment("live");
+        var (device, manager) = await StartLocalLiveManagerAsync(dvr);
+        await using var _ = manager;
+        var policy = new LiveStreamPolicy { ShrinkAfter = TimeSpan.FromMilliseconds(100), GrowAfter = TimeSpan.FromMilliseconds(100) };
+        using var slot = NewLocalLiveSlot(manager, () => Environment.GetEnvironmentVariable("DVRNEXT_FFMPEG")!, policy);
+        slot.Start(device, new DvrNext.Core.Binding(device.Id, 0, "Entrada"), QualityMode.Hd, 1);
+        await PumpUntilAsync(() => slot.IsPlaying, 12000);
+        var first = ReadLiveStarts(fake.Directory).Single().Pid;
+        var lost = false;
+        slot.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(slot.IsPlaying) && !slot.IsPlaying) lost = true; };
+
+        // O vídeo de teste é pequeno: só mudar o tamanho não muda a imagem e não reabre nada.
+        slot.SetTarget(new LiveTarget(640, 360));
+        await Task.Delay(500);
+        Assert.Single(ReadLiveStarts(fake.Directory));
+
+        slot.SetTarget(new LiveTarget(320, 180, 6, Substream: true));
+        await PumpUntilAsync(() => ReadLiveStarts(fake.Directory).Count == 2 && !IsProcessAlive(first), 12000);
+        await PumpUntilAsync(() => slot.QualityLabel == "SD (modo leve)", 5000);
+        Assert.False(lost); Assert.True(slot.IsPlaying); Assert.Equal(0, slot.Drops);
+        slot.SetTarget(LiveTarget.Full);
+        await PumpUntilAsync(() => slot.QualityLabel == "HD", 12000);
+        Assert.False(lost);
+        slot.Stop();
+        await PumpUntilAsync(() => ReadLiveStarts(fake.Directory).All(s => !IsProcessAlive(s.Pid)), 8000);
+    }
+
+    [Fact]
+    public async Task Lite_mode_makes_only_small_tiles_lighter_and_is_remembered()
+    {
+        var db = TempDb();
+        Seed(db, ("DVR A", "192.0.2.10", "pw", ["C1"]));
+        await using (var vm = await LoadedVmAsync(db))
+        {
+            vm.SetLiveArea(1920, 1080);
+            Assert.Equal(new LiveTarget(960, 540), vm.Slots[0].Target);
+            vm.ChooseLayoutCommand.Execute(3);
+            Assert.Equal(new LiveTarget(640, 360), vm.Slots[0].Target);
+            for (var s = 0; s <= 20; s += 5) vm.ApplyLoad(95, TimeSpan.FromSeconds(s));
+            Assert.Equal(1, vm.LiteLevel);
+            Assert.Equal(new LiveTarget(480, 270, 12), vm.Slots[0].Target);
+            for (var s = 25; s <= 40; s += 5) vm.ApplyLoad(95, TimeSpan.FromSeconds(s));
+            Assert.Equal(new LiveTarget(480, 270, 6, Substream: true), vm.Slots[0].Target);
+            vm.SelectSlot(1); vm.TileExpanded = true;
+            Assert.Equal(LiveTarget.Full, vm.Slots[1].Target);
+            vm.TileExpanded = false;
+            vm.Slots[2].Zoom = 2;
+            Assert.Equal(LiveTarget.Full, vm.Slots[2].Target);
+            vm.OptionLiteModeIndex = 2; vm.SaveOptionsCommand.Execute(null);
+            Assert.Equal(0, vm.LiteLevel); Assert.Equal(new LiveTarget(640, 360), vm.Slots[0].Target);
+            vm.OptionLiteModeIndex = 1; vm.SaveOptionsCommand.Execute(null);
+            Assert.Equal(1, vm.LiteLevel);
+            vm.Shutdown();
+        }
+        await using var again = await LoadedVmAsync(db);
+        Assert.Equal(1, again.OptionLiteModeIndex); Assert.Equal(1, again.LiteLevel);
+    }
+
+    [Fact]
+    public async Task Saved_processor_choice_is_used_from_the_first_picture()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = [new Channel(0, "Entrada")];
+        using var fake = new FakeFfmpegEnvironment("live");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada");
+        using (var store = DvrNextStore.Open(db)) store.SetSetting("small_video", "1;qualquer placa;1=cpu");
+        await using var vm = NewVm(db, WorkingProbeForFourChannels());
+        await vm.InitializeAsync();
+        Assert.All(vm.Slots, s => Assert.True(s.Target.SmallOnCpu));
+        vm.AssignSlot(vm.Devices[0].Device, 0, 0);
+        await PumpUntilAsync(() => vm.Slots[0].IsPlaying, 12000);
+        Assert.Equal("CPU", vm.Slots[0].Backend);
+        // Outra placa: a medição guardada não vale mais e a câmera volta para a placa.
+        await vm.ChooseSmallVideoDecoderAsync(TimeSpan.Zero);
+        Assert.False(vm.Slots[0].Target.SmallOnCpu);
+    }
+
+    [Fact]
+    public async Task Compact_video_starts_after_the_card_is_checked_and_is_remembered()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = [new Channel(0, "Entrada")];
+        using var fake = new FakeFfmpegEnvironment("live");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada");
+        await using (var vm = NewVm(db, WorkingProbeForFourChannels()))
+        {
+            await vm.InitializeAsync();
+            Assert.False(vm.Slots[0].Target.Compact);
+            vm.SetRenderer("placa que erra as cores", false);
+            Assert.False(vm.Slots[0].Target.Compact);
+            vm.SetRenderer("Mesa Intel", true);
+            Assert.True(vm.Slots[0].Target.Compact);
+            vm.Shutdown();
+        }
+        await using var again = NewVm(db, WorkingProbeForFourChannels());
+        await again.InitializeAsync();
+        var slot = again.Slots[0];
+        Assert.True(slot.Target.Compact); Assert.True(again.Playback.CompactFrames);
+        again.AssignSlot(again.Devices[0].Device, 0, 0);
+        await PumpUntilAsync(() => slot.PullFrame() && slot.IsPlaying, 12000);
+        Assert.IsType<DvrNext.App.Services.Nv12Image>(slot.Bitmap);
+        var photo = slot.CapturePhoto();
+        Assert.Equal((64, 64, 64 * 64 * 4), (photo!.Width, photo.Height, photo.Pixels.Length));
+        // Sem placa na próxima vez: volta ao formato comum.
+        again.SetRenderer(null, false);
+        Assert.False(slot.Target.Compact);
+    }
+
+    [Fact]
+    public async Task Camera_on_screen_is_not_opened_again_just_to_be_tested()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = [new Channel(0, "Entrada"), new Channel(1, "Garagem")];
+        using var fake = new FakeFfmpegEnvironment("live");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada", "Garagem");
+        var probe = WorkingProbeForFourChannels();
+        await using var vm = NewVm(db, probe);
+        await vm.InitializeAsync();
+        vm.AssignSlot(vm.Devices[0].Device, 0, 0);
+        await PumpUntilAsync(() => vm.Slots[0].IsPlaying, 15000);
+        await PumpUntilAsync(() => !vm.IsSelectedDeviceScanning, 15000);
+        lock (probe.Probed) probe.Probed.Clear();
+        vm.ScanChannelsCommand.Execute(null);
+        await PumpUntilAsync(() => { lock (probe.Probed) return probe.Probed.Count > 0 && !vm.IsSelectedDeviceScanning; }, 15000);
+        lock (probe.Probed) Assert.Equal([(ushort)1], probe.Probed);
+        Assert.Contains("2 de 2", vm.Status);
+    }
+
+    [Fact]
+    public async Task Light_mode_draws_the_mosaic_less_often_but_not_an_enlarged_camera()
+    {
+        using var inlineUi = new InlineUi();
+        await using var vm = await LoadedVmAsync(TempDb());
+        Assert.Equal(40, vm.DrawInterval.TotalMilliseconds);
+        vm.OptionLiteModeIndex = 1;
+        vm.SaveOptionsCommand.Execute(null);
+        Assert.Equal(80, vm.DrawInterval.TotalMilliseconds);
+        vm.TileExpanded = true;
+        Assert.Equal(40, vm.DrawInterval.TotalMilliseconds);
+    }
+
+    [Fact]
+    public async Task H265_without_acceleration_explains_what_to_do()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = [new Channel(0, "Entrada")];
+        using var fake = new FakeFfmpegEnvironment("hevc");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada");
+        await using var vm = NewVm(db, WorkingProbeForFourChannels());
+        await vm.InitializeAsync();
+        vm.AssignSlot(vm.Devices[0].Device, 0, 0);
+        await PumpUntilAsync(() => vm.Slots[0].IsPlaying, 12000);
+        Assert.Contains("H.265", vm.PhotoMessage);
+        vm.UpdateLiveSummary(true);
+        Assert.True(vm.Slots[0].IsHeavyCodec);
+        Assert.Contains("mude o vídeo secundário para H.264", vm.SelectedCameraHint);
+    }
+
+    [Fact]
+    public async Task Rotation_explains_when_there_is_nothing_to_rotate_and_resumes_after_restart()
+    {
+        var db = TempDb();
+        Seed(db, ("DVR A", "192.0.2.10", "pw", ["C1", "C2", "C3", "C4", "C5", "C6"]));
+        await using (var vm = await LoadedVmAsync(db))
+        {
+            vm.ChooseLayoutCommand.Execute(2);
+            vm.ToggleRotationCommand.Execute(null);
+            Assert.False(vm.IsRotating); Assert.Contains("já cabem", vm.ViewsMessage);
+            vm.RotationSourceIndex = 1;
+            vm.ToggleRotationCommand.Execute(null);
+            Assert.False(vm.IsRotating); Assert.Contains("duas telas", vm.ViewsMessage);
+            vm.RotationSourceIndex = 0; vm.RotationIntervalIndex = 0;
+            vm.ChooseLayoutCommand.Execute(1);
+            vm.ToggleRotationCommand.Execute(null);
+            Assert.True(vm.IsRotating);
+            vm.Shutdown();
+        }
+        await using var again = NewVm(db, skipRestore: false);
+        await again.InitializeAsync();
+        Assert.True(again.IsRotating); Assert.Equal(0, again.RotationIntervalIndex);
+    }
+
+    [Fact]
+    public async Task Camera_dot_turns_green_when_the_picture_arrives_after_a_failed_test()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = [new Channel(0, "Entrada")];
+        using var fake = new FakeFfmpegEnvironment("live");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada");
+        await using var vm = NewVm(db, new FakeChannelProbe());
+        await vm.InitializeAsync();
+        await vm.HandleChannelsDiscoveredAsync(vm.Devices[0].Id, dvr.Channels);
+        Assert.True(vm.Devices[0].Channels[0].IsFailed);
+        vm.AssignSlot(vm.Devices[0].Device, 0, 0);
+        await PumpUntilAsync(() => vm.Slots[0].IsPlaying && !vm.IsSelectedDeviceScanning && vm.Devices[0].Channels[0].IsWorking, 12000);
+        Assert.Equal("A câmera está funcionando.", vm.ChannelScanSummary);
+    }
+
+    [Fact]
     public async Task Tv_mode_command_forces_view_clears_expanded_state_and_cli_flag_starts_enabled()
     {
         var db = TempDb();
@@ -632,7 +1096,7 @@ public class AppFlowTests
         {
             vm.ShowPlaybackCommand.Execute(null);
             vm.SelectSlot(2);
-            vm.ToggleExpandCommand.Execute(null);
+            vm.TileExpanded = true;
             Assert.True(vm.TileExpanded);
             vm.ToggleTvModeCommand.Execute(null);
             Assert.True(vm.IsTvMode);
@@ -679,7 +1143,7 @@ public class AppFlowTests
         Assert.True(vm.Devices[0].Channels[4].IsFailed); Assert.True(vm.Devices[0].Channels[5].IsWorking);
         Assert.Contains("Funcionando", vm.Devices[0].Channels[0].StatusText);
         Assert.Contains("Stream não encontrado", vm.Devices[0].Channels[2].StatusText);
-        Assert.Equal("4 de 6 canais funcionando · 2 sem vídeo.", vm.ChannelScanSummary);
+        Assert.Equal("4 de 6 câmeras funcionando · 2 sem vídeo.", vm.ChannelScanSummary);
         Assert.Equal(6, probe.Probed.Distinct().Count());
 
         await vm.ScanChannelsCommand.ExecuteAsync(null);
@@ -687,7 +1151,7 @@ public class AppFlowTests
         Assert.Equal(["DVR A · Entrada", "DVR A · Garagem", "DVR A · Recepção", "DVR A · Depósito"],
             Enumerable.Range(0, 4).Select(i => vm.Slots[i].Title));
         Assert.False(vm.Slots[4].IsAssigned);
-        Assert.Equal("DVR A: 4 de 6 canais funcionando.", vm.Status);
+        Assert.Equal("DVR A: 4 de 6 câmeras funcionando.", vm.Status);
     }
 
     [Fact]
@@ -710,11 +1174,16 @@ public class AppFlowTests
         var discover = vm.HandleChannelsDiscoveredAsync(device.Id, channels);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(vm.IsSelectedDeviceScanning);
-        Assert.Equal("Parar verificação", vm.ChannelScanButtonText);
+        Assert.Equal("Parar teste", vm.ChannelScanButtonText);
         await vm.ScanChannelsCommand.ExecuteAsync(null);
         gate.TrySetResult();
         await discover.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.False(vm.IsSelectedDeviceScanning);
+        Assert.All(vm.Devices[0].Channels, channel =>
+        {
+            Assert.Equal(ChannelHealth.Unknown, channel.Health);
+            Assert.Equal("Ainda não testada", channel.StatusText);
+        });
     }
 
     private sealed class DelegateChannelProbe(Func<Device, Channel, CancellationToken, Task<ChannelProbeResult>> handler) : IChannelProbe
@@ -817,7 +1286,8 @@ public class AppFlowTests
         manager.StateChanged += change => { if (change.State == DeviceConnectionState.Error) errors.TrySetResult(change); };
         manager.Connect(device);
         var error = await errors.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Contains("Autenticação recusada pelo DVR", error.Message);
+        Assert.Contains("usuário ou a senha", error.Message);
+        Assert.Contains("Autenticação recusada pelo DVR", error.Detail);
         await Task.Delay(2500);
         Assert.Equal(1, dvr.LoginAttempts);
         var state = manager.GetState(device.Id);
@@ -830,7 +1300,7 @@ public class AppFlowTests
         await WaitUntilAsync(() => dvr.LoginAttempts == 2 && manager.GetState(device.Id).State == DeviceConnectionState.Error, 5000);
         await Task.Delay(1500);
         Assert.Equal(2, dvr.LoginAttempts);
-        Assert.Contains("Autenticação recusada pelo DVR", manager.GetState(device.Id).Message);
+        Assert.Contains("usuário ou a senha", manager.GetState(device.Id).Message);
         await manager.DisconnectAsync(device.Id);
         Assert.Equal(DeviceConnectionState.Offline, manager.GetState(device.Id).State);
         // Uma falha de rede/ligação continua podendo ser renovada por chamadas automáticas.
@@ -1012,7 +1482,7 @@ public class AppFlowTests
         Assert.Equal(["DVR Local · Entrada", "DVR Local · Garagem", "DVR Local · Pátio", "DVR Local · Recepção"],
             Enumerable.Range(0, 4).Select(i => vm.Slots[i].Title));
         Assert.True(vm.Devices[0].Channels[0].IsWorking);
-        Assert.Equal("DVR Local: 4 de 4 canais funcionando.", vm.Status);
+        Assert.Equal("DVR Local: 4 de 4 câmeras funcionando.", vm.Status);
     }
 
     [Fact]
@@ -1163,7 +1633,8 @@ public class AppFlowTests
         var folder = Path.Combine(Path.GetDirectoryName(db)!, "Imagens", "DvrNext");
         var writer = new FakePhotoWriter();
         var photos = new CameraPhotoService(writer, folder);
-        await using var vm = new MainWindowViewModel(new AppOptions(db, false, null, true), new NullPicker(), new StartupService(home: Path.GetDirectoryName(db), configHome: Path.GetDirectoryName(db)), photoService: photos);
+        var picker = new NullPicker();
+        await using var vm = new MainWindowViewModel(new AppOptions(db, false, null, true), picker, new StartupService(home: Path.GetDirectoryName(db), configHome: Path.GetDirectoryName(db)), photoService: photos);
         await vm.InitializeAsync();
         var previous = MainWindowViewModel.PhotoMessageDuration;
         try
@@ -1176,8 +1647,13 @@ public class AppFlowTests
             Assert.Equal($"Foto salva: {first}", vm.PhotoMessage);
             Assert.True(vm.IsPhotoMessageVisible);
             Assert.False(vm.IsPhotoMessageError);
+            Assert.Equal("Abrir pasta", vm.ToastActionText);
+            vm.RunToastActionCommand.Execute(null);
+            Assert.Equal(folder, Assert.Single(picker.OpenedFolders));
+            Assert.False(vm.IsPhotoMessageVisible);
             writer.Failure = new IOException("Disco cheio.");
             await vm.SaveCapturedPhotoAsync(photo);
+            Assert.Equal("", vm.ToastActionText);
             Assert.Equal("Não foi possível salvar a foto: Disco cheio.", vm.PhotoMessage);
             Assert.True(vm.IsPhotoMessageVisible);
             Assert.True(vm.IsPhotoMessageError);
@@ -1353,6 +1829,113 @@ public class AppFlowTests
         await playback.SearchCommand.ExecuteAsync(null);
         await PumpUntilAsync(() => playback.IsReady && playback.IsRunning && playback.Clock == "09:00:00", 15000, "A busca normal deveria começar pelo início da primeira gravação do período.");
         Assert.Equal("09:00:00", playback.Clock);
+        Assert.Equal((0, 86399), (playback.RangeStart, playback.RangeEnd));
+
+        // Três cliques seguidos somam 30 segundos e abrem uma conexão só.
+        int Opened() => Directory.GetFiles(fake.Directory, "live-*.log").Length;
+        await Task.Delay(700);
+        var before = Opened();
+        Assert.True(before > 0);
+        for (var i = 0; i < 3; i++) playback.SkipForwardCommand.Execute(null);
+        Assert.Equal("09:00:30", playback.Clock);
+        Assert.False(playback.CanSavePhoto);
+        Assert.Null(playback.CapturePhoto()); // imagem antiga com horário novo nunca vira foto
+        await PumpUntilAsync(() => Opened() == before + 1 && playback.IsRunning, 15000, "O pulo deveria reabrir a gravação.");
+        Assert.Equal("09:00:30", playback.Clock);
+        await Task.Delay(700);
+        Assert.Equal(before + 1, Opened());
+    }
+
+    [Fact]
+    public async Task Playback_clock_follows_drawn_frame_pts_and_stands_still_without_a_new_frame()
+    {
+        Avalonia.Skia.SkiaPlatform.Initialize();
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = [new Channel(0, "Entrada")];
+        dvr.Recordings = [new Recording(0, Stamp.Parse("2026-10-26 13:00:00"), Stamp.Parse("2026-10-26 13:30:00"), "Timing")];
+        using var fake = new FakeFfmpegEnvironment("pts");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada");
+        await using var vm = NewVm(db, new FakeChannelProbe());
+        await vm.InitializeAsync();
+        var playback = vm.Playback;
+        await playback.OpenRecordingAsync(vm.Devices[0].Device, 0, new DateTime(2026, 10, 26, 13, 0, 0));
+        await PumpUntilAsync(() => playback.IsRunning && playback.PullFrame() && playback.Clock == "13:00:07", 15000, "O relógio deveria seguir o PTS do último quadro desenhado.");
+        Assert.Equal("13:00:07", playback.Clock);
+        Assert.False(playback.PullFrame());
+        Assert.Equal("13:00:07", playback.Clock);
+        playback.TogglePlayPauseCommand.Execute(null);
+        Assert.True(playback.IsPaused);
+        await Task.Delay(350);
+        Assert.False(playback.PullFrame());
+        Assert.Equal("13:00:07", playback.Clock);
+    }
+
+    [Fact]
+    public async Task Playback_is_cleared_when_its_device_is_edited_or_deleted()
+    {
+        Avalonia.Skia.SkiaPlatform.Initialize();
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        dvr.Channels = [new Channel(0, "Entrada")];
+        dvr.Recordings = [new Recording(0, Stamp.Parse("2026-10-26 13:00:00"), Stamp.Parse("2026-10-26 13:30:00"), "Timing")];
+        using var fake = new FakeFfmpegEnvironment("live");
+        var db = TempDb();
+        SeedLocal(db, dvr.Port, "test-only", "Entrada");
+        await using var vm = NewVm(db, new FakeChannelProbe());
+        await vm.InitializeAsync();
+        var playback = vm.Playback;
+        async Task OpenAndDrawAsync(Device device)
+        {
+            await playback.OpenRecordingAsync(device, 0, new DateTime(2026, 10, 26, 13, 0, 0));
+            await PumpUntilAsync(() => playback.IsRunning && playback.PullFrame(), 15000, "A reprodução deveria estar desenhando.");
+            Assert.NotNull(playback.Bitmap);
+        }
+        void AssertCleared()
+        {
+            Assert.False(playback.IsRunning);
+            Assert.False(playback.IsReady);
+            Assert.Null(playback.Bitmap);
+            Assert.False(playback.CanSavePhoto);
+            Assert.Equal("", playback.TileTitle);
+        }
+
+        var device = vm.Devices[0].Device;
+        await OpenAndDrawAsync(device);
+        var changed = device.Config.Clone(); changed.Name = "DVR Editado";
+        await vm.SaveDeviceAsync(device.Id, new NewDevice(changed, ""));
+        AssertCleared();
+
+        device = vm.Devices[0].Device;
+        await OpenAndDrawAsync(device);
+        vm.SelectedIndex = 0;
+        vm.RequestDeleteCommand.Execute(null);
+        Assert.True(vm.DeleteDialogOpen);
+        await vm.ConfirmDeleteCommand.ExecuteAsync(null);
+        AssertCleared();
+    }
+
+    [Fact]
+    public async Task Refused_connection_offers_the_registration_and_keeps_details_for_support()
+    {
+        using var inlineUi = new InlineUi();
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        var db = TempDb();
+        SeedLocal(db, port, "test-only", "Entrada");
+        await using var vm = NewVm(db, new FakeChannelProbe());
+        await vm.InitializeAsync();
+        Assert.False(vm.ShowStartEdit);
+        vm.StartCommand.Execute(null);
+        await PumpUntilAsync(() => vm.ShowStartEdit, 15000, "A falha deveria oferecer o cadastro.");
+        Assert.Contains("endereço e a porta estão certos", vm.StartText);
+        vm.UpdateLiveSummary();
+        Assert.Contains("Falha de comunicação com o DVR", vm.SystemSummary);
+        vm.EditStartCommand.Execute(null);
+        Assert.True(vm.DeviceDialog.IsOpen); Assert.True(vm.HasModalDialog); Assert.Equal("DVR Local", vm.DeviceDialog.Name);
     }
 
     [Fact]
@@ -1488,6 +2071,33 @@ public class AppFlowTests
     }
 
     [Fact]
+    public async Task Expanded_tile_recovers_when_closed_and_free_tile_does_not_expand()
+    {
+        var db = TempDb();
+        Seed(db, ("DVR A", "192.0.2.10", "pw", ["Entrada"]));
+        await using var vm = await LoadedVmAsync(db);
+        vm.SelectSlot(0);
+        Assert.False(vm.CanToggleExpand);
+        vm.ToggleExpandCommand.Execute(null);
+        Assert.False(vm.TileExpanded);
+        vm.Slots[0].Attach(new Binding(vm.Devices[0].Device.Id, 0, "DVR A · Entrada"));
+        Assert.True(vm.CanToggleExpand);
+        vm.ToggleExpandCommand.Execute(null);
+        Assert.True(vm.TileExpanded);
+        Assert.True(vm.Slots[0].IsVisible);
+        vm.CloseSlot(0);
+        Assert.False(vm.TileExpanded);
+        Assert.False(vm.CanCloseSelected);
+        Assert.False(vm.CanToggleExpand);
+        Assert.True(vm.Slots[0].IsVisible);
+        // Mesmo que um estado ampliado fique vazio, "Ver todas" continua disponível.
+        vm.SelectSlot(2); vm.TileExpanded = true;
+        Assert.True(vm.CanToggleExpand);
+        vm.ToggleExpandCommand.Execute(null);
+        Assert.False(vm.TileExpanded);
+    }
+
+    [Fact]
     public async Task Dense_grids_mark_tiles_compact_and_expand_restores_regular_labels()
     {
         var db = TempDb();
@@ -1496,7 +2106,7 @@ public class AppFlowTests
         Assert.All(vm.Slots, s => Assert.False(s.IsCompact));
         vm.ChooseLayoutCommand.Execute(7);
         Assert.All(vm.Slots, s => Assert.True(s.IsCompact));
-        vm.ToggleExpandCommand.Execute(null);
+        vm.TileExpanded = true;
         Assert.All(vm.Slots, s => Assert.False(s.IsCompact));
         vm.ChooseLayoutCommand.Execute(1);
         Assert.All(vm.Slots, s => Assert.False(s.IsCompact));
@@ -1976,6 +2586,9 @@ public class AppFlowTests
         vm.SelectSlot(0);
         Assert.Equal("Sem sinal", vm.SelectedStreamState);
         Assert.Contains("Nova tentativa em 1 min", vm.SelectedStreamTechnical);
+        // No vídeo, só o aviso simples; o motivo fica na barra de status.
+        Assert.Equal("Sem imagem\nTentando de novo sozinho", vm.Slots[0].TileMessage);
+        Assert.Contains("Nova tentativa em 1 min", vm.StatusFields.Single(f => f.Label == "SITUAÇÃO").Value);
     }
 
     [Fact]
@@ -2337,6 +2950,7 @@ public class AppFlowTests
         await Task.Delay(400);
         Assert.False(vm.Slots[0].IsStreaming);
         Assert.StartsWith("Autenticação recusada", vm.Slots[0].Status);
+        Assert.Equal("Usuário ou senha recusados\nCorrija em Câmeras", vm.Slots[0].TileMessage);
         Assert.Equal(1, dvr.LoginAttempts);
     }
 
@@ -2367,6 +2981,27 @@ public class AppFlowTests
         Assert.StartsWith("Posição 1", vm.SelectedStreamTitle);
         vm.SelectSlot(2);
         Assert.StartsWith("Posição 3", vm.SelectedStreamTitle);
+    }
+
+    [Fact]
+    public async Task Tile_never_leaves_a_video_open_after_racing_starts_or_a_start_after_close()
+    {
+        using var inlineUi = new InlineUi();
+        await using var dvr = new FakeLegacyDvr();
+        var (device, manager) = await StartLocalLiveManagerAsync(dvr);
+        await using (manager)
+        {
+            var ffmpeg = CopyFakeFfmpeg("live"); var directory = Path.GetDirectoryName(ffmpeg)!;
+            var binding = new Binding(device.Id, 0, "DVR Local · Entrada");
+            var slot = new LiveSlotViewModel(0, new LiveStreamContext(manager, _ => "test-only", () => ffmpeg, () => false));
+            await Task.WhenAll(Enumerable.Range(1, 12).Select(i => Task.Run(() => slot.Start(device, binding, QualityMode.Sd, i))));
+            await WaitUntilAsync(() => slot.IsPlaying, 10000);
+            slot.Dispose();
+            slot.Start(device, binding, QualityMode.Sd, 99);
+            Assert.False(slot.IsStreaming);
+            await Task.Delay(500);
+            await WaitForFakeProcessesToExitAsync(directory);
+        }
     }
 
     /// <summary>Abre, falha e fecha 100 vezes; processos e handles precisam voltar ao ponto de partida.</summary>
@@ -2403,7 +3038,8 @@ public class AppFlowTests
             async Task<int> SettledHandlesAsync()
             {
                 foreach (var directory in directories) await WaitForFakeProcessesToExitAsync(directory);
-                await WaitUntilAsync(() => FfmpegProcess.ActiveCount == 0, 5000);
+                for (var i = 0; i < 100 && FfmpegProcess.ActiveCount > 0; i++) await Task.Delay(50);
+                Assert.True(FfmpegProcess.ActiveCount == 0, "Processos ainda vivos: " + FfmpegProcess.DescribeActive());
                 for (var i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await Task.Delay(50); }
                 using var self = System.Diagnostics.Process.GetCurrentProcess();
                 return self.HandleCount;
@@ -2482,6 +3118,8 @@ public class AppFlowTests
         private int _loginAttempts;
         public int LoginAttempts => Volatile.Read(ref _loginAttempts);
         public volatile bool RejectLogin;
+        /// <summary>Relógio informado pelo DVR; null recusa a pergunta.</summary>
+        public Func<DateTime>? Clock { get; init; }
 
         public FakeLegacyDvr()
         {
@@ -2546,6 +3184,9 @@ public class AppFlowTests
                                 response["params"] = new JsonObject { ["table"] = table };
                                 break;
                             case "global.keepAlive": response["result"] = true; break;
+                            case "global.getCurrentTime" when Clock is not null:
+                                response["result"] = true; response["params"] = new JsonObject { ["time"] = Clock().ToString("yyyy-MM-dd HH:mm:ss") };
+                                break;
                             case "mediaFileFind.factory.create": response["result"] = 42; break;
                             case "mediaFileFind.findFile": response["result"] = true; break;
                             case "mediaFileFind.findNextFile":

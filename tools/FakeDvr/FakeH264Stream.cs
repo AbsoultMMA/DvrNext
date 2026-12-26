@@ -8,6 +8,8 @@ namespace FakeDvr;
 public sealed class FakeH264Stream : IAsyncDisposable
 {
     public const int FrameRate = 15;
+    /// <summary>Tamanho do vídeo principal; com --full-hd, a imagem sintética é ampliada antes de codificar.</summary>
+    public static (int Width, int Height)? MainSize { get; set; }
     private readonly Process _process;
     private readonly CancellationTokenSource _cts = new();
     private readonly Channel<byte[][]> _frames = Channel.CreateBounded<byte[][]>(new BoundedChannelOptions(6)
@@ -71,7 +73,8 @@ public sealed class FakeH264Stream : IAsyncDisposable
     {
         var width = subtype == 0 ? 640 : 320;
         var height = subtype == 0 ? 360 : 180;
-        var bitrate = subtype == 0 ? 900 : 350;
+        var enlarged = subtype == 0 ? MainSize : null;
+        var bitrate = enlarged is not null ? 4000 : subtype == 0 ? 900 : 350;
         var start = new ProcessStartInfo
         {
             FileName = ffmpegPath,
@@ -86,7 +89,7 @@ public sealed class FakeH264Stream : IAsyncDisposable
             "-hide_banner", "-loglevel", "error",
             "-f", "rawvideo", "-pix_fmt", "bgra", "-s", $"{width}x{height}", "-r", FrameRate.ToString(),
             "-i", "pipe:0",
-            "-an", .. await EncoderArgumentsAsync(ffmpegPath, ct).ConfigureAwait(false),
+            "-an", .. enlarged is { } big ? new[] { "-vf", $"scale={big.Width}:{big.Height}:flags=fast_bilinear" } : [], .. await EncoderArgumentsAsync(ffmpegPath, ct).ConfigureAwait(false),
             "-pix_fmt", "yuv420p", "-g", (FrameRate * 2).ToString(),
             "-b:v", $"{bitrate}k", "-maxrate", $"{bitrate}k", "-bufsize", $"{bitrate * 2}k",
             "-bsf:v", "h264_metadata=aud=insert",

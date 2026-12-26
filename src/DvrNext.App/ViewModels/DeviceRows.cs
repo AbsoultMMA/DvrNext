@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using DvrNext.App.Controls;
 using DvrNext.App.Services;
 using DvrNext.Core;
 
@@ -18,26 +19,30 @@ public sealed partial class SidebarChannelViewModel : ObservableObject
 
     public ushort Number { get; }
     public string Text { get; }
+    /// <summary>Equipamento a que a câmera pertence.</summary>
+    public DeviceRowViewModel? Row { get; init; }
     [ObservableProperty] private ChannelHealth _health = ChannelHealth.Unknown;
-    [ObservableProperty] private string _statusText = "Não verificado";
+    [ObservableProperty] private string _statusText = "Ainda não testada";
     [ObservableProperty] private string _details = "";
 
     public bool IsWorking => Health == ChannelHealth.Working;
     public bool IsFailed => Health == ChannelHealth.Failed;
     public bool IsChecking => Health == ChannelHealth.Checking;
+    public MarkKind Mark => Health switch { ChannelHealth.Working => MarkKind.Ok, ChannelHealth.Failed => MarkKind.Error, ChannelHealth.Checking => MarkKind.Busy, _ => MarkKind.Off };
 
     partial void OnHealthChanged(ChannelHealth value)
     {
         OnPropertyChanged(nameof(IsWorking));
         OnPropertyChanged(nameof(IsFailed));
         OnPropertyChanged(nameof(IsChecking));
+        OnPropertyChanged(nameof(Mark));
     }
 
     public void SetChecking()
     {
         Health = ChannelHealth.Checking;
         Details = "";
-        StatusText = "Verificando canal…";
+        StatusText = "Testando câmera…";
     }
 
     public void ApplyResult(ChannelProbeResult result)
@@ -60,7 +65,7 @@ public sealed partial class SidebarChannelViewModel : ObservableObject
     {
         Health = ChannelHealth.Unknown;
         Details = "";
-        StatusText = "Não verificado";
+        StatusText = "Ainda não testada";
     }
 }
 
@@ -70,18 +75,18 @@ public sealed partial class DeviceRowViewModel : ObservableObject
     {
         Device = device;
         IsOdd = index % 2 == 1;
-        Endpoint = showSerialInEndpoint && device.Config.Serial is { } serial
+        Endpoint = showSerialInEndpoint && !device.Config.IsServer && device.Config.Serial is { } serial
             ? $"{device.Config.Address}:{device.Config.Port} · Serial {serial}"
             : $"{device.Config.Address}:{device.Config.Port}";
         Channels = new ObservableCollection<SidebarChannelViewModel>(
-            device.Config.Channels.Select(c => new SidebarChannelViewModel(c.Number, $"{(c.Number + 1):00}   {c.Name}")));
+            device.Config.Channels.Select(c => new SidebarChannelViewModel(c.Number, $"{(c.Number + 1):00}   {c.Name}") { Row = this }));
     }
 
     public Device Device { get; }
     public long Id => Device.Id;
     public string Name => Device.Config.Name;
     public string Endpoint { get; }
-    public string Summary => $"{Device.Config.Channels.Count} canais";
+    public string Summary => $"{Device.Config.Channels.Count} câmeras";
     public ObservableCollection<SidebarChannelViewModel> Channels { get; }
     public bool IsOdd { get; }
 
@@ -93,12 +98,14 @@ public sealed partial class DeviceRowViewModel : ObservableObject
     public bool IsOnline => State == DeviceConnectionState.Online;
     public bool IsError => State == DeviceConnectionState.Error;
     public bool IsConnecting => State is DeviceConnectionState.Connecting or DeviceConnectionState.Reconnecting;
+    public MarkKind Mark => IsOnline ? MarkKind.Ok : IsError ? MarkKind.Error : IsConnecting ? MarkKind.Busy : MarkKind.Off;
 
     partial void OnStateChanged(DeviceConnectionState value)
     {
         OnPropertyChanged(nameof(IsOnline));
         OnPropertyChanged(nameof(IsError));
         OnPropertyChanged(nameof(IsConnecting));
+        OnPropertyChanged(nameof(Mark));
     }
 
     public void ApplyState(DeviceConnectionState state, string message)

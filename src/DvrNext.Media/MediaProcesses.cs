@@ -193,6 +193,12 @@ public static class FfmpegProcess
         }
     }
 
+    /// <summary>Processos ainda vivos, só para diagnóstico em testes (sem argumentos, que contêm credenciais).</summary>
+    internal static string DescribeActive() => string.Join("; ", Active.Select(p =>
+    {
+        try { return $"{p.Key} {p.Value.StartInfo.FileName} desde {p.Value.StartTime:HH:mm:ss.fff}"; } catch { return $"{p.Key} encerrado"; }
+    }));
+
     internal static bool IsInSharedJob(Process process)
     {
         if (!OperatingSystem.IsWindows()) return false;

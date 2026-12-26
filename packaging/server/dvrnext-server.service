@@ -1,0 +1,18 @@
+[Unit]
+Description=DvrNext Server (câmeras, gravação e página para TV)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=dvrnext
+Group=dvrnext
+EnvironmentFile=/etc/default/dvrnext-server
+ExecStart=/opt/dvrnext-server/dvrnext-server --data /var/lib/dvrnext-server --recordings ${RECORDINGS} --port ${PORT} --rtsp-port ${RTSP_PORT}
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

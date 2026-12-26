@@ -4,7 +4,8 @@ namespace DvrNext.App.Services;
 
 public enum DeviceConnectionState { Offline, Connecting, Online, Reconnecting, Error }
 
-public sealed record DeviceStateChange(long Id, DeviceConnectionState State, string Message);
+/// <param name="Detail">Motivo técnico da falha, para a barra do T.I. e os registros.</param>
+public sealed record DeviceStateChange(long Id, DeviceConnectionState State, string Message, string Detail = "");
 
 /// <summary>
 /// Mantém uma sessão de canal por dispositivo (login + keep-alive) e publica mudanças de estado.
@@ -19,6 +20,7 @@ public sealed class DeviceSessionManager : IAsyncDisposable
         public Task? Loop { get; set; }
         public DeviceConnectionState State { get; set; }
         public string Message { get; set; } = "";
+        public string Detail { get; set; } = "";
         public bool AuthenticationBlocked { get; set; }
     }
 
@@ -30,6 +32,12 @@ public sealed class DeviceSessionManager : IAsyncDisposable
     public event Action<long, IReadOnlyList<Channel>>? ChannelsDiscovered;
 
     public DeviceSessionManager(Func<long, string?> passwordProvider) => _passwordProvider = passwordProvider;
+
+    /// <summary>Motivo técnico da última falha, e se foi recusa de usuário ou senha: nesse caso ninguém tenta de novo sozinho, para o DVR não bloquear a conta.</summary>
+    public (string Detail, bool Refused) GetFailure(long id)
+    {
+        lock (_gate) return _entries.TryGetValue(id, out var entry) ? (entry.Detail, entry.AuthenticationBlocked) : ("", false);
+    }
 
     public (DeviceConnectionState State, string Message) GetState(long id)
     {
@@ -53,7 +61,7 @@ public sealed class DeviceSessionManager : IAsyncDisposable
                 if (existing.AuthenticationBlocked && !userInitiated) return;
                 existing.Cts.Cancel();
             }
-            entry = new Entry { Device = device, Cts = new CancellationTokenSource(), State = DeviceConnectionState.Connecting, Message = "Conectando ao dispositivo…" };
+            entry = new Entry { Device = device, Cts = new CancellationTokenSource(), State = DeviceConnectionState.Connecting, Message = "Conectando ao equipamento…" };
             _entries[device.Id] = entry;
             change = new DeviceStateChange(device.Id, entry.State, entry.Message);
         }
@@ -69,22 +77,22 @@ public sealed class DeviceSessionManager : IAsyncDisposable
             _entries.Remove(id, out entry);
             entry?.Cts.Cancel();
         }
-        StateChanged?.Invoke(new DeviceStateChange(id, DeviceConnectionState.Offline, "Dispositivo desconectado."));
+        StateChanged?.Invoke(new DeviceStateChange(id, DeviceConnectionState.Offline, "Equipamento desconectado."));
         if (entry?.Loop is { } loop)
         {
             try { await loop.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch { }
         }
     }
 
-    private void Publish(Entry entry, DeviceConnectionState state, string message)
+    private void Publish(Entry entry, DeviceConnectionState state, string message, string detail = "")
     {
         bool current;
         lock (_gate)
         {
             current = _entries.TryGetValue(entry.Device.Id, out var existing) && ReferenceEquals(existing, entry);
-            if (current) { entry.State = state; entry.Message = message; }
+            if (current) { entry.State = state; entry.Message = message; entry.Detail = detail; }
         }
-        if (current) StateChanged?.Invoke(new DeviceStateChange(entry.Device.Id, state, message));
+        if (current) StateChanged?.Invoke(new DeviceStateChange(entry.Device.Id, state, message, detail));
     }
 
     private void RemoveEntry(Entry entry)
@@ -108,14 +116,14 @@ public sealed class DeviceSessionManager : IAsyncDisposable
                 ProtocolSession? session = null;
                 try
                 {
-                    var password = _passwordProvider(device.Id) ?? throw new InvalidOperationException("Dispositivo não encontrado no cadastro.");
+                    var password = _passwordProvider(device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
                     session = await ProtocolSession.OpenAsync(device.Config, password, ct).ConfigureAwait(false);
                     var channels = await session.ChannelsAsync(ct).ConfigureAwait(false);
                     await session.KeepAliveAsync(ct).ConfigureAwait(false);
                     everOnline = true;
                     failures = 0;
                     ChannelsDiscovered?.Invoke(device.Id, channels);
-                    Publish(entry, DeviceConnectionState.Online, "Conectado por IP / domínio.");
+                    Publish(entry, DeviceConnectionState.Online, device.Config.IsServer ? "Conectado ao servidor DvrNext." : "Conectado por IP / domínio.");
                     var interval = session.KeepAliveInterval / 2;
                     if (interval < TimeSpan.FromSeconds(1)) interval = TimeSpan.FromSeconds(1);
                     while (true)
@@ -128,23 +136,24 @@ public sealed class DeviceSessionManager : IAsyncDisposable
                 catch (Exception ex)
                 {
                     if (ct.IsCancellationRequested) break;
-                    var message = Friendly(ex);
+                    var message = FriendlyError.Text(ex);
+                    var detail = FriendlyError.Technical(ex);
                     if (ex is ProtocolException { Kind: ProtocolErrorKind.Authentication })
                     {
                         // Credenciais erradas não podem virar uma tempestade de logins: mantém o erro terminal
                         // (sem remover a entrada) até o usuário clicar no dispositivo, verificar canais ou salvar.
                         entry.AuthenticationBlocked = true;
-                        Publish(entry, DeviceConnectionState.Error, message);
+                        Publish(entry, DeviceConnectionState.Error, message, detail);
                         return;
                     }
                     if (!everOnline)
                     {
-                        Publish(entry, DeviceConnectionState.Error, message);
+                        Publish(entry, DeviceConnectionState.Error, message, detail);
                         RemoveEntry(entry);
                         return;
                     }
                     failures++;
-                    Publish(entry, DeviceConnectionState.Reconnecting, $"Reconectando… ({message})");
+                    Publish(entry, DeviceConnectionState.Reconnecting, $"Reconectando… {message}", detail);
                     try { await Task.Delay(Mosaic.RetryDelay(failures), ct).ConfigureAwait(false); }
                     catch (OperationCanceledException) { break; }
                 }
@@ -159,21 +168,13 @@ public sealed class DeviceSessionManager : IAsyncDisposable
             if (ex is ProtocolException { Kind: ProtocolErrorKind.Authentication })
             {
                 entry.AuthenticationBlocked = true;
-                Publish(entry, DeviceConnectionState.Error, Friendly(ex));
+                Publish(entry, DeviceConnectionState.Error, FriendlyError.Text(ex), FriendlyError.Technical(ex));
                 return;
             }
-            Publish(entry, DeviceConnectionState.Error, Friendly(ex));
+            Publish(entry, DeviceConnectionState.Error, FriendlyError.Text(ex), FriendlyError.Technical(ex));
             RemoveEntry(entry);
         }
     }
-
-    public static string Friendly(Exception exception) => exception switch
-    {
-        ProtocolException protocol => protocol.Message,
-        DeviceValidationException validation => validation.Message,
-        InvalidOperationException invalid => invalid.Message,
-        _ => "Falha na conexão com o dispositivo.",
-    };
 
     public async ValueTask DisposeAsync()
     {

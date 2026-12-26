@@ -29,20 +29,27 @@ public sealed class RtspChannelProbe : IChannelProbe
         _passwordProvider = passwordProvider;
         _ffmpegPath = ffmpegPath;
         _rtspPort = rtspPort;
-        _timeout = timeout ?? TimeSpan.FromSeconds(8);
+        // Quatro testes ao mesmo tempo num PC ocupado passavam de 8 s, e câmera boa ficava fora do mosaico.
+        _timeout = timeout ?? TimeSpan.FromSeconds(12);
     }
 
     public async Task<ChannelProbeResult> ProbeAsync(Device device, Channel channel, CancellationToken ct)
     {
         try
         {
-            var password = _passwordProvider(device.Id) ?? throw new InvalidOperationException("Senha do dispositivo indisponível.");
+            var password = _passwordProvider(device.Id) ?? throw new InvalidOperationException("Senha do equipamento indisponível.");
+            if (device.Config.IsServer)
+            {
+                // O servidor só responde depois de receber imagem da câmera; não é preciso decodificar aqui.
+                using var video = await ServerClient.For(device.Config, password).OpenVideoAsync(channel.Number, hd: false, ct).ConfigureAwait(false);
+                return ChannelProbeResult.Success("pelo servidor");
+            }
             var ip = await DeviceEndpoints.ResolveAsync(device.Config, ct).ConfigureAwait(false);
             var url = RtspUrls.Live(new IPEndPoint(ip, _rtspPort), device.Config.Username, password, channel.Number, hd: false);
             var result = await StreamProbe.ProbeAsync(_ffmpegPath(), url, _timeout, ct).ConfigureAwait(false);
             return result.Ok ? ChannelProbeResult.Success(result.Summary) : ChannelProbeResult.Failure(result.Error ?? "Sem vídeo.");
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception ex) { AppLog.Warn("Falha ao verificar o canal.", ex); return ChannelProbeResult.Failure(DeviceSessionManager.Friendly(ex)); }
+        catch (Exception ex) { AppLog.Warn("Falha ao verificar o canal.", ex); return ChannelProbeResult.Failure(FriendlyError.Text(ex)); }
     }
 }

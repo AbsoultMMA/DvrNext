@@ -16,7 +16,7 @@ public class DomainTests
         var draft = Draft();
         draft.Validate();
         draft.Name = "   ";
-        Assert.Equal("Informe nome e usuário do dispositivo.", Assert.Throws<DeviceValidationException>(() => draft.Validate()).Message);
+        Assert.Equal("Informe nome e usuário do equipamento.", Assert.Throws<DeviceValidationException>(() => draft.Validate()).Message);
         draft = Draft(); draft.Address = "rtsp://192.0.2.10/x";
         Assert.Contains("IP ou domínio", Assert.Throws<DeviceValidationException>(() => draft.Validate()).Message);
         draft = Draft(); draft.Address = "192.0.2.10 ";

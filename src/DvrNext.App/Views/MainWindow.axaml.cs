@@ -2,11 +2,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.ComponentModel;
-using FluentAvalonia.UI.Controls;
 using DvrNext.App.Controls;
+using DvrNext.App.Services;
 using DvrNext.App.ViewModels;
 using DvrNext.Core;
 
@@ -24,11 +26,9 @@ public partial class MainWindow : Window
     private readonly Cursor _hiddenCursor = new(StandardCursorType.None);
     private WindowState _stateBeforeTv = WindowState.Normal;
     private bool _opened;
-    private bool _inTvLayout;
-    private FANavigationViewPaneDisplayMode _paneDisplayBeforeTv = FANavigationViewPaneDisplayMode.Auto;
-    private bool _paneOpenBeforeTv = true;
+    private long _loadCheckedAt;
+    private SecondScreenWindow? _second;
     private MainWindowViewModel? _vm;
-    private bool _syncingNav;
     private DeviceRowViewModel? _sidebarDragRow;
     private SidebarChannelViewModel? _sidebarDragChannel;
     private Control? _sidebarDragControl;
@@ -41,78 +41,115 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SetupKeyboard();
         for (var i = 0; i < Layouts.Capacity; i++) Mosaic.Children.Add(new LiveTileView());
         DataContextChanged += OnDataContextChanged;
         Opened += OnWindowOpened;
+        Mosaic.SizeChanged += (_, e) => ReportLiveArea(e.NewSize);
+        ScalingChanged += (_, _) => ReportLiveArea(Mosaic.Bounds.Size);
+        Renderer.Detected += (name, convertsColors) => _vm?.SetRenderer(name, convertsColors);
+        LiveToolbar.SizeChanged += (_, _) => FitToolbar();
+        Activated += (_, _) => ApplyBackdrop();
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         AddHandler(PointerMovedEvent, OnWindowPointerMoved, RoutingStrategies.Tunnel);
-        Navigation.DisplayModeChanged += (_, args) => UpdatePaneHeader(args.DisplayMode);
         PaneSplitter.DragCompleted += OnPaneSplitterDragCompleted;
         _tvHintTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         _tvHintTimer.Tick += (_, _) => { _tvHintTimer.Stop(); if (_vm?.IsTvMode == true) TvHint.IsVisible = false; };
         _tvCursorTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _tvCursorTimer.Tick += (_, _) => { _tvCursorTimer.Stop(); if (_vm?.IsTvMode == true) Cursor = _hiddenCursor; };
-        Closed += (_, _) => { StopTimer(); _tvHintTimer.Stop(); _tvCursorTimer.Stop(); };
+        Closed += (_, _) => { Screens.Changed -= OnScreensChanged; CloseSecondScreen(); StopTimer(); _tvHintTimer.Stop(); _tvCursorTimer.Stop(); };
+    }
+
+    /// <summary>
+    /// Com o Mica do Windows 11 ativo, a janela fica transparente e o sistema pinta o fundo. Sem ele (Windows 10, Linux ou
+    /// "Efeitos de transparência" desligado), o app desenha um tom parecido.
+    /// </summary>
+    private void ApplyBackdrop()
+    {
+        if (_vm?.IsTvMode == true) Background = Brushes.Black;
+        else if (ActualTransparencyLevel == WindowTransparencyLevel.Mica && WindowsTransparency.IsEnabled()) Background = Brushes.Transparent;
+        else this[!BackgroundProperty] = new DynamicResourceExtension("DvrMicaBrush");
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
-        if (_vm is not null) _vm.PropertyChanged -= OnViewModelPropertyChanged;
+        if (_vm is not null) { _vm.PropertyChanged -= OnViewModelPropertyChanged; _vm.Devices.CollectionChanged -= OnDevicesChanged; }
         _vm = DataContext as MainWindowViewModel;
         if (_vm is null) return;
         _vm.PropertyChanged += OnViewModelPropertyChanged;
+        _vm.Devices.CollectionChanged += OnDevicesChanged;
         for (var i = 0; i < Mosaic.Children.Count && i < _vm.Slots.Count; i++) Mosaic.Children[i].DataContext = _vm.Slots[i];
         ApplyPanelVisibility();
         ApplyPanelWidth();
-        SyncNavigationSelection();
         ApplyTvMode();
+        ReportLiveArea(Mosaic.Bounds.Size);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MainWindowViewModel.IsViewPage) or nameof(MainWindowViewModel.IsPlaybackPage)
-            or nameof(MainWindowViewModel.IsDevicesPage) or nameof(MainWindowViewModel.IsOptionsPage))
-            SyncNavigationSelection();
         if (e.PropertyName == nameof(MainWindowViewModel.PanelWidth)) ApplyPanelWidth();
-        if (e.PropertyName == nameof(MainWindowViewModel.IsPanelVisible)) ApplyPanelVisibility();
+        if (e.PropertyName is nameof(MainWindowViewModel.IsPanelVisible) or nameof(MainWindowViewModel.Page)) ApplyPanelVisibility();
         if (e.PropertyName == nameof(MainWindowViewModel.IsTvMode)) ApplyTvMode();
-        if (e.PropertyName == nameof(MainWindowViewModel.IsLayoutChooserOpen)) UpdateLayoutChooserPosition();
-    }
-
-    private void SyncNavigationSelection()
-    {
-        if (_vm is null) return;
-        var target = _vm.IsPlaybackPage ? NavPlayback : _vm.IsDevicesPage ? NavDevices : _vm.IsOptionsPage ? NavOptions : NavView;
-        if (ReferenceEquals(Navigation.SelectedItem, target)) return;
-        _syncingNav = true;
-        try { Navigation.SelectedItem = target; }
-        finally { _syncingNav = false; }
-    }
-
-    private void OnNavigationSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs args)
-    {
-        if (_vm is null || _syncingNav) return;
-        var item = args.SelectedItemContainer as FANavigationViewItem ?? args.SelectedItem as FANavigationViewItem;
-        switch (item?.Tag as string)
-        {
-            case "view": if (!_vm.IsViewPage) _vm.ShowViewCommand.Execute(null); break;
-            case "playback": if (!_vm.IsPlaybackPage) _vm.ShowPlaybackCommand.Execute(null); break;
-            case "devices": if (!_vm.IsDevicesPage) _vm.ShowDevicesCommand.Execute(null); break;
-            case "options": if (!_vm.IsOptionsPage) _vm.ShowOptionsCommand.Execute(null); break;
-        }
+        if (e.PropertyName == nameof(MainWindowViewModel.IsSecondScreenOpen)) ApplySecondScreen();
+        if (e.PropertyName == nameof(MainWindowViewModel.LayoutSize)) _second?.SyncTiles();
+        if (e.PropertyName == nameof(MainWindowViewModel.HasSecondScreen)) FitToolbar();
     }
 
     private void OnWindowOpened(object? sender, EventArgs e)
     {
         _opened = true;
         StopTimer();
-        UpdatePaneHeader(Navigation.DisplayMode);
         ApplyTvMode(forceFullScreen: true);
+        Screens.Changed -= OnScreensChanged;
+        Screens.Changed += OnScreensChanged;
+        _vm?.SetScreenCount(Screens.ScreenCount);
         _vm?.SetWindowMinimized(WindowState == WindowState.Minimized);
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
         _timer.Tick += OnTimerTick;
         _timer.Start();
     }
+
+    /// <summary>Com a janela estreita, tira os textos que o ícone e a dica já explicam, para nenhum botão ficar cortado.</summary>
+    private void FitToolbar()
+    {
+        var narrow = LiveToolbar.Bounds.Width < (_vm?.HasSecondScreen == true ? 850 : 740);
+        LayoutLabel.IsVisible = !narrow;
+        FullScreenLabel.IsVisible = !narrow;
+        SecondScreenLabel.Text = narrow ? "2ª tela" : "Segunda tela";
+        // Embaixo, sobra lugar para o nome da câmera e a dica.
+        PhotoLabel.IsVisible = RecordingsLabel.IsVisible = CloseLabel.IsVisible = LiveToolbar.Bounds.Width >= 740;
+        // Estreita, a barra técnica ocupa duas linhas com uma câmera aberta: o lugar fica reservado para o vídeo não mudar de tamanho.
+        StatusRow.MinHeight = StatusRow.Bounds.Width < 1080 ? 64 : 32;
+    }
+
+    // ---------- Segundo monitor ----------
+
+    private void OnScreensChanged(object? sender, EventArgs e)
+    {
+        if (_vm is null) return;
+        // O monitor pode ter mudado de lugar ou de resolução: reabre no lugar certo.
+        CloseSecondScreen();
+        _vm.SetScreenCount(Screens.ScreenCount);
+        ApplySecondScreen();
+    }
+
+    private void ApplySecondScreen()
+    {
+        if (_vm?.IsSecondScreenOpen != true || !_opened) { CloseSecondScreen(); return; }
+        if (_second is not null) return;
+        var mine = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        _second = new SecondScreenWindow { DataContext = _vm };
+        _second.Open(Screens.All.FirstOrDefault(s => mine is null ? !s.IsPrimary : s.Bounds != mine.Bounds));
+    }
+
+    private void CloseSecondScreen()
+    {
+        var window = _second;
+        _second = null;
+        window?.CloseByApp();
+    }
+
+    private void ReportLiveArea(Size size) => _vm?.SetLiveArea(size.Width * RenderScaling, size.Height * RenderScaling);
 
     private void StopTimer()
     {
@@ -126,12 +163,22 @@ public partial class MainWindow : Window
     {
         var vm = _vm;
         if (vm is null) return;
+        if (Environment.TickCount64 - _loadCheckedAt >= 5000) { _loadCheckedAt = Environment.TickCount64; vm.CheckLoad(); }
+        if (_timer is { } timer && timer.Interval != vm.DrawInterval) timer.Interval = vm.DrawInterval;
         // Só as superfícies com quadro novo são redesenhadas; fora da Visualização ou minimizado, nada é copiado.
-        if (vm.ShouldDrawLive)
+        // O quadro é copiado uma vez só e serve às duas telas.
+        var main = vm.ShouldDrawLive;
+        if (main || _second is not null)
         {
             for (var i = 0; i < vm.Slots.Count && i < Mosaic.Children.Count; i++)
-                if (vm.Slots[i].IsVisible && vm.Slots[i].PullFrame()) ((LiveTileView)Mosaic.Children[i]).InvalidateVideo();
-            vm.UpdateLiveSummary();
+            {
+                var here = main && vm.Slots[i].IsVisible;
+                var there = _second is not null && i < vm.LayoutSize;
+                if ((!here && !there) || !vm.Slots[i].PullFrame()) continue;
+                if (here) ((LiveTileView)Mosaic.Children[i]).InvalidateVideo();
+                if (there) _second!.InvalidateVideo(i);
+            }
+            if (main) vm.UpdateLiveSummary();
         }
         if (vm.IsPlaybackPage && vm.Playback.PullFrame()) PlaybackSurface.InvalidateVisual();
     }
@@ -139,7 +186,8 @@ public partial class MainWindow : Window
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == WindowStateProperty) _vm?.SetWindowMinimized(WindowState == WindowState.Minimized);
+        if (change.Property == ActualTransparencyLevelProperty) ApplyBackdrop();
+        if (change.Property == WindowStateProperty && IsVisible) _vm?.SetWindowMinimized(WindowState == WindowState.Minimized);
     }
 
     private void OnLayoutBackdropPressed(object? sender, PointerPressedEventArgs e)
@@ -148,11 +196,16 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    /// <summary>O botão direito abre o menu; só o esquerdo abre a câmera.</summary>
+    private static bool IsLeftPress(object? sender, PointerPressedEventArgs e) =>
+        sender is Control control && e.GetCurrentPoint(control).Properties.IsLeftButtonPressed;
+
     private void OnSidebarDevicePressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.Handled || _vm is null) return;
+        if (e.Handled || _vm is null || !IsLeftPress(sender, e)) return;
         if ((sender as Control)?.DataContext is DeviceRowViewModel row)
         {
+            (sender as Control)!.Focus();
             _vm.OnSidebarDeviceClicked(row);
             e.Handled = true;
         }
@@ -160,7 +213,7 @@ public partial class MainWindow : Window
 
     private void OnSidebarChevronPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.Handled || _vm is null) return;
+        if (e.Handled || _vm is null || !IsLeftPress(sender, e)) return;
         if ((sender as Control)?.DataContext is DeviceRowViewModel row)
         {
             _vm.OnSidebarChevronClicked(row);
@@ -279,31 +332,25 @@ public partial class MainWindow : Window
     {
         if (_vm is null) return;
         if (e.Key == Key.Escape && _sidebarDragControl is not null) { EndSidebarDrag(); e.Handled = true; return; }
-        if (e.Key == Key.F11) { _vm.ToggleTvModeCommand.Execute(null); e.Handled = true; return; }
+        if (KeepKeyInDialog(e)) return;
+        if (e.Key == Key.F11 && !_vm.HasModalDialog) { _vm.ToggleTvModeCommand.Execute(null); e.Handled = true; return; }
+        if (e.Key == Key.Escape && !_vm.HasOpenDialog && ResetZoom()) { e.Handled = true; return; }
         if (e.Key == Key.Escape && _vm.HandleEscape()) { e.Handled = true; return; }
         if (e.Key == Key.S && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt)) == 0
             && !_vm.HasOpenDialog && !IsTextEntry(e.Source as IInputElement) && !IsTextEntry(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement())
             && _vm.HandlePhotoShortcut())
         { e.Handled = true; return; }
-        if ((e.KeyModifiers & KeyModifiers.Control) == 0) return;
-        switch (e.Key)
+        if (e.Key == Key.F1 && !_vm.HasModalDialog) { _vm.OpenShortcutsCommand.Execute(null); e.Handled = true; return; }
+        // Só Ctrl: no teclado brasileiro, AltGr chega como Ctrl+Alt e escreve ¹ ² ³.
+        if (e.KeyModifiers != KeyModifiers.Control || _vm.HasOpenDialog) return;
+        switch (e.Key) // na ordem do menu; a lista de F1 fica em Shortcuts.cs
         {
-            case Key.D1: _vm.ShowViewCommand.Execute(null); e.Handled = true; break;
-            case Key.D2: _vm.ShowPlaybackCommand.Execute(null); e.Handled = true; break;
-            case Key.D3: _vm.ShowDevicesCommand.Execute(null); e.Handled = true; break;
-            case Key.D4: _vm.ShowOptionsCommand.Execute(null); e.Handled = true; break;
+            case Key.D1 or Key.NumPad1: _vm.ShowViewCommand.Execute(null); e.Handled = true; break;
+            case Key.D2 or Key.NumPad2: _vm.ShowPlaybackCommand.Execute(null); e.Handled = true; break;
+            case Key.D3 or Key.NumPad3: _vm.ShowRecordingCommand.Execute(null); e.Handled = true; break;
+            case Key.D4 or Key.NumPad4: _vm.ShowDevicesCommand.Execute(null); e.Handled = true; break;
+            case Key.D5 or Key.NumPad5: _vm.ShowOptionsCommand.Execute(null); e.Handled = true; break;
         }
-    }
-
-    private void UpdatePaneHeader(FANavigationViewDisplayMode mode)
-    {
-        var compact = mode == FANavigationViewDisplayMode.Compact;
-        PaneHeaderText.IsVisible = !compact;
-        PaneHeader.Padding = compact ? new Thickness(0, 20, 0, 14) : new Thickness(18, 20, 12, 14);
-        PaneHeaderLogo.HorizontalAlignment = compact ? Avalonia.Layout.HorizontalAlignment.Center : Avalonia.Layout.HorizontalAlignment.Left;
-        PaneHeaderLogo.Width = compact ? 26 : 32;
-        PaneHeaderLogo.Height = compact ? 26 : 32;
-        UpdateLayoutChooserPosition();
     }
 
     private void OnPaneSplitterDragCompleted(object? sender, VectorEventArgs e)
@@ -315,14 +362,14 @@ public partial class MainWindow : Window
     private void ApplyPanelVisibility()
     {
         if (_vm is null) return;
-        var visible = _vm.IsPanelVisible && !_vm.IsTvMode;
+        // Só o ao vivo e as gravações têm lista ao lado; as outras telas usam a largura toda.
+        var visible = _vm.IsPanelVisible && !_vm.IsTvMode && (_vm.IsViewPage || _vm.IsPlaybackPage);
         SidePanel.IsVisible = visible;
         PaneSplitter.IsVisible = visible;
         PaneColumn.MinWidth = visible ? MinPanelWidth : 0;
         PaneColumn.MaxWidth = visible ? MaxPanelWidth : 0;
         PaneColumn.Width = visible ? new GridLength(Math.Clamp(_vm.PanelWidth, MinPanelWidth, MaxPanelWidth)) : new GridLength(0);
         PaneSplitterColumn.Width = visible ? new GridLength(SplitterWidth) : new GridLength(0);
-        UpdateLayoutChooserPosition();
     }
 
     private void ApplyPanelWidth()
@@ -333,31 +380,16 @@ public partial class MainWindow : Window
         PaneColumn.Width = new GridLength(width);
     }
 
-    /// <summary>Mantém o seletor de layouts ancorado ao canto inferior esquerdo da área de conteúdo.</summary>
-    private void UpdateLayoutChooserPosition()
-    {
-        if (_vm is null || !_vm.IsLayoutChooserOpen) return;
-        var contentX = ContentRoot.TranslatePoint(new Point(0, 0), this)?.X ?? 0;
-        LayoutChooserDialog.Margin = new Thickness(Math.Max(12, contentX + 16), 0, 0, 92);
-    }
-
     private void ApplyTvMode(bool forceFullScreen = false)
     {
         if (_vm is null) return;
+        ApplyBackdrop();
         if (_vm.IsTvMode)
         {
             if (_opened && (forceFullScreen || WindowState != WindowState.FullScreen))
             {
                 _stateBeforeTv = WindowState == WindowState.Maximized ? WindowState.Maximized : WindowState.Normal;
                 WindowState = WindowState.FullScreen;
-            }
-            if (!_inTvLayout)
-            {
-                _paneDisplayBeforeTv = Navigation.PaneDisplayMode;
-                _paneOpenBeforeTv = Navigation.IsPaneOpen;
-                Navigation.PaneDisplayMode = FANavigationViewPaneDisplayMode.LeftMinimal;
-                Navigation.IsPaneOpen = false;
-                _inTvLayout = true;
             }
             ApplyPanelVisibility();
             ShowTvHint();
@@ -367,19 +399,12 @@ public partial class MainWindow : Window
         {
             if (WindowState == WindowState.FullScreen)
                 WindowState = _stateBeforeTv;
-            if (_inTvLayout)
-            {
-                Navigation.PaneDisplayMode = _paneDisplayBeforeTv;
-                Navigation.IsPaneOpen = _paneOpenBeforeTv;
-                _inTvLayout = false;
-            }
             _tvHintTimer.Stop();
             _tvCursorTimer.Stop();
             TvHint.IsVisible = false;
             Cursor = _arrowCursor;
             ApplyPanelVisibility();
         }
-        UpdateLayoutChooserPosition();
     }
 
     private void ShowTvHint()
@@ -404,6 +429,60 @@ public partial class MainWindow : Window
         ShowTvHint();
         ResetTvCursor();
     }
+
+    private void OnViewsBackdropPressed(object? sender, PointerPressedEventArgs e) => _vm?.CloseViewsCommand.Execute(null);
+
+    // ---------- Zoom digital ----------
+
+    private Point? _playbackPanFrom;
+
+    /// <summary>Esc desfaz primeiro o zoom do que está à vista.</summary>
+    private bool ResetZoom()
+    {
+        if (_vm?.IsPlaybackPage == true)
+        {
+            if (!PlaybackSurface.IsZoomed) return false;
+            PlaybackSurface.ResetZoom();
+            return true;
+        }
+        if (_vm?.IsViewPage != true) return false;
+        var any = false;
+        foreach (var tile in Mosaic.Children.OfType<LiveTileView>()) if (tile.IsVisible) any |= tile.ResetZoom();
+        return any;
+    }
+
+    private void OnPlaybackWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (_vm?.Playback.IsPlaying != true) return;
+        PlaybackSurface.ZoomByWheel(e.GetPosition(PlaybackSurface), e.Delta.Y);
+        e.Handled = true;
+    }
+
+    private void OnPlaybackPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!PlaybackSurface.IsZoomed || sender is not Control area || !e.GetCurrentPoint(area).Properties.IsLeftButtonPressed) return;
+        if (e.ClickCount == 2) { PlaybackSurface.ResetZoom(); e.Handled = true; return; }
+        _playbackPanFrom = e.GetPosition(area);
+        e.Pointer.Capture(area);
+        e.Handled = true;
+    }
+
+    private void OnPlaybackMoved(object? sender, PointerEventArgs e)
+    {
+        if (_playbackPanFrom is not { } from || sender is not Control area) return;
+        var now = e.GetPosition(area);
+        PlaybackSurface.PanBy(now - from);
+        _playbackPanFrom = now;
+    }
+
+    private void OnPlaybackReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_playbackPanFrom is null) return;
+        _playbackPanFrom = null;
+        e.Pointer.Capture(null);
+    }
+
+    private void OnPlaybackCaptureLost(object? sender, PointerCaptureLostEventArgs e) => _playbackPanFrom = null;
 
     private static bool IsTextEntry(IInputElement? element)
     {

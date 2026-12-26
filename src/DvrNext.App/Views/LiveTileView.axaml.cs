@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using DvrNext.Core;
+using DvrNext.App.Controls;
 using DvrNext.App.ViewModels;
 
 namespace DvrNext.App.Views;
@@ -15,8 +16,41 @@ public partial class LiveTileView : UserControl
     private int _dragIndex = -1;
     private Point _dragStart;
     private bool _dragging;
+    private Point? _panFrom;
 
-    public LiveTileView() => InitializeComponent();
+    public LiveTileView() : this(false) { }
+
+    /// <param name="mirror">Cópia do segundo monitor: só mostra a imagem, sem seleção, menu ou zoom.</param>
+    public LiveTileView(bool mirror)
+    {
+        InitializeComponent();
+        if (mirror)
+        {
+            Tile.Classes.Add("mirror");
+            Tile.ContextMenu = null;
+            ZoomBadge.Opacity = 0;
+            return;
+        }
+        Video.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == VideoSurface.ZoomProperty && DataContext is LiveSlotViewModel slot) slot.Zoom = Video.Zoom;
+        };
+    }
+
+    /// <summary>Volta a imagem ao tamanho normal; falso se não estava aproximada.</summary>
+    public bool ResetZoom()
+    {
+        if (!Video.IsZoomed) return false;
+        Video.ResetZoom();
+        return true;
+    }
+
+    private void OnTileWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (DataContext is not LiveSlotViewModel { IsPlaying: true }) return;
+        Video.ZoomByWheel(e.GetPosition(Video), e.Delta.Y);
+        e.Handled = true;
+    }
 
     /// <summary>Redesenha só o vídeo deste tile: o bitmap é reutilizado, então a troca de conteúdo não avisa sozinha.</summary>
     public void InvalidateVideo() => Video.InvalidateVisual();
@@ -35,7 +69,15 @@ public partial class LiveTileView : UserControl
         if (control is not null && !e.GetCurrentPoint(control).Properties.IsLeftButtonPressed) return;
         if (e.ClickCount == 2)
         {
+            if (ResetZoom()) { e.Handled = true; return; }
             owner.ToggleExpandCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+        if (control is not null && Video.IsZoomed && slot.IsPlaying)
+        {
+            _panFrom = e.GetPosition(this);
+            e.Pointer.Capture(control);
             e.Handled = true;
             return;
         }
@@ -52,6 +94,14 @@ public partial class LiveTileView : UserControl
 
     private void OnTilePointerMoved(object? sender, PointerEventArgs e)
     {
+        if (_panFrom is { } from)
+        {
+            var now = e.GetPosition(this);
+            Video.PanBy(now - from);
+            _panFrom = now;
+            e.Handled = true;
+            return;
+        }
         if (_dragIndex < 0 || sender is not Control tile) return;
         if (!e.GetCurrentPoint(tile).Properties.IsLeftButtonPressed)
         {
@@ -71,6 +121,7 @@ public partial class LiveTileView : UserControl
 
     private void OnTilePointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_panFrom is not null) { _panFrom = null; e.Pointer.Capture(null); e.Handled = true; return; }
         if (_dragIndex < 0) return;
         var from = _dragIndex;
         var wasDragging = _dragging;
@@ -83,7 +134,7 @@ public partial class LiveTileView : UserControl
         e.Handled = true;
     }
 
-    private void OnTileCaptureLost(object? sender, PointerCaptureLostEventArgs e) => EndDrag(null);
+    private void OnTileCaptureLost(object? sender, PointerCaptureLostEventArgs e) { _panFrom = null; EndDrag(null); }
 
     private void EndDrag(IPointer? pointer)
     {
@@ -105,15 +156,6 @@ public partial class LiveTileView : UserControl
         return -1;
     }
 
-    private void OnClosePressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (DataContext is not LiveSlotViewModel slot) return;
-        var owner = Owner;
-        if (owner is null) return;
-        owner.CloseSlot(slot.Index);
-        e.Handled = true;
-    }
-
     private void OnTileContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         if (DataContext is LiveSlotViewModel slot) Owner?.SelectSlot(slot.Index);
@@ -123,8 +165,8 @@ public partial class LiveTileView : UserControl
     {
         if (DataContext is not LiveSlotViewModel slot || Owner is not { } owner) { e.Cancel = true; return; }
         var assigned = slot.IsAssigned;
-        TileExpandItem.Header = owner.TileExpanded ? "Restaurar" : "Ampliar";
-        TileExpandItem.IsEnabled = assigned && (owner.TileExpanded || owner.LayoutSize > 1);
+        TileExpandItem.Header = owner.TileExpanded ? "Ver todas" : "Ampliar";
+        TileExpandItem.IsEnabled = owner.TileExpanded || (assigned && owner.LayoutSize > 1);
         TilePhotoItem.IsEnabled = slot.CanSavePhoto;
         TileQualityItem.IsEnabled = assigned;
         var selected = owner.SlotQualityOverride(slot.Index);
@@ -135,6 +177,11 @@ public partial class LiveTileView : UserControl
         TileReconnectItem.IsEnabled = assigned;
         TileRecordingItem.IsEnabled = assigned;
         TileCloseItem.IsEnabled = assigned;
+        var camera = owner.SlotCamera(slot.Index);
+        var manual = camera is { } m && owner.LocalRecording.IsManual(m.Device, m.Channel);
+        var automatic = !manual && camera is { } a && owner.LocalRecording.IsAutomatic(a.Device, a.Channel);
+        TileLocalRecordItem.Header = manual ? "Parar gravação manual" : automatic ? "Já grava no PC" : "Gravar no PC agora";
+        TileLocalRecordItem.IsEnabled = assigned && camera is not null && !automatic;
     }
 
     private void OnTileMenuExpandClick(object? sender, RoutedEventArgs e)
@@ -167,6 +214,13 @@ public partial class LiveTileView : UserControl
     private void OnTileMenuReconnectClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is LiveSlotViewModel slot && Owner is { } owner) owner.ReconnectSlot(slot.Index);
+        e.Handled = true;
+    }
+
+    private void OnTileMenuLocalRecordClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is LiveSlotViewModel slot && Owner is { } owner && owner.SlotCamera(slot.Index) is { } camera)
+            owner.LocalRecording.ToggleManual(camera.Device, camera.Channel);
         e.Handled = true;
     }
 

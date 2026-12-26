@@ -4,7 +4,7 @@ namespace DvrNext.Core;
 
 public sealed record DatabaseMigrationResult(string DestinationPath, string? BackupPath, int DeviceCount, IReadOnlyList<string> Warnings);
 
-/// <summary>Migração explícita de um banco legado do SIMNeo (esquema v1–v4) para o banco do DvrNext, com backup.</summary>
+/// <summary>Migração explícita de um banco legado do SIMNeo (esquema v1–v5) para o banco do DvrNext, com backup.</summary>
 public static class DatabaseMigration
 {
     public static DatabaseMigrationResult MigrateSimNeoDatabase(string sourcePath, string destinationPath)
@@ -55,7 +55,7 @@ public static class DatabaseMigration
             using var versionCommand = connection.CreateCommand();
             versionCommand.CommandText = "PRAGMA user_version;";
             var version = Convert.ToInt64(versionCommand.ExecuteScalar());
-            if (version is < 1 or > 4) throw new InvalidOperationException($"Versão de banco SIMNeo incompatível: {version} (esperado 1 a 4).");
+            if (version is < 1 or > 5) throw new InvalidOperationException($"Versão de banco SIMNeo incompatível: {version} (esperado 1 a 5).");
             using var tableCommand = connection.CreateCommand();
             tableCommand.CommandText = "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('devices', 'channels');";
             if (Convert.ToInt64(tableCommand.ExecuteScalar()) < 2)
