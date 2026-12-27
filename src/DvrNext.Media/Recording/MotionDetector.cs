@@ -10,7 +10,7 @@ namespace DvrNext.Media.Recording;
 public sealed class MotionDetector
 {
     public const int Width = 160, Height = 90, Rate = 5;
-    private const int Block = 10, Columns = Width / Block, Rows = Height / Block, Blocks = Columns * Rows;
+    internal const int Block = 10, Columns = Width / Block, Rows = Height / Block, Blocks = Columns * Rows;
     private const int PixelChange = 16, PixelsPerBlock = 3, MaxIgnored = 6;
     private readonly byte[][] _history = [.. Enumerable.Range(0, Rate).Select(_ => new byte[Width * Height])];
     private readonly List<bool[]> _active = [];
@@ -22,20 +22,26 @@ public sealed class MotionDetector
         var active = new bool[Blocks]; var index = _active.Count;
         if (index > 0)
         {
-            var before = _history[index < Rate ? 0 : index % Rate];
-            for (var block = 0; block < Blocks; block++)
-            {
-                var changed = 0; var origin = block / Columns * Block * Width + block % Columns * Block;
-                for (var y = 0; y < Block && !active[block]; y++)
-                    for (var x = 0; x < Block; x++)
-                    {
-                        var at = origin + y * Width + x;
-                        if (Math.Abs(frame[at] - before[at]) > PixelChange && ++changed >= PixelsPerBlock) { active[block] = true; break; }
-                    }
-            }
+            Compare(frame, _history[index < Rate ? 0 : index % Rate], active);
         }
         frame.CopyTo(_history[index % Rate]);
         _active.Add(active);
+    }
+
+    /// <summary>Marca os blocos em que alguns pontos mudaram bastante.</summary>
+    internal static void Compare(ReadOnlySpan<byte> frame, ReadOnlySpan<byte> before, bool[] active)
+    {
+        for (var block = 0; block < Blocks; block++)
+        {
+            var changed = 0; var origin = block / Columns * Block * Width + block % Columns * Block;
+            active[block] = false;
+            for (var y = 0; y < Block && !active[block]; y++)
+                for (var x = 0; x < Block; x++)
+                {
+                    var at = origin + y * Width + x;
+                    if (Math.Abs(frame[at] - before[at]) > PixelChange && ++changed >= PixelsPerBlock) { active[block] = true; break; }
+                }
+        }
     }
 
     /// <summary>Trechos com movimento, já com a folga pedida. Depois do último quadro analisado, tudo conta como movimento.</summary>
@@ -63,12 +69,12 @@ public sealed class MotionDetector
     }
 
     /// <summary>Analisa um arquivo inteiro, com um núcleo e prioridade baixa. Devolve null se não der para confiar no resultado.</summary>
-    public static async Task<List<KeepRange>?> AnalyzeAsync(string ffmpeg, string file, double before, double after, CancellationToken ct)
+    public static async Task<List<KeepRange>?> AnalyzeAsync(string ffmpeg, string file, double before, double after, ProcessPriorityClass priority, CancellationToken ct)
     {
         var info = new ProcessStartInfo { FileName = ffmpeg, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var argument in FfmpegCommands.MotionFrames(file, Width, Height, Rate)) info.ArgumentList.Add(argument);
         using var process = FfmpegProcess.Start(info);
-        try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+        try { process.PriorityClass = priority; } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
         var errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
         try
         {

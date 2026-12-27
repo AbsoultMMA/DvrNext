@@ -3,7 +3,8 @@ using DvrNext.Media;
 using DvrNext.Server;
 
 ServerOptions options;
-try { options = ServerOptions.Parse(args); }
+// RUNTIME_DIRECTORY vem do systemd: é onde o pedido de atualização é deixado.
+try { options = ServerOptions.Parse(args) with { RequestFolder = Environment.GetEnvironmentVariable("RUNTIME_DIRECTORY") }; }
 catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); return 2; }
 
 Directory.CreateDirectory(options.DataDirectory);
@@ -17,7 +18,8 @@ try
     var state = app.Services.GetRequiredService<ServerState>();
     await app.StartAsync();
     Console.WriteLine($"DvrNext Server {ServerHost.Version} em http://{options.Listen}:{options.Port}");
-    if (state.SetupCode is { } code) Console.WriteLine($"Primeiro acesso: abra /admin e use o código {code} para criar a senha.");
+    if (state.NeedsPassword) Console.WriteLine("Primeiro acesso: abra /admin e crie a senha. Até lá, qualquer pessoa na rede pode criá-la.");
+    state.Updates.Start();
     AppLog.Info($"Servidor {ServerHost.Version} iniciado na porta {options.Port}.");
     await app.WaitForShutdownAsync();
     return 0;

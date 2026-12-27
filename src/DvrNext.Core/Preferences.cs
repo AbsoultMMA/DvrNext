@@ -15,6 +15,8 @@ public sealed class Preferences
     [JsonPropertyName("prevent_sleep")] public bool PreventSleep { get; set; } = true;
     /// <summary>Modo leve: auto, on ou off.</summary>
     [JsonPropertyName("lite_mode")] public string LiteMode { get; set; } = "auto";
+    /// <summary>Versões novas: notify, auto ou off.</summary>
+    [JsonPropertyName("updates")] public string Updates { get; set; } = UpdateModes.Notify;
 
     public static Preferences Parse(string? json)
     {

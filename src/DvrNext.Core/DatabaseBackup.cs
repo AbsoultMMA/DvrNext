@@ -56,6 +56,16 @@ public static class DatabaseBackup
         lock (Gate) if (!File.Exists(target)) Copy(source, target);
     }
 
+    /// <summary>Guarda o cadastro atual antes de ele ser trocado pelo de um arquivo. Não entra nas opções de restauração automática.</summary>
+    public static void SaveBeforeReplace(string databasePath, DateTime now)
+    {
+        lock (Gate)
+        {
+            using var source = Connect(databasePath, SqliteOpenMode.ReadOnly);
+            Copy(source, Path.Combine(Folder(databasePath), $"{Name(databasePath)}-antes-de-restaurar-{now:yyyyMMdd-HHmmss}.db"));
+        }
+    }
+
     /// <summary>Cópias que abrem sem erro, da mais nova para a mais velha.</summary>
     public static List<DatabaseCopy> List(string databasePath)
     {

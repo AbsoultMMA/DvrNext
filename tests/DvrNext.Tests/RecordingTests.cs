@@ -76,10 +76,10 @@ public class RecordingTests
         Assert.DoesNotContain(RecordingLibrary.PlanCleanup(files, new RecordingSettings { MinFreeGb = 500 }, Now, 0, recent), f => f.Protected);
     }
 
-    private static string AddRecording(string root, DateTime start, int seconds, byte format = 1, bool withStsd = true)
+    internal static string AddRecording(string root, DateTime start, int seconds, byte format = 1, bool withStsd = true, long device = 1)
     {
         static byte[] Box(string type, params byte[] body) => [0, 0, 0, (byte)(8 + body.Length), .. System.Text.Encoding.ASCII.GetBytes(type), .. body];
-        var folder = RecordingLibrary.Prepare(root, new RecordingFolderInfo(1, 0, "Loja d'Ana", "Entrada"), start);
+        var folder = RecordingLibrary.Prepare(root, new RecordingFolderInfo(device, 0, "Loja d'Ana", "Entrada"), start);
         var path = Path.Combine(folder, start.ToString("yyyy-MM-dd"), start.ToString("HH-mm-ss") + ".mp4");
         var description = new byte[94]; description[0] = format;
         var stbl = withStsd ? Box("stbl", Box("stsd", description)) : Box("stbl");

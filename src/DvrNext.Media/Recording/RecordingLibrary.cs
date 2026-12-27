@@ -80,6 +80,24 @@ public static partial class RecordingLibrary
         return result;
     }
 
+    /// <summary>
+    /// Configuração salva ou, sem nenhuma, a inicial. Uma pasta que já tem gravações indica programa reinstalado ou cadastro
+    /// perdido: os limites iniciais apagariam vídeo antigo antes de alguém escolher, então só a falta de espaço apaga.
+    /// </summary>
+    public static RecordingSettings FirstSettings(string? saved, string? folder = null)
+    {
+        var settings = RecordingSettings.Parse(saved);
+        if (!string.IsNullOrWhiteSpace(saved)) return settings;
+        try
+        {
+            if (!CameraFolders(folder ?? settings.EffectiveFolder()).Any(c => DayFolders(c.Folder).Any(d => d.Folder.EnumerateFiles("*.mp4").Any()))) return settings;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { AppLog.Warn("Não foi possível conferir se a pasta já tinha gravações.", ex); }
+        settings.RetentionDays = 0; settings.MinFreeGb = RecordingSettings.MinimumFreeGbFloor;
+        AppLog.Info("Gravação: a pasta já tinha gravações e não há limites salvos. Nenhuma será apagada por ser antiga.");
+        return settings;
+    }
+
     /// <summary>Gravações de uma câmera num dia, sem percorrer a biblioteca inteira.</summary>
     public static List<RecordingFile> ScanDay(string root, long device, ushort channel, DateOnly day)
     {
@@ -93,6 +111,14 @@ public static partial class RecordingLibrary
         }
         result.Sort((a, b) => a.Start.CompareTo(b.Start));
         return result;
+    }
+
+    /// <summary>Gravações que têm imagem entre os dois horários, inclusive a que começou na véspera e virou a noite.</summary>
+    public static List<RecordingSpan> SpansBetween(string root, long device, ushort channel, DateTime from, DateTime to, TimeSpan segment)
+    {
+        var files = new List<RecordingFile>();
+        for (var day = DateOnly.FromDateTime(from).AddDays(-1); day <= DateOnly.FromDateTime(to); day = day.AddDays(1)) files.AddRange(ScanDay(root, device, channel, day));
+        return [.. Spans(files, segment).Where(s => s.End > from && s.File.Start < to)];
     }
 
     private static void ReadDay(DirectoryInfo day, DateTime date, RecordingFolderInfo info, List<RecordingFile> result)

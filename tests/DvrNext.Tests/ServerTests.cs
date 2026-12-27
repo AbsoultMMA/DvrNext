@@ -68,16 +68,18 @@ public partial class AppFlowTests
     }
 
     [Fact]
-    public void Server_access_needs_the_setup_code_limits_guesses_and_can_revoke_a_tv()
+    public void Server_access_creates_the_password_once_limits_guesses_and_can_revoke_a_tv()
     {
         var config = new ServerConfig(); var saves = 0;
         var access = new AccessControl(config, () => saves++);
-        var code = access.SetupCode!;
-        Assert.Throws<ServerException>(() => access.Setup("x", "senha-teste", "a"));
-        Assert.Throws<ServerException>(() => access.Setup(code, "curta", "a"));
-        Assert.Equal(Role.Admin, access.RoleOf(access.Setup(code, "senha-teste", "a")));
+        Assert.True(access.NeedsPassword);
+        Assert.Throws<ServerException>(() => access.Setup(""));
+        var small = new AccessControl(new ServerConfig(), () => { });
+        Assert.Equal(Role.Admin, small.RoleOf(small.Setup("1")));
+        Assert.Equal(Role.Admin, access.RoleOf(access.Setup("senha-teste")));
+        Assert.False(access.NeedsPassword);
         Assert.DoesNotContain("senha-teste", JsonSerializer.Serialize(config));
-        Assert.Throws<ServerException>(() => access.Setup(code, "outra-senha", "a"));
+        Assert.Throws<ServerException>(() => access.Setup("outra-senha"));
 
         for (var i = 0; i < 5; i++) Assert.Equal(401, Assert.Throws<ServerException>(() => access.Login("errada", "b")).Status);
         Assert.Equal(429, Assert.Throws<ServerException>(() => access.Login("senha-teste", "b")).Status);
@@ -94,7 +96,7 @@ public partial class AppFlowTests
         Assert.Equal(Role.Tv, new AccessControl(config, () => { }).RoleOf(tv));
         var old = access.Login("senha-teste", "d");
         Assert.Equal(400, Assert.Throws<ServerException>(() => access.ChangePassword("errada", "senha-nova-1", "d")).Status);
-        Assert.Throws<ServerException>(() => access.ChangePassword("senha-teste", "curta", "d"));
+        Assert.Throws<ServerException>(() => access.ChangePassword("senha-teste", "", "d"));
         Assert.Equal(Role.Admin, access.RoleOf(access.ChangePassword("senha-teste", "senha-nova-1", "d")));
         Assert.Equal((Role.None, Role.Tv), (access.RoleOf(old), access.RoleOf(tv)));
         Assert.Throws<ServerException>(() => access.Login("senha-teste", "e"));
@@ -164,9 +166,9 @@ public partial class AppFlowTests
             using (var foreign = new HttpClient { BaseAddress = new Uri(origin) })
             {
                 foreign.DefaultRequestHeaders.Add("Origin", "http://outro.example");
-                Assert.Equal(HttpStatusCode.Forbidden, (await foreign.PostAsJsonAsync("/api/configurar", new { codigo = state.SetupCode, senha = "senha-teste" })).StatusCode);
+                Assert.Equal(HttpStatusCode.Forbidden, (await foreign.PostAsJsonAsync("/api/configurar", new { senha = "senha-teste" })).StatusCode);
             }
-            Assert.True((await admin.PostAsJsonAsync("/api/configurar", new { codigo = state.SetupCode, senha = "senha-teste" })).IsSuccessStatusCode);
+            Assert.True((await admin.PostAsJsonAsync("/api/configurar", new { senha = "senha-teste" })).IsSuccessStatusCode);
             var created = await (await admin.PostAsJsonAsync("/api/admin/tela", new { nome = "Loja São João", colunas = 0, hd = false, cameras = new[] { new { device = 1, channel = 0 } } })).Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("loja-sao-joao", created.GetProperty("slug").GetString());
             Assert.DoesNotContain("segredo-dvr", await admin.GetStringAsync("/api/admin/painel"));
@@ -206,7 +208,7 @@ public partial class AppFlowTests
                 Assert.Equal("ftyp", Encoding.ASCII.GetString(buffer, 4, 4));
             }
             Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync("/api/admin/linha?device=1&channel=0&dia=../..")).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync("/api/admin/arquivo?device=1&channel=0&dia=2026-12-24&hora=../x")).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync("/api/admin/arquivo?device=1&channel=0&dia=2026-12-24&hora=../x")).StatusCode);
             Assert.True((await admin.DeleteAsync("/api/admin/dvr/1")).IsSuccessStatusCode);
             Assert.Empty(state.Views.Single().Cameras);
             await app.StopAsync();

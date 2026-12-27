@@ -24,7 +24,7 @@ Sem esse disco, as gravações ficam no disco do sistema.
 Copie o pacote para o contêiner. Do host Proxmox, trocando `101` pelo número do seu:
 
 ```bash
-pct push 101 DvrNext-Server-0.52.0-linux-x64.tar.gz /root/dvrnext.tar.gz
+pct push 101 DvrNext-Server-0.55.0-linux-x64.tar.gz /root/dvrnext.tar.gz
 pct enter 101
 ```
 
@@ -32,10 +32,10 @@ Dentro do contêiner:
 
 ```bash
 cd /root && tar xzf dvrnext.tar.gz
-bash DvrNext-Server-0.52.0-linux-x64/install.sh
+bash DvrNext-Server-0.55.0-linux-x64/install.sh
 ```
 
-O instalador usa a internet só para instalar o FFmpeg do próprio Debian/Ubuntu. No fim ele mostra os endereços e o código do primeiro acesso.
+O instalador usa a internet só para instalar o FFmpeg do próprio Debian/Ubuntu. No fim ele mostra os endereços. **Abra a administração e crie a senha logo em seguida:** até lá, qualquer pessoa na sua rede pode criá-la.
 
 Para usar o disco do passo 2:
 
@@ -45,16 +45,10 @@ sed -i 's#^RECORDINGS=.*#RECORDINGS=/gravacoes#' /etc/default/dvrnext-server
 systemctl restart dvrnext-server
 ```
 
-O código muda a cada vez que o servidor liga, até você criar a senha. Para ver o atual:
-
-```bash
-journalctl -u dvrnext-server -o cat | grep "Primeiro acesso" | tail -1
-```
-
 ## 4. Configurar
 
-1. No computador, abra `http://IP:8080/admin`, digite o código e crie a senha.
-2. Em **DVRs**, cadastre o aparelho. Para trazer os do programa do Windows, abra lá **Câmeras → Mais opções… → Exportar para o servidor**, escolha uma senha e importe o arquivo aqui. Depois apague o arquivo, porque ele contém as senhas dos DVRs.
+1. No computador, abra `http://IP:8080/admin`, crie a senha e guarde-a bem. Para entrar depois, o usuário é **admin**.
+2. Em **DVRs**, cadastre o aparelho. Para trazer os do programa do Windows, abra lá **Câmeras → Mais opções… → Salvar cópia ou levar ao servidor**, escolha uma senha e importe o arquivo aqui. Guarde o arquivo fora do computador ou apague: ele contém as senhas dos DVRs.
 3. Em **Telas**, escolha as câmeras e a ordem. Cada tela ganha um endereço, como `/tv/loja`.
 4. Na TV, abra `http://IP:8080/tv`. Ela mostra um código de 6 números.
 5. Na administração, em **Acesso**, digite esse código. A TV fica autorizada e não pede de novo.
@@ -65,13 +59,15 @@ journalctl -u dvrnext-server -o cat | grep "Primeiro acesso" | tail -1
 
 Em **Acesso > Pessoas**, crie o usuário, escolha as câmeras e diga se ele pode ver gravações. Ele abre `http://IP-DO-SERVIDOR:8080/admin` e entra com o nome e a senha dele. Você continua entrando como **admin**.
 
+No celular, marque **Continuar conectado neste aparelho** para não digitar a senha toda vez; vale até ficar 30 dias sem usar. Não marque no computador de outra pessoa. Se perder o celular, use **Acesso > Desconectar os outros aparelhos**.
+
 ## Usar no programa do Windows
 
 1. No DvrNext do Windows, abra **Câmeras > Adicionar** e escolha o tipo **Servidor DvrNext**.
 2. Informe o IP do servidor, a porta 8080 e um usuário criado em **Acesso**. O **admin** também funciona, mas uma conta própria é mais segura.
 3. Use **Testar conexão** e salve.
 
-As câmeras passam pelo servidor, então o DVR não recebe conexões a mais. Se o mesmo DVR também estiver cadastrado direto no programa, exclua-o para não abrir as duas. As gravações do servidor ficam na página dele. Servidor e programa precisam ser da versão 0.40 ou mais nova.
+As câmeras passam pelo servidor, então o DVR não recebe conexões a mais. Se o mesmo DVR também estiver cadastrado direto no programa, exclua-o para não abrir as duas. As gravações do servidor aparecem na página **Gravações** do programa, se a conta puder vê-las. Para isso, os dois precisam ser 0.54 ou mais novos; para assistir ao vivo, basta a 0.40.
 
 ## Assistir, baixar e proteger
 
@@ -101,15 +97,27 @@ O servidor avisa quando um DVR some da rede, uma câmera para de gravar, o disco
 
 - **Telegram:** converse com o @BotFather, envie `/newbot` e cole a chave na página. Mande qualquer mensagem ao seu robô e toque em **Procurar conversa**. Para avisar um grupo, coloque o robô nele.
 - **E-mail:** use a porta 587. No Gmail, crie uma senha de app.
-- **Sem internet:** os avisos ficam guardados e são enviados quando ela voltar, por até 24 horas. Se o servidor reiniciar antes, os que estavam na fila se perdem.
+- **Sem internet:** os avisos ficam guardados e são enviados quando ela voltar, por até 24 horas. Se o servidor reiniciar antes, a fila continua; só as fotos se perdem.
 - **Servidor desligado:** ele não consegue avisar enquanto está sem energia. Quando volta, conta por quanto tempo ficou desligado.
 
-Os nomes dos DVRs e das câmeras passam pelo Telegram ou pelo seu e-mail. Senhas, endereços e imagens não são enviados.
+### Movimento com foto
+
+Em **Avisos > Movimento**, marque as câmeras, o horário, a sensibilidade e quantos minutos esperar entre um aviso e outro da mesma câmera.
+
+- **Na linha do tempo:** os horários com movimento aparecem em **Assistir**. Com **Marcar na linha do tempo também fora do horário dos avisos**, vale o dia todo e nem precisa de Telegram ou e-mail.
+- **Link para a gravação:** se a câmera estiver gravando, o aviso abre o vídeo daquele horário. Confira o **Endereço deste servidor nos avisos**: ele só abre na mesma rede ou por VPN.
+
+- O servidor analisa a imagem normal (substream) das câmeras marcadas durante todo o horário, ou o dia todo com a opção acima, o que usa processador. Comece com poucas e veja o número em **Saúde**.
+- Nos primeiros 10 segundos ele só aprende a cena.
+- Chuva, sombras, faróis e insetos podem avisar à toa. Se acontecer, use **Só movimentos grandes**.
+- Isto é um aviso, não um alarme de segurança: algo muito pequeno ou distante pode passar.
+
+Os nomes dos DVRs e das câmeras passam pelo Telegram ou pelo seu e-mail e, com **Mandar uma foto junto**, também a imagem da câmera. Com o link, vai junto o endereço do servidor na sua rede. Senhas e endereços dos DVRs não são enviados.
 
 ## Cuidados
 
 - **Vídeo em H.264.** Muitas TVs não abrem H.265. No DVR, deixe o fluxo extra (substream) em H.264. A qualidade "Normal" usa esse fluxo.
-- **TV antiga.** Se o navegador da TV não abrir o vídeo, use uma TV box com Chrome.
+- **TV simples.** Muitas TVs só abrem dois ou três vídeos de uma vez. As câmeras que falharem passam sozinhas para imagens em sequência, menos fluidas que o vídeo. Se a tela ficar piscando, marque **Enviar imagens no lugar do vídeo** em **Telas**. Isso usa mais processador do servidor.
 - **Não abra a porta 8080 para a internet.** A página usa HTTP, sem criptografia. Para ver de fora, use uma VPN, como WireGuard ou Tailscale.
 - **Hora certa.** As gravações usam a hora do contêiner: `timedatectl set-timezone America/Sao_Paulo`. Se a data pular mais de 3 dias ou voltar mais de 1, o servidor para de apagar gravações antigas e pede para conferir em **Saúde**. A falta de espaço continua apagando as mais antigas.
 - **Disco das gravações.** Se ele não estiver montado, a gravação para e o servidor avisa, em vez de encher o disco do sistema.
@@ -123,7 +131,26 @@ Os nomes dos DVRs e das câmeras passam pelo Telegram ou pelo seu e-mail. Senhas
 | Ver mensagens | `journalctl -u dvrnext-server -f` |
 | Registros completos | `/var/lib/dvrnext-server/logs` |
 | Mudar porta ou pasta | `/etc/default/dvrnext-server`, depois `systemctl restart dvrnext-server` |
-| Atualizar | Rodar o `install.sh` do pacote novo |
+| Atualizar | Em **Saúde**, **Atualizar agora**, ou `dvrnext-server-update` como root |
+| Ver a última atualização | `journalctl -u dvrnext-server-update` |
+
+## Personalizar e atualizar
+
+Em **Saúde > Personalizar**, escolha os números, os gráficos, a barra de baixo, o nome do painel e as cores.
+
+O servidor procura uma versão nova por dia no GitHub. Em **Saúde > Atualizações**, escolha entre avisar, instalar sozinho de madrugada ou não procurar. A gravação para por cerca de um minuto. Se a versão nova não ligar, a anterior volta com o cadastro de antes.
+
+Isso funciona a partir da 0.53. Se a sua é mais antiga, rode o `install.sh` do pacote novo uma vez.
+
+## Cópia para guardar fora
+
+As cópias diárias ficam no mesmo disco e só abrem neste servidor. Para o caso de o disco queimar, em **Saúde > Cópia do servidor**, digite a senha do administrador, escolha uma senha para o arquivo e use **Baixar cópia**. Guarde o arquivo e a senha em outro lugar e repita quando mudar algo.
+
+Para voltar: instale o servidor, crie uma senha qualquer, abra **Saúde > Restaurar** e escolha o arquivo. Tudo é trocado, inclusive a senha do administrador, que volta a ser a daquela época. As gravações não vão na cópia; as que já estão no disco continuam ligadas às câmeras. A pasta das gravações é sempre a deste servidor.
+
+Se os limites guardados na cópia fossem apagar gravações daqui, a página mostra quantas e pergunta. **Cancelar** restaura o resto e mantém os limites deste servidor.
+
+O que havia antes fica em `copias`, com o nome `antes-de-restaurar`.
 
 O cadastro tem cópias diárias em `/var/lib/dvrnext-server/copias`. Se o arquivo se estragar, o servidor volta sozinho da mais nova e avisa.
 

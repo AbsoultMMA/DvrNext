@@ -53,23 +53,18 @@ function desenhar() {
   lista('lista-tvs', painel.tvs.map(t => item(t.nome, `Autorizada em ${t.desde}`, botao('Remover', async () => { if (!confirm(`Remover o acesso de ${t.nome}?`)) return; await pedir('DELETE', '/api/admin/tv/' + t.id); await atualizar(); }))), 'Nenhuma TV autorizada.');
   lista('lista-usuarios', painel.usuarios.map(u => item(u.nome, `${u.todas ? 'Todas as câmeras' : u.cameras.length === 1 ? '1 câmera' : u.cameras.length + ' câmeras'} · ${u.gravacoes ? 'Vê gravações' : 'Só ao vivo'}`, botao('Editar', () => editarUsuario(u)),
     botao('Excluir', async () => { if (!confirm(`Excluir ${u.nome}? O acesso dessa pessoa termina agora.`)) return; await pedir('DELETE', '/api/admin/usuario/' + u.id); if (editandoUsuario === u.id) editarUsuario(null); await atualizar(); }))), 'Nenhum usuário ainda.');
-  lista('ultimos', painel.avisos.ultimos.map(a => item(a.texto, `${a.hora} · ${a.resultado}`)), 'Nenhum aviso desde que o servidor ligou.');
-  const s = painel.saude, gb = v => `${v.toLocaleString('pt-BR')} GB`;
-  const numeros = [['Gravando', `${s.gravando} de ${s.paraGravar}`], ['Gravações', gb(s.usadoGb)], ['Protegidas da limpeza', gb(s.protegidoGb)], ...(s.compactacao ? [['Compactação', `${gb(s.compactacao.economiaGb)} economizados em ${s.compactacao.arquivos} arquivos desde que o servidor ligou. ${s.compactacao.situacao}`]] : []), ['Livre no disco', s.livreGb == null ? 'Sem leitura' : gb(s.livreGb)],
-    ['Dias que ainda cabem', s.diasRestantes == null ? 'Calculando' : s.diasRestantes.toLocaleString('pt-BR')], ['Memória do servidor', `${s.memoriaMb} MB`], ['Processos de vídeo', s.ffmpeg], ['Ligado há', `${s.horas.toLocaleString('pt-BR')} h`], ['Hora do servidor', s.hora]];
-  if (s.problema) numeros.unshift(['Problema no disco', s.problema]);
+  el('ultima-copia').textContent = painel.copia ? `Última cópia baixada em ${painel.copia}.` : 'Nenhuma cópia foi baixada ainda.';
+  lista('ultimos', painel.avisos.ultimos.map(a => item(a.texto, `${a.hora} · ${a.resultado}`, ...(a.ver ? [botao('Ver gravação', () => verGravacao(a.ver, true))] : []))), 'Nenhum aviso ainda.');
+  const s = painel.saude;
   const cuidados = [];
   if (s.dataErrada) cuidados.push(item('Confira a data do servidor', s.dataErrada, botao('A data está certa', async () => { if (!confirm(`Hoje é ${painel.saude.hora}? Se a data estiver errada, gravações podem ser apagadas antes da hora.`)) return; await pedir('POST', '/api/admin/gravacao/data-certa'); await atualizar(); })));
   if (s.semDisco) cuidados.push(item('O disco das gravações não está conectado', 'Se ele não vai mais ser usado, a gravação pode continuar na mesma pasta, no disco do sistema.', botao('Gravar mesmo assim', async () => { await pedir('POST', '/api/admin/gravacao/usar-pasta'); await atualizar(); })));
   // O painel se atualiza sozinho: só troca os botões quando o aviso muda, para não perder um clique no meio.
-  const caixa = el('cuidados'), avisos = JSON.stringify([s.dataErrada, s.semDisco]);
+  const nova = desenharAtualizacao();
+  if (nova) cuidados.push(nova);
+  const caixa = el('cuidados'), avisos = JSON.stringify([s.dataErrada, s.semDisco, nova && nova.textContent]);
   if (caixa.dataset.avisos !== avisos) { caixa.dataset.avisos = avisos; caixa.replaceChildren(...cuidados); caixa.hidden = !cuidados.length; }
-  // Rodapé técnico, igual ao do programa do Windows.
-  el('barra').replaceChildren(...[['GRAVANDO', `${s.gravando} de ${s.paraGravar}`], ['DVRS NA REDE', `${painel.dvrs.filter(d => d.online).length} de ${painel.dvrs.length}`], ['VÍDEOS AO VIVO', s.aoVivo.length],
-    ['PROCESSOS', s.ffmpeg], ['MEMÓRIA', `${s.memoriaMb} MB`], ['DISCO USADO', gb(s.usadoGb)], ['LIGADO HÁ', `${s.horas.toLocaleString('pt-BR')} h`]].map(([t, v]) => { const d = criar('span'); d.append(criar('small', t), criar('b', String(v))); return d; }));
-  el('numeros').replaceChildren(...numeros.map(([t, v]) => { const d = criar('div'); d.append(criar('dt', t), criar('dd', String(v), t.startsWith('Problema') ? 'erro' : '')); return d; }));
-  const nomes = new Map(canais().map(c => [chave(c), c.titulo]));
-  lista('ao-vivo', s.aoVivo.map(v => item(nomes.get(chave(v)) || 'Câmera', `${v.estado} · ${v.telas} ${v.telas === 1 ? 'tela' : 'telas'} · ${v.hd ? 'HD' : 'Normal'}`)), 'Ninguém assistindo agora.');
+  desenharSaude();
   for (const c of canais()) { const td = document.querySelector(`[data-situacao="${chave(c)}"]`); if (td) { td.textContent = c.estado || '—'; td.className = c.problema ? 'erro' : ''; } }
 }
 
@@ -107,6 +102,7 @@ let papel = '';
 async function atualizar(formularios) {
   const novo = await pedir('GET', papel === 'user' ? '/api/pessoa' : '/api/admin/painel');
   // Câmeras liberadas ou retiradas aparecem sem a pessoa entrar de novo.
+  if (papel !== 'user' && painel && painel.saude.versao !== novo.saude.versao) { location.reload(); return; }
   if (papel === 'user' && painel && JSON.stringify(novo) !== JSON.stringify(painel)) formularios = true;
   painel = novo;
   if (papel === 'user') { mostrarAbas(); if (aba === 'assistir' && !painel.gravacoes) mostrarAba('cameras'); }
@@ -137,7 +133,7 @@ function editarTela(t) {
   const form = el('form-tela'), f = form.elements; form.reset(); editandoTela = t ? t.slug : null;
   el('titulo-tela').textContent = t ? `Editar ${t.name}` : 'Criar tela'; el('cancelar-tela').hidden = !t;
   ordem = t ? t.cameras.map(chave) : [];
-  if (t) { f.nome.value = t.name; f.colunas.value = t.columns; f.hd.value = t.hd ? '1' : ''; }
+  if (t) { f.nome.value = t.name; f.colunas.value = t.columns; f.hd.value = t.hd ? '1' : ''; f.imagens.checked = t.images; }
   const caixas = canais().map(c => {
     const l = criar('label'), i = criar('input'); i.type = 'checkbox'; i.checked = ordem.includes(chave(c));
     i.onchange = () => { ordem = ordem.filter(x => x !== chave(c)); if (i.checked) ordem.push(chave(c)); desenharOrdem(); };
@@ -169,22 +165,33 @@ function desenharAvisos() {
   for (const n of ['delayMinutes', 'telegramChat', 'smtpHost', 'smtpPort', 'smtpUser', 'emailTo']) f[n].value = a[n];
   f.telegram.checked = a.telegram; f.email.checked = a.email; f.telegramToken.value = f.smtpPassword.value = '';
   f.telegramToken.placeholder = a.temToken ? 'Já salva' : ''; f.smtpPassword.placeholder = a.temSenha ? 'Já salva' : '';
+  f.motion.checked = a.motion; f.motionPhoto.checked = a.motionPhoto; f.motionPause.value = a.motionPause; f.motionSensitivity.value = a.motionSensitivity;
+  f.motionAllDay.checked = a.motionAllDay; f.publicUrl.value = a.publicUrl ?? location.origin;
+  f.motionStart.value = deMinutos(a.motionStart); f.motionEnd.value = deMinutos(a.motionEnd);
+  const marcadas = new Set(a.motionCameras.map(chave));
+  el('cameras-movimento').replaceChildren(...canais().map(c => { const l = criar('label'), e = criar('input'); e.type = 'checkbox'; e.value = chave(c); e.checked = marcadas.has(e.value); l.append(e, ` ${c.titulo}`); return l; }));
+  el('opcoes-movimento').hidden = !a.motion;
 }
+const deMinutos = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const emMinutos = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m || 0; };
 function lerAvisos() {
   const f = el('form-avisos').elements, r = {};
   for (const n of ['telegramToken', 'telegramChat', 'smtpHost', 'smtpUser', 'smtpPassword', 'emailTo']) r[n] = f[n].value;
-  return { ...r, delayMinutes: Number(f.delayMinutes.value), smtpPort: Number(f.smtpPort.value) || 587, telegram: f.telegram.checked, email: f.email.checked };
+  return { ...r, delayMinutes: Number(f.delayMinutes.value), smtpPort: Number(f.smtpPort.value) || 587, telegram: f.telegram.checked, email: f.email.checked,
+    motion: f.motion.checked, motionPhoto: f.motionPhoto.checked, motionAllDay: f.motionAllDay.checked, publicUrl: f.publicUrl.value, motionStart: emMinutos(f.motionStart.value), motionEnd: emMinutos(f.motionEnd.value), motionPause: Number(f.motionPause.value), motionSensitivity: Number(f.motionSensitivity.value),
+    motionCameras: [...document.querySelectorAll('#cameras-movimento input:checked')].map(i => separar(i.value)) };
 }
 const separar = k => { const [device, channel] = k.split(':').map(Number); return { device, channel }; };
 
 function abrirAcesso() {
-  painel = null; el('topo').hidden = el('barra').hidden = true; document.body.className = ''; mostrarAba(''); document.dispatchEvent(new Event('aba')); aba = 'dvrs';
+  painel = null; editarPainel(false); el('topo').hidden = el('barra').hidden = true; document.body.className = ''; mostrarAba(''); document.dispatchEvent(new Event('aba')); aba = 'dvrs';
   el('acesso').hidden = false; el('acesso').reset();
   el('acesso-titulo').textContent = configurado ? 'Entrar' : 'Criar a senha';
-  el('acesso-texto').textContent = configurado ? 'O administrador entra com o usuário admin.' : 'O código está no registro do servidor. No Linux: journalctl -u dvrnext-server';
-  el('linha-codigo').hidden = el('linha-repetir').hidden = configurado; el('linha-usuario').hidden = !configurado;
-  const f = el('acesso').elements; f.codigo.required = f.repetir.required = !configurado; f.senha.autocomplete = configurado ? 'current-password' : 'new-password';
-  (configurado ? f.usuario.value === 'admin' ? f.senha : f.usuario : f.codigo).focus();
+  el('acesso').querySelector('.principal, button').textContent = configurado ? 'Entrar' : 'Criar senha';
+  el('acesso-texto').textContent = configurado ? 'O administrador entra com o usuário admin.' : 'Primeiro acesso: escolha a senha do usuário admin.';
+  el('linha-repetir').hidden = configurado; el('linha-usuario').hidden = el('linha-manter').hidden = !configurado;
+  const f = el('acesso').elements; f.repetir.required = !configurado; f.senha.autocomplete = configurado ? 'current-password' : 'new-password';
+  (configurado && f.usuario.value !== 'admin' ? f.usuario : f.senha).focus();
 }
 function mostrarAbas() {
   for (const b of document.querySelectorAll('#abas button')) b.hidden = soAssiste() ? !(b.dataset.aba === 'cameras' || b.dataset.aba === 'assistir' && painel.gravacoes) : 'pessoa' in b.dataset;
@@ -192,14 +199,32 @@ function mostrarAbas() {
 }
 async function abrirPainel() {
   papel = (await pedir('GET', '/api/estado')).papel;
-  await atualizar(true); mostrarAbas(); if (soAssiste()) aba = 'cameras';
-  el('acesso').hidden = true; el('topo').hidden = false; el('barra').hidden = soAssiste(); document.body.className = 'dentro'; mostrarAba(aba);
+  await atualizar(true); mostrarAbas(); aba = soAssiste() ? 'cameras' : painel.aparencia.start;
+  el('acesso').hidden = true; el('topo').hidden = false; el('barra').hidden = soAssiste(); document.body.className = 'dentro'; mostrarAba(aba); document.dispatchEvent(new Event('aba'));
+  await seguirLink();
 }
+
+// Um aviso abre /admin#ver=<DVR>-<canal>-<dia>T<hora>. Sem login, o endereço espera a pessoa entrar.
+async function verGravacao(marca, tocar) {
+  const m = /^#ver=(\d+)-(\d+)-(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)$/.exec(marca);
+  if (!m) return;
+  if (soAssiste() && !painel.gravacoes) throw new Error('Esta conta não pode ver gravações.');
+  if (!canais().some(c => chave(c) === `${m[1]}:${m[2]}`)) throw new Error('Esta câmera não está liberada para você ou não existe mais.');
+  mostrarAba('assistir'); document.dispatchEvent(new Event('aba'));
+  await abrirGravacao(`${m[1]}:${m[2]}`, m[3], m[4] * 3600 + m[5] * 60 + Number(m[6]), tocar);
+}
+async function seguirLink() {
+  const marca = location.hash;
+  if (!marca.startsWith('#ver=') || !painel) return;
+  history.replaceState(null, '', location.pathname);
+  try { await verGravacao(marca, false); } catch (e) { dizer(e.message, true); }
+}
+addEventListener('hashchange', seguirLink);
 
 aoEnviar('acesso', async form => {
   const f = form.elements;
-  if (!configurado) { if (f.senha.value !== f.repetir.value) throw new Error('As senhas não são iguais.'); await pedir('POST', '/api/configurar', { codigo: f.codigo.value, senha: f.senha.value }); configurado = true; }
-  else await pedir('POST', '/api/entrar', { usuario: f.usuario.value, senha: f.senha.value });
+  if (!configurado) { if (f.senha.value !== f.repetir.value) throw new Error('As senhas não são iguais.'); await pedir('POST', '/api/configurar', { senha: f.senha.value }); configurado = true; }
+  else await pedir('POST', '/api/entrar', { usuario: f.usuario.value, senha: f.senha.value, manter: f.manter.checked });
   form.reset(); await abrirPainel();
 });
 aoEnviar('form-dvr', async form => {
@@ -210,7 +235,7 @@ aoEnviar('form-dvr', async form => {
 });
 aoEnviar('form-tela', async form => {
   const f = form.elements;
-  const r = await pedir('POST', '/api/admin/tela', { slug: editandoTela, nome: f.nome.value, colunas: Number(f.colunas.value), hd: !!f.hd.value, cameras: ordem.map(separar) });
+  const r = await pedir('POST', '/api/admin/tela', { slug: editandoTela, nome: f.nome.value, colunas: Number(f.colunas.value), hd: !!f.hd.value, imagens: f.imagens.checked, cameras: ordem.map(separar) });
   await atualizar(); editarTela(null); dizer(`Tela salva. Abra ${location.host}/tv/${r.slug} na TV.`);
 });
 aoEnviar('form-tv', async form => { const f = form.elements; await pedir('POST', '/api/admin/tv', { codigo: f.codigo.value, nome: f.nome.value }); form.reset(); dizer('TV autorizada. Ela abre em alguns segundos.'); setTimeout(() => painel && atualizar().catch(() => { }), 4000); });
@@ -228,12 +253,32 @@ aoEnviar('form-senha', async form => {
   if (f.nova.value !== f.repetir.value) throw new Error('As senhas novas não são iguais.');
   await pedir('POST', '/api/admin/senha', { atual: f.atual.value, nova: f.nova.value }); form.reset(); dizer('Senha trocada.');
 });
+el('desconectar').onclick = () => executar(el('desconectar'), async () => { if (!confirm('Todos os outros computadores e celulares precisarão entrar de novo. Continuar?')) return; const r = await pedir('POST', '/api/admin/desconectar', {}); dizer(r.encerrados ? 'Os outros aparelhos foram desconectados.' : 'Nenhum outro aparelho estava conectado.'); });
 aoEnviar('form-importar', async form => {
   const f = form.elements, arquivo = f.arquivo.files[0];
   if (arquivo.size > 200000) throw new Error('Este arquivo é grande demais para ser um cadastro do DvrNext.');
   const r = await pedir('POST', '/api/admin/importar', { arquivo: await arquivo.text(), senha: f.senha.value });
   form.reset(); await atualizar(true);
   dizer(`${r.novos} DVRs importados.${r.ignorados ? ` ${r.ignorados} já existiam ou usam conexão por nuvem.` : ''}`);
+});
+el('form-avisos').elements.motion.onchange = e => { el('opcoes-movimento').hidden = !e.target.checked; };
+aoEnviar('form-copia', async form => {
+  const f = form.elements;
+  if (f.senha.value !== f.repetir.value) throw new Error('As senhas do arquivo não são iguais.');
+  const r = await pedir('POST', '/api/admin/copia', { atual: f.atual.value, senha: f.senha.value });
+  const link = criar('a'); link.href = URL.createObjectURL(new Blob([r.arquivo], { type: 'application/octet-stream' })); link.download = r.nome;
+  document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  form.reset(); await atualizar(); dizer(`Cópia pronta: ${r.nome}. Guarde fora deste computador.`);
+});
+aoEnviar('form-restaurar', async form => {
+  const f = form.elements, arquivo = f.arquivo.files[0];
+  if (arquivo.size > 12000000) throw new Error('Este arquivo é grande demais para ser uma cópia do DvrNext.');
+  if (!confirm('Tudo o que está configurado neste servidor será trocado pelo conteúdo do arquivo. As gravações ficam. Continuar?')) return;
+  const corpo = { arquivo: await arquivo.text(), senha: f.senha.value };
+  let r = await pedir('POST', '/api/admin/restaurar', corpo);
+  if (r.pergunta) r = await pedir('POST', '/api/admin/restaurar', { ...corpo, limites: confirm(`${r.pergunta}\n\nOK: usar os limites da cópia, mesmo que apaguem vídeos.\nCancelar: restaurar o resto, manter os limites deste servidor e não apagar nada.`) ? 'copia' : 'atuais' });
+  form.reset(); configurado = true; abrirAcesso();
+  dizer(`Cópia de ${r.data} restaurada com ${r.dvrs === 1 ? '1 DVR' : r.dvrs + ' DVRs'}. Entre com a senha de administrador daquela época.`);
 });
 aoEnviar('form-avisos', async () => { await pedir('POST', '/api/admin/avisos', lerAvisos()); await atualizar(); desenharAvisos(); dizer('Avisos salvos.'); });
 el('testar').onclick = () => executar(el('testar'), async () => { dizer('Enviando…'); await pedir('POST', '/api/admin/avisos/teste', lerAvisos()); dizer('Teste enviado. Confira se chegou.'); });
@@ -263,7 +308,7 @@ setInterval(() => { if (painel && !document.hidden) atualizar().catch(e => dizer
 (async () => {
   try {
     const e = await pedir('GET', '/api/estado');
-    el('versao').textContent = e.versao; el('fonte').href = e.fonte; configurado = e.configurado;
+    el('versao').textContent = e.versao; el('fonte').href = e.fonte; configurado = e.configurado; aplicarAparencia({ name: e.nome, theme: e.tema, color: e.cor });
     if (e.papel === 'admin' || e.papel === 'user') await abrirPainel(); else abrirAcesso();
   } catch (e) { dizer(e.message, true); }
 })();

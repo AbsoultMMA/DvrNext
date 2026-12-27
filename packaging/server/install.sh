@@ -9,10 +9,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ -f "$HERE/app/dvrnext-server" ] || { echo "Pacote incompleto: falta app/dvrnext-server." >&2; exit 1; }
 
-if ! command -v ffmpeg >/dev/null 2>&1; then
+if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
-  apt-get install -y ffmpeg ca-certificates tzdata
+  apt-get install -y ffmpeg curl ca-certificates tzdata
 fi
 FFMPEG_MAJOR="$(ffmpeg -version | sed -nE '1s/^ffmpeg version [^0-9]*([0-9]+).*/\1/p')"
 if [ -n "$FFMPEG_MAJOR" ] && [ "$FFMPEG_MAJOR" -lt 5 ]; then
@@ -33,6 +33,7 @@ fi
 
 rm -rf /opt/dvrnext-server.novo
 cp -r "$HERE/app" /opt/dvrnext-server.novo
+cp "$HERE/VERSAO" /opt/dvrnext-server.novo/VERSAO
 chown -R root:root /opt/dvrnext-server.novo
 chmod -R u=rwX,go=rX /opt/dvrnext-server.novo
 chmod 0755 /opt/dvrnext-server.novo/dvrnext-server
@@ -40,7 +41,12 @@ systemctl stop dvrnext-server 2>/dev/null || true
 rm -rf /opt/dvrnext-server
 mv /opt/dvrnext-server.novo /opt/dvrnext-server
 install -m 0644 "$HERE/dvrnext-server.service" /etc/systemd/system/dvrnext-server.service
+install -m 0755 "$HERE/atualizar.sh" /usr/local/sbin/dvrnext-server-update
+install -m 0644 "$HERE/dvrnext-server-update.service" "$HERE/dvrnext-server-update.path" /etc/systemd/system/
+install -d -o root -g root -m 0755 /var/lib/dvrnext-server-update
 systemctl daemon-reload
+systemctl enable dvrnext-server-update.path >/dev/null
+systemctl restart dvrnext-server-update.path
 systemctl enable dvrnext-server >/dev/null
 SINCE="$(date '+%Y-%m-%d %H:%M:%S')"
 systemctl start dvrnext-server

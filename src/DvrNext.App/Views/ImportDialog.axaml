@@ -10,8 +10,8 @@
         <TextBlock Text="Importar equipamentos" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
         <TextBlock Text="{Binding Path}" Classes="label" TextWrapping="Wrap" />
         <StackPanel Spacing="4">
-        <TextBlock Text="Senha do ZIP / exportação" Classes="label" />
-        <TextBox Classes="field" Text="{Binding Password, Mode=TwoWay}" PasswordChar="●" PlaceholderText="Informe a senha usada na exportação" AutomationProperties.Name="Senha do arquivo ZIP" />
+        <TextBlock Text="Senha do arquivo" Classes="label" />
+        <TextBox Classes="field" Text="{Binding Password, Mode=TwoWay}" PasswordChar="●" PlaceholderText="A senha escolhida ao criar o arquivo" AutomationProperties.Name="Senha do arquivo" />
         </StackPanel>
         <TextBlock Text="{Binding Owner.Status}" Classes="label" TextWrapping="Wrap" MinHeight="32" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">

@@ -1,10 +1,10 @@
 # DvrNext — Lista de TO-DO
 
-Atualizado em 2026-12-26 (versão 0.52.0). Legenda: `[x]` concluído, `[ ]` pendente.
+Atualizado em 2026-12-26 (versão 0.55.0). Legenda: `[x]` concluído, `[ ]` pendente.
 
 ## 1. Linux (próximo passo)
 
-- [ ] Repetir no Linux x64 o build e os 304 testes da 0.52.0. Última validação Linux registrada anteriormente: 66 testes, SDK 11.0.101 e `DOTNET_ROLL_FORWARD=Major` (build 0 avisos, capturas X11/Xvfb).
+- [ ] Repetir no Linux x64 o build e os 338 testes da 0.55.0. Última validação Linux registrada anteriormente: 66 testes, SDK 11.0.101 e `DOTNET_ROLL_FORWARD=Major` (build 0 avisos, capturas X11/Xvfb).
 - [ ] Conferir no Linux que o `systemd-inhibit` termina com o app, inclusive com `kill -9`, e que nenhum FFmpeg fica solto (só os argumentos foram testados, no Windows).
 - [x] Fonte com fallback multiplataforma (`Inter`, `Noto Sans`, `DejaVu Sans`) e captura validada em X11/Xvfb.
 - [x] Testar janela em 1000×660, 1240×740, 1366×768, 1920×1080 e ultrawide 2560×1080 via `--window-size`/Xvfb (ver `docs/screenshots/window-*`); `FANavigationView` em modo `Auto`: compacto (48 px) abaixo de 1120 px e expandido acima.
@@ -54,39 +54,49 @@ Atualizado em 2026-12-26 (versão 0.52.0). Legenda: `[x]` concluído, `[ ]` pend
 - [ ] Importação SIM Next: testar arquivos reais (AES e ZipCrypto); DDNS/IP alternativa não são importados (como upstream); documentar.
 - [x] Migração de banco SIMNeo legado: `--migrate-db` com validação, backup e aviso de DPAPI (ver seção 1).
 - [x] Instância única do DvrNext por banco (`SingleInstanceGuard` com `.lock`) e revisão da concorrência: SQLite WAL/busy_timeout já existentes; documento (`docs/security.md`) alerta para não abrir o SIMNeo original e o DvrNext juntos no mesmo arquivo (o SIMNeo não usa o lock).
-- [x] Versionamento próprio: SemVer com versão 0.52.0 em `DvrNext.App.csproj`/`MainWindowViewModel`, [CHANGELOG.md](CHANGELOG.md) e política descrita no changelog.
+- [x] Versionamento próprio: SemVer com versão 0.55.0 em `DvrNext.App.csproj`/`MainWindowViewModel`, [CHANGELOG.md](CHANGELOG.md) e política descrita no changelog.
 - [ ] Tag e publicação remota: `v0.33.0`, `v0.33.1` e `v0.34.0` não foram criadas; o trabalho está no ramo local `versao-0.34.0`, sem push (aguardando autorização).
 - [x] **0.35.0 — gravação local e aceleração em PCs antigos**: ver o changelog. Trabalho no ramo local `versao-0.35.0`, sem push.
 - [ ] Gravação: testar com DVR real (limite de conexões, H.265) e por vários dias; confirmar no Linux; bandeja no Linux.
 - [ ] Aceleração: confirmar em Intel de 2ª e 3ª geração no Linux (`i965`) e no Windows (DXVA2).
-- [ ] Mostrar as gravações do PC na linha do tempo da Reprodução do app, proteger por lá também e completar falhas a partir do DVR.
-- [x] **0.52.0 — proteção do cadastro e das gravações**: ver o changelog. Na `main` local, sem commit.
+- [x] **0.55.0 — restauração sem perder gravações, avisos guardados, acesso que continua e movimento na linha do tempo**: ver o changelog.
+- [ ] 0.55: receber um aviso no celular, tocar no link e conferir se abre a gravação certa; confirmar que o celular continua conectado no dia seguinte.
+- [ ] 0.55: marcar movimento o dia todo por alguns dias com câmeras reais e ver o uso do processador no i5-3320M.
+- [x] **0.54.0 — gravações do PC e do servidor no programa, movimento com foto, cópia do servidor e TV que volta ao vídeo**: ver o changelog.
+- [ ] 0.54: na TV Android, conferir se ela não entra em descanso só com imagens e se as câmeras voltam ao vídeo.
+- [ ] 0.54: avisos de movimento com câmera real, de dia e de noite, por alguns dias (avisos à toa, uso do processador no i5-3320M) e com o Telegram de verdade.
+- [ ] Proteger gravações do PC pela página Gravações e completar falhas a partir do DVR.
+- [x] **0.52.0 — proteção do cadastro e das gravações**: ver o changelog.
+- [x] **0.53.0 — TV simples, painel personalizável e atualizador**: ver o changelog.
+- [ ] 0.53: abrir a tela com 4 câmeras na TV Android e conferir Pátio e Recepção; medir a conversão em imagens no i5-3320M.
+- [ ] 0.53: publicar uma versão no GitHub com os pacotes e os `.sha256`; depois conferir a atualização real no Windows, no Linux e no Proxmox. O script do servidor só foi testado com comandos simulados.
+- [ ] Assinar os pacotes com uma chave guardada fora do GitHub. Hoje o SHA-256 vem do mesmo lugar que o pacote.
 - [ ] 0.52: no Linux, desmontar o HD das gravações com o programa aberto e conferir o aviso e a volta; no Proxmox, conferir a restauração automática.
-- [x] **0.51.0 — contraste, símbolos, textos e atalhos**: ver o changelog. Na `main` local, sem commit.
-- [x] **0.50.0 — teclado, avisos claros e linha do tempo**: ver o changelog. Na `main` local, sem commit.
+- [x] **0.51.0 — contraste, símbolos, textos e atalhos**: ver o changelog.
+- [x] **0.50.0 — teclado, avisos claros e linha do tempo**: ver o changelog.
 - [ ] Avisar mudanças não salvas também na página Gravar.
-- [x] **0.49.0 — espaçamento da interface**: ver o changelog. Na `main` local, sem commit.
+- [x] **0.49.0 — espaçamento da interface**: ver o changelog.
 - [ ] 0.49: conferir a interface no Linux e com a escala da tela em 125% e 150%.
-- [x] **0.48.0 — muitas câmeras**: ver o changelog. Na `main` local, sem commit.
+- [x] **0.48.0 — muitas câmeras**: ver o changelog.
 - [ ] 0.48: medir a memória do FFmpeg no PC antigo, com e sem a placa; no Windows, 16 câmeras pequenas usaram cerca de 1,1 GB com ela e 0,45 GB sem.
-- [x] **0.47.0 — vídeo compacto e abertura mais rápida**: ver o changelog. Na `main` local, sem commit.
+- [x] **0.47.0 — vídeo compacto e abertura mais rápida**: ver o changelog.
 - [ ] 0.47: conferir no i5-3320M as cores do vídeo e a linha "Vídeo em NV12" nos registros. Aumentar a memória de vídeo da interface só se 16 câmeras engasgarem: com NV12, uma rodada de 16 imagens de 640×360 ocupa cerca de 5,5 MB dos 28 MB padrão (conta, não medição).
 - [x] Pacote Linux pré-compilado (ReadyToRun), ligado em `DvrNext.App.csproj` para qualquer RID `linux-*`.
-- [ ] Abrir o pacote Linux 0.52.0 no i5-3320M e comparar o tempo de abertura com o anterior.
-- [x] **0.46.0 — mais leve em PC antigo**: ver o changelog. Na `main` local, sem commit.
+- [ ] Abrir o pacote Linux 0.55.0 no i5-3320M e comparar o tempo de abertura com o anterior.
+- [x] **0.46.0 — mais leve em PC antigo**: ver o changelog.
 - [ ] 0.46: conferir no i5-3320M com `i965` a redução na placa, a escolha do vídeo secundário e o desenho pela placa.
-- [x] **0.45.0 — menos uso do processador**: ver o changelog. Na `main` local, sem commit.
+- [x] **0.45.0 — menos uso do processador**: ver o changelog.
 - [ ] 0.45: medir no i5-3320M, com DVR real e câmera H.265; medir se reduzir a imagem na própria placa de vídeo compensa; encurtar a volta dos vídeos parados.
-- [x] **0.44.0 — segunda tela**: ver o changelog. Na `main` local, sem commit.
+- [x] **0.44.0 — segunda tela**: ver o changelog.
 - [ ] Segunda tela: testar com dois monitores de verdade, com escalas diferentes e no Linux; avaliar câmeras diferentes em cada monitor e escolha do monitor quando houver três.
-- [x] **0.43.0 — telas salvas, rodízio e zoom digital**: ver o changelog. Na `main` local, sem commit.
+- [x] **0.43.0 — telas salvas, rodízio e zoom digital**: ver o changelog.
 - [ ] Rodízio: medir num i5-3320M e com DVR real; avaliar abrir o próximo grupo antes da troca, para não mostrar “Conectando…”.
-- [x] **0.42.0 — Mica, camadas e ícones no app, na página do servidor e na TV**: ver o changelog. Na `main` local, sem commit.
-- [x] **0.41.0 — interface simplificada e barra de status do T.I.**: ver o changelog. Na `main` local, sem commit.
-- [x] **0.40.0 — contas no servidor e app do Windows assistindo por ele**: ver o changelog. Na `main` local, sem commit.
+- [x] **0.42.0 — Mica, camadas e ícones no app, na página do servidor e na TV**: ver o changelog.
+- [x] **0.41.0 — interface simplificada e barra de status do T.I.**: ver o changelog.
+- [x] **0.40.0 — contas no servidor e app do Windows assistindo por ele**: ver o changelog.
 - [ ] App pelo servidor: reproduzir no próprio app as gravações do servidor (hoje, só pela página) e testar em rede real, entre dois computadores.
 - [ ] Investigar se voltar: um erro interno (500) apareceu uma única vez ao abrir vídeo nos testes da 0.40 e não se repetiu em mais de 1.000 aberturas. Os testes agora falham mostrando a causa.
-- [x] **0.39.0 — compactação das gravações antigas**: ver o changelog. Na `main` local, sem commit.
+- [x] **0.39.0 — compactação das gravações antigas**: ver o changelog.
 - [ ] Compactação: confirmar com DVR real se `global.getCurrentTime` responde e se as marcas são `Timing`/`Motion`; conferir a detecção com câmera real, de dia e de noite; medir num i5-3320M.
 - [x] **0.38.0 — linha do tempo no navegador, corte e proteção**: ver o changelog. No mesmo diretório de trabalho, sem commit.
 - [ ] Linha do tempo do servidor: testar com gravações de DVR real, H.265 e celular real.
@@ -94,7 +104,7 @@ Atualizado em 2026-12-26 (versão 0.52.0). Legenda: `[x]` concluído, `[ ]` pend
 - [ ] Avisos: testar com Telegram e e-mail reais.
 - [x] **0.36.0 — servidor para Proxmox com página para a TV**: ver o changelog. No mesmo ramo local, sem commit.
 - [ ] Servidor: instalar num contêiner Debian do Proxmox pelo `install.sh` e testar com DVR e TV reais.
-- [ ] Servidor: tornar o código-fonte acessível a quem usa a página (o repositório é privado; `--source` muda o link).
+- [ ] Servidor: tornar o código-fonte acessível a quem usa a página (o repositório está público; falta enviar a versão atual. `--source` muda o link).
 - [x] **0.34.0 — estabilidade 24/7**: reconexão sem desistência, vigia de imagem congelada, registros, supervisor opcional, Job Object, PC acordado, menos cópia e desenho por quadro, suspensão com a janela minimizada e `scripts/soak.ps1`.
 - [ ] Rodar `scripts/soak.ps1` por 24 a 72 h com um DVR real e registrar o resultado.
 - [ ] Bolinha do canal na barra lateral: se a verificação falha na abertura e a câmera toca depois, ela continua vermelha até uma nova verificação.
@@ -102,10 +112,10 @@ Atualizado em 2026-12-26 (versão 0.52.0). Legenda: `[x]` concluído, `[ ]` pend
 ## 4. Qualidade, CI e entrega
 
 - [x] Rebrand completo para DvrNext: solução, projetos, namespaces, `DvrNext.exe`, caminhos, chave de inicialização, novo ícone/logo e banco padrão.
-- [x] Build local com zero avisos e 304 testes passando (0.52.0, Windows); a release anterior teve smoke test do ZIP win-x64 publicado.
+- [x] Build local com zero avisos e 338 testes passando (0.55.0, Windows); a release anterior teve smoke test do ZIP win-x64 publicado.
 - [x] Fake DVR para demonstração: RTSP H.264 com imagens aleatórias por canal/substream (TCP interleaved), opção `--rtsp-port`, script `scripts/run-fake-dvr.sh` e cenário de QA `fake-live`.
 - [x] QA visual por cenários e capturas em `docs/screenshots` (histórico, build Linux, temas claro/escuro e tamanhos de janela). Em 0.33.0, no Windows, foram conferidos Visualização/Opções em 1000×660 e 1920×1080 (janela normal limitada à área útil de 1920×1061), modo TV em 1920×1080, temas claro/escuro, PNG real (`photo-writer`) e etiquetas em 8×8 (`names-8x8`), com capturas em diretório temporário. Em 0.33.1, a etiqueta compacta sem o nome do DVR foi conferida visualmente em `names-8x8` (captura temporária).
-- [x] Repositório privado `AbsoultMMA/DvrNext` criado e código enviado.
+- [x] Repositório `AbsoultMMA/DvrNext` criado (hoje público) e código enviado.
 - [x] CI GitHub Actions (`.github/workflows/ci.yml`): `ubuntu-latest` e `windows-latest` com cache NuGet, `dotnet build`/`dotnet test` e publicação de artefatos `linux-x64`/`win-x64`. Primeira execução no GitHub ainda a conferir.
 - [x] Revisão de cobertura: testes adicionados para autostart Linux/macOS, permissões `credential.key`, caminhos XDG, aceleração por GPU, fallback CPU, opções do FFmpeg, instância única, migração de banco, opções de tema/janela, perfis de qualidade, estatísticas em tempo real, grade livre, painel recolhível, troca de posições, barra de status, modo TV/`--tv`, auto-detecção/verificação/cancelamento de canais, `StreamProbe`, `RtspCountingProxy`, `--rtsp-port` e fechamento com Esc (95 no total; 0.33.0 incluiu foto, nome de câmera, menu/qualidade por câmera, ver gravação, arrasto de canal e tema; 0.33.1 adaptou o teste da foto e adicionou três casos de meia-noite e a etiqueta compacta).
 - [x] Análise de segurança documentada em [docs/security.md](docs/security.md): logs sem credenciais (com ressalva da URL RTSP em `argv` do FFmpeg), timeout de rede, validação XML/ZIP, permissões de `credential.key`, DPAPI vs AES e lock de instância.

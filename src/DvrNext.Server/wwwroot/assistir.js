@@ -2,7 +2,7 @@
 // Linha do tempo das gravações. Horários são segundos desde a meia-noite do dia escolhido, no relógio do servidor.
 (() => {
   const DIA = 86400, video = el('gravado'), tela = el('gv-linha'), ctx = tela.getContext('2d');
-  let trechos = [], dia = '', hoje = '', anterior = null, proximo = null, atual = null, posicao = 0, carga = 0;
+  let trechos = [], movimento = [], dia = '', hoje = '', anterior = null, proximo = null, atual = null, posicao = 0, carga = 0;
   let janela = DIA, esquerda = 0, inicio = null, fim = null, querTocar = false, pulo = null;
 
   const limitar = (v, a, b) => Math.min(Math.max(v, a), b);
@@ -16,14 +16,15 @@
   // ---- Dados ----
 
   async function carregar(outroDia, manter) {
-    if (!el('gv-camera').value) { trechos = []; vazio('Adicione um DVR para gravar e assistir.'); desenhar(); return; }
+    if (!el('gv-camera').value) { trechos = movimento = []; vazio('Adicione um DVR para gravar e assistir.'); desenhar(); return; }
     const vez = ++carga, pedido = outroDia || dia || el('gv-dia').value || new Date().toLocaleDateString('sv-SE');
     const r = await pedir('GET', `/api/admin/linha?${base()}&dia=${pedido}`);
     if (vez !== carga) return;
     hoje = r.hoje;
     // Na primeira abertura, vai para o último dia que tem gravação.
     if (!dia && !r.trechos.length && r.anterior) { dia = r.anterior; await carregar(r.anterior); return; }
-    dia = pedido; el('gv-dia').value = dia; trechos = r.trechos; anterior = r.anterior; proximo = r.proximo;
+    dia = pedido; el('gv-dia').value = dia; trechos = r.trechos; movimento = r.movimento.filter(([a, b]) => trechos.some(t => b >= t.inicio && a < t.fim)); anterior = r.anterior; proximo = r.proximo;
+    el('gv-mov-antes').hidden = el('gv-mov-depois').hidden = el('gv-leg-mov').hidden = !movimento.length;
     el('gv-anterior').disabled = !anterior; el('gv-proximo').disabled = !proximo;
     if (!manter) {
       parar(); inicio = fim = null; esquerda = 0;
@@ -33,6 +34,16 @@
     }
     resumir(); desenhar();
   }
+
+  /** Usada pelos avisos: começa cinco segundos antes do movimento. */
+  window.abrirGravacao = async (camera, outroDia, segundo, tocar) => {
+    el('gv-camera').value = camera;
+    await carregar(outroDia);
+    if (dia !== outroDia || !trechos.length) { dizer('Não há mais gravação desse dia.', true); return; }
+    if (el('gv-zoom').value === '86400') { el('gv-zoom').value = '3600'; }
+    posicao = segundo; enquadrar(); ir(segundo - 5, tocar);
+    el('gv-quadro').scrollIntoView({ block: 'nearest' });
+  };
 
   async function protegidos() {
     if (soAssiste()) return;
@@ -118,6 +129,9 @@
       if (b <= 0 || a >= largura) continue;
       ctx.fillStyle = tom(t.protegido ? '--protegido' : '--gravado'); ctx.fillRect(a, topo, Math.max(b - a, 1), barra);
     }
+    // Faixa fina no alto: o verde ou o laranja de baixo continua dizendo o que está gravado e protegido.
+    ctx.fillStyle = tom('--movimento');
+    for (const [de, ate] of movimento) { const a = Math.max(x(de), 0), b = Math.min(x(ate), largura); if (x(ate) >= 0 && a < largura) ctx.fillRect(a, topo, Math.max(b - a, 2), Math.round(barra / 3)); }
     const passo = [10, 30, 60, 300, 600, 1800, 3600, 7200, 10800, 21600].find(p => p / janela * largura >= 64) || 21600;
     ctx.font = '12px system-ui, sans-serif'; ctx.textAlign = 'center';
     for (let s = Math.ceil(esquerda / passo) * passo; s <= esquerda + janela; s += passo) {
@@ -204,6 +218,9 @@
   };
   el('gv-voltar').onclick = () => ir(posicao - 10);
   el('gv-avancar').onclick = () => ir(posicao + 10);
+  // Três segundos antes, para ver o movimento começar; a folga evita ficar preso no mesmo.
+  el('gv-mov-antes').onclick = () => { const m = movimento.findLast(([a]) => a - 3 < posicao - 4); if (m) ir(m[0] - 3); else dizer('Não há movimento antes deste horário.'); };
+  el('gv-mov-depois').onclick = () => { const m = movimento.find(([a]) => a - 3 > posicao + 3); if (m) ir(m[0] - 3); else dizer('Não há movimento depois deste horário.'); };
   el('gv-velocidade').onchange = () => { video.playbackRate = Number(el('gv-velocidade').value); };
   el('gv-cheia').onclick = () => { const q = el('gv-quadro'); if (q.requestFullscreen) q.requestFullscreen().catch(() => { }); else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen(); };
   el('gv-zoom').onchange = () => { enquadrar(); desenhar(); };
@@ -211,7 +228,7 @@
   el('gv-dia').onchange = () => { if (el('gv-dia').value) executar(null, () => carregar(el('gv-dia').value)); };
   el('gv-anterior').onclick = () => executar(null, () => carregar(anterior));
   el('gv-proximo').onclick = () => executar(null, () => carregar(proximo));
-  document.addEventListener('aba', () => { if (visivel()) executar(null, () => Promise.all([carregar(null, !!atual), protegidos()])); else if (!painel) { dia = ''; trechos = []; parar(); } else if (querTocar) el('gv-tocar').click(); });
+  document.addEventListener('aba', () => { if (visivel()) executar(null, () => Promise.all([carregar(null, !!atual), protegidos()])); else if (!painel) { dia = ''; trechos = []; movimento = []; parar(); } else if (querTocar) el('gv-tocar').click(); });
   new ResizeObserver(desenhar).observe(tela);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', desenhar);
   setInterval(() => { if (visivel() && !document.hidden && dia && dia === hoje) carregar(null, true).catch(() => { }); }, 20000);

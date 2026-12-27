@@ -10,6 +10,7 @@ using CommunityToolkit.Mvvm.Input;
 using DvrNext.App.Services;
 using DvrNext.Core;
 using DvrNext.Media;
+using DvrNext.Media.Recording;
 
 namespace DvrNext.App.ViewModels;
 
@@ -29,13 +30,20 @@ public sealed partial class ChannelOption : ObservableObject
 /// <summary>Controlador da página Reprodução: busca, linha do tempo, velocidades, pausa, seek e exportação.</summary>
 public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposable
 {
-    private sealed record SearchData(Device Device, ushort Channel, Stamp Start, Stamp End);
+    private sealed record SearchData(Device Device, ushort Channel, Stamp Start, Stamp End, ArchiveOrigin Origin)
+    {
+        /// <summary>Arquivos encontrados, quando a gravação não está no DVR.</summary>
+        public IReadOnlyList<ArchivePiece> Pieces { get; init; } = [];
+        /// <summary>Horários com movimento que o servidor marcou.</summary>
+        public IReadOnlyList<(DateTime Start, DateTime End)> Movement { get; init; } = [];
+    }
     private readonly Func<long, string?> _passwordProvider;
     private readonly string _ffmpegPath;
     private readonly string _ffprobePath;
     private readonly Func<string, string?, Task<string?>> _pickSave;
     private readonly Func<bool> _gpuEnabled;
     private readonly int _rtspPort;
+    private readonly Func<(string Folder, TimeSpan Segment)> _computerArchive;
 
     private List<Device> _devices = [];
     private bool _updatingChannels;
@@ -63,6 +71,11 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     public CalendarViewModel Calendar { get; }
     public ExportViewModel Export { get; }
 
+    public IReadOnlyList<string> SourceOptions { get; } = ["No DVR", "Neste computador"];
+    /// <summary>0 = gravação do DVR; 1 = arquivos que este computador gravou.</summary>
+    [ObservableProperty] private int _sourceIndex;
+    /// <summary>Um servidor DvrNext só tem as gravações dele: não há o que escolher.</summary>
+    [ObservableProperty] private bool _canChooseSource = true;
     [ObservableProperty] private int _selectedDeviceIndex = -1;
     [ObservableProperty] private string _date = "";
     [ObservableProperty] private string _dateLabel = "";
@@ -89,10 +102,10 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     public bool CompactFrames { get; set; }
     [ObservableProperty] private IImage? _bitmap;
 
-    public PlaybackViewModel(Func<long, string?> passwordProvider, string ffmpegPath, string ffprobePath, Func<string, string?, Task<string?>> pickSave, Func<bool> gpuEnabled, int rtspPort = 554)
+    public PlaybackViewModel(Func<long, string?> passwordProvider, string ffmpegPath, string ffprobePath, Func<string, string?, Task<string?>> pickSave, Func<bool> gpuEnabled, Func<(string Folder, TimeSpan Segment)> computerArchive, int rtspPort = 554)
     {
         _passwordProvider = passwordProvider; _ffmpegPath = ffmpegPath; _ffprobePath = ffprobePath; _pickSave = pickSave; _gpuEnabled = gpuEnabled;
-        _rtspPort = rtspPort;
+        _rtspPort = rtspPort; _computerArchive = computerArchive;
         var today = DateOnly.FromDateTime(DateTime.Today);
         Date = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         DateLabel = today.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
@@ -160,6 +173,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     private void SelectDevice(int index)
     {
         if (index < 0 || index >= _devices.Count) { Channels.Clear(); return; }
+        CanChooseSource = !_devices[index].Config.IsServer;
         _updatingChannels = true;
         try
         {
@@ -213,6 +227,8 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         var option = Channels.FirstOrDefault(c => c.Number == channel);
         if (option is null) { Message = "Câmera não encontrada no cadastro."; return; }
         foreach (var item in Channels) item.IsChecked = ReferenceEquals(item, option);
+        // Deste programa só dá para ler o DVR Intelbras/Dahua por endereço; nos outros, resta o que este computador gravou.
+        if (!device.Config.IsServer) SourceIndex = device.Config is { Manufacturer: Manufacturer.Dahua, Connection: ConnectionMode.Address } ? 0 : 1;
         Date = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         DateLabel = now.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
         SearchFrom = "00:00:00";
@@ -232,7 +248,8 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             var selected = Channels.Where(c => c.IsChecked).ToList();
             if (selected.Count != 1) { Message = "Selecione uma câmera para buscar gravações."; return; }
             var (start, end) = RecordingPeriod.Parse($"{Date.Trim()} {SearchFrom.Trim()}", $"{Date.Trim()} {SearchTo.Trim()}");
-            search = new SearchData(device, selected[0].Number, start, end);
+            var origin = device.Config.IsServer ? ArchiveOrigin.Server : SourceIndex == 1 ? ArchiveOrigin.Computer : ArchiveOrigin.Dvr;
+            search = new SearchData(device, selected[0].Number, start, end, origin);
         }
         catch (RecordingFormatException ex) { Message = ex.Message; return; }
 
@@ -240,20 +257,19 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         var token = ++_searchToken;
         ResetPlaybackView();
         _searchingDeviceId = search.Device.Id;
-        IsBusy = true; Message = "Buscando gravações no DVR…";
+        IsBusy = true; Message = search.Origin switch { ArchiveOrigin.Computer => "Buscando gravações neste computador…", ArchiveOrigin.Server => "Buscando gravações no servidor…", _ => "Buscando gravações no DVR…" };
         var cts = new CancellationTokenSource(); _searchCts = cts;
         _ = Task.Run(async () =>
         {
             try
             {
-                var password = _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
-                var records = await ArchiveGateway.SearchAsync(search.Device, password, search.Channel, search.Start, search.End, 0, cts.Token).ConfigureAwait(false);
-                await UiDispatch.InvokeAsync(() => { if (token == _searchToken) { _searchingDeviceId = null; HandleFound(search, records, initialSecond); } });
+                var (found, records) = await FindAsync(search, cts.Token).ConfigureAwait(false);
+                await UiDispatch.InvokeAsync(() => { if (token == _searchToken) { _searchingDeviceId = null; HandleFound(found, records, initialSecond); } });
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
-                AppLog.Warn("Falha ao buscar gravações no DVR.", ex);
+                AppLog.Warn("Falha ao buscar gravações.", ex);
                 var message = ex is ProtocolException or InvalidOperationException ? FriendlyError.Text(ex) : $"Não foi possível buscar gravações: {ex.Message}";
                 await UiDispatch.InvokeAsync(() =>
                 {
@@ -264,6 +280,30 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
                 });
             }
         });
+    }
+
+    private async Task<(SearchData Search, List<Recording> Records)> FindAsync(SearchData search, CancellationToken ct)
+    {
+        string Password() => _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
+        if (search.Origin == ArchiveOrigin.Dvr)
+            return (search, await ArchiveGateway.SearchAsync(search.Device, Password(), search.Channel, search.Start, search.End, 0, ct).ConfigureAwait(false));
+        DateTime from = RecordedArchive.Time(search.Start), to = RecordedArchive.Time(search.End);
+        List<ArchivePiece> pieces;
+        if (search.Origin == ArchiveOrigin.Server)
+        {
+            var server = ServerClient.For(search.Device.Config, Password());
+            pieces = [.. (await server.RecordingsAsync(search.Channel, search.Start.Date, ct).ConfigureAwait(false))
+                .Where(f => f.End > from && f.Start < to).Select(f => new ArchivePiece(f.Start, f.End))];
+            if (pieces.Count > 0) search = search with { Movement = await server.MovementAsync(search.Channel, search.Start.Date, ct).ConfigureAwait(false) };
+        }
+        else
+        {
+            var (folder, segment) = _computerArchive();
+            try { pieces = [.. RecordingLibrary.SpansBetween(folder, search.Device.Id, search.Channel, from, to, segment).Select(s => new ArchivePiece(s.File.Start, s.End, s.File))]; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new InvalidOperationException("Não foi possível ler a pasta das gravações deste computador. Confira se o disco está conectado.", ex); }
+        }
+        search = search with { Pieces = [.. pieces.OrderBy(p => p.Start)] };
+        return (search, RecordedArchive.Timeline(search.Channel, search.Pieces, search.Start, search.End));
     }
 
     private void ResetPlaybackView()
@@ -312,12 +352,26 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             var kind = interval.Record.Kind.Contains("Motion", StringComparison.Ordinal) ? 2 : interval.Record.Kind.Contains("Alarm", StringComparison.Ordinal) ? 1 : 0;
             segments.Add(new TimelineSegment(relStart, relEnd, kind, 0));
         }
+        // Só onde há vídeo: a marca pode ser de um momento em que a câmera não estava gravando.
+        var origin = RecordedArchive.Time(search.Start);
+        foreach (var (from, to) in search.Movement)
+            foreach (var interval in clipped)
+            {
+                DateTime left = RecordedArchive.Time(interval.Start), right = RecordedArchive.Time(interval.End);
+                if (from > left) left = from;
+                if (to < right) right = to;
+                if (left < right) segments.Add(new TimelineSegment((left - origin).TotalSeconds / span, (right - origin).TotalSeconds / span, 2, 0));
+            }
         Segments = segments;
         Names = [FindChannelName(search.Device, search.Channel)];
         _intervals = [.. clipped.Select(interval => (interval.Start.Second(), interval.End.Second()))];
         RangeStart = startSecond; RangeEnd = endSecond;
         IsBusy = false; IsReady = clipped.Count > 0;
-        if (clipped.Count == 0) { Message = "Nenhuma gravação neste período."; return; }
+        if (clipped.Count == 0)
+        {
+            Message = search.Origin == ArchiveOrigin.Computer ? "Este computador não gravou esta câmera neste período. Para gravar aqui, use a página Gravar." : "Nenhuma gravação neste período.";
+            return;
+        }
         if (initialSecond is not { } preferred)
         {
             Message = $"{clipped.Count} intervalos encontrados. Abrindo gravação…";
@@ -383,7 +437,8 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         var cts = new CancellationTokenSource(); _playCts = cts;
         var speed = 1 << Math.Clamp(SpeedIndex, 0, 4);
         var gpu = _gpuEnabled();
-        _ = Task.Run(() => PlaybackLoopAsync(token, cts, search, second, speed, preservePaused, gpu));
+        _ = Task.Run(() => search.Origin == ArchiveOrigin.Dvr ? PlaybackLoopAsync(token, cts, search, second, speed, preservePaused, gpu)
+            : FilesLoopAsync(token, cts, search, second, speed, preservePaused, gpu));
     }
 
     private async Task PlaybackLoopAsync(long token, CancellationTokenSource cts, SearchData search, int startSecond, int speed, bool startPaused, bool gpu)
@@ -413,34 +468,92 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             });
             if (token != _playToken) return;
             await created.RunAsync(ct).ConfigureAwait(false);
-            await UiDispatch.InvokeAsync(() =>
-            {
-                if (token != _playToken) return;
-                IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false;
-                if (IsOldFrame) { Bitmap = null; IsPlaying = false; IsOldFrame = false; }
-                Message = "Fim do período de reprodução.";
-                Cursor = 1.0;
-                if (search.End.Second() > 0) Clock = search.End.Value[11..];
-            });
+            await PlaybackEndedAsync(token, search.End).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            AppLog.Warn("Falha ao reproduzir a gravação.", ex);
-            var message = ex is VideoPipelineException or MediaException or InvalidOperationException ? ex.Message : "Falha ao reproduzir a gravação.";
-            await UiDispatch.InvokeAsync(() =>
-            {
-                if (token != _playToken) return;
-                IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false; IsPlaying = false; Bitmap = null; IsOldFrame = false; TileStatus = $"Não foi possível abrir a gravação: {message}";
-                Message = $"Não foi possível abrir a gravação: {message}";
-            });
-        }
+        catch (Exception ex) { await PlaybackFailedAsync(token, ex).ConfigureAwait(false); }
         finally
         {
             if (player is not null) await player.DisposeAsync().ConfigureAwait(false);
             if (proxy is not null) await proxy.DisposeAsync().ConfigureAwait(false);
             await UiDispatch.InvokeAsync(() => { if (token == _playToken) { _player = null; _frames = null; } });
         }
+    }
+
+    private Task PlaybackEndedAsync(long token, Stamp end) => UiDispatch.InvokeAsync(() =>
+    {
+        if (token != _playToken) return;
+        IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false;
+        if (IsOldFrame) { Bitmap = null; IsPlaying = false; IsOldFrame = false; }
+        Message = "Fim do período de reprodução.";
+        Cursor = 1.0;
+        if (end.Second() > 0) Clock = end.Value[11..];
+    });
+
+    private Task PlaybackFailedAsync(long token, Exception ex)
+    {
+        AppLog.Warn("Falha ao reproduzir a gravação.", ex);
+        var message = ex is ProtocolException ? FriendlyError.Text(ex) : ex is VideoPipelineException or MediaException or InvalidOperationException ? ex.Message : "Falha ao reproduzir a gravação.";
+        return UiDispatch.InvokeAsync(() =>
+        {
+            if (token != _playToken) return;
+            IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false; IsPlaying = false; Bitmap = null; IsOldFrame = false; TileStatus = $"Não foi possível abrir a gravação: {message}";
+            Message = $"Não foi possível abrir a gravação: {message}";
+        });
+    }
+
+    /// <summary>Toca os arquivos em sequência, a partir do horário pedido. Um arquivo com defeito não interrompe os seguintes.</summary>
+    private async Task FilesLoopAsync(long token, CancellationTokenSource cts, SearchData search, int startSecond, int speed, bool startPaused, bool gpu)
+    {
+        var ct = cts.Token;
+        RtspVideoPlayer? player = null;
+        try
+        {
+            DateTime day = RecordedArchive.Time(search.Start).Date, at = day.AddSeconds(startSecond), last = RecordedArchive.Time(search.End);
+            Exception? failure = null; var shown = false;
+            foreach (var piece in search.Pieces.Where(p => p.End > at && p.Start < last))
+            {
+                ct.ThrowIfCancellationRequested();
+                var from = piece.Start > at ? piece.Start : at;
+                var window = new FileWindow((from - piece.Start).TotalSeconds, piece.End > last ? (last - from).TotalSeconds : 0, speed);
+                ServerFileRelay? relay = null;
+                try
+                {
+                    if (piece.File is null) relay = new ServerFileRelay(search.Device.Config, _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro."), search.Channel, piece.Start);
+                    var current = player = new RtspVideoPlayer(_ffmpegPath, relay?.Url ?? piece.File!.Path, gpu, playback: true, generation: token, rtspInput: false, nv12: CompactFrames, file: window);
+                    var first = !shown;
+                    await UiDispatch.InvokeAsync(() =>
+                    {
+                        if (token != _playToken) return;
+                        // Entre um arquivo e outro, a pausa escolhida e a última imagem continuam valendo.
+                        var paused = first ? startPaused : IsPaused;
+                        if (paused) current.Pause();
+                        _player = current; _frames = current.Frames; _startSecond = (int)Math.Max(0, (from - day).TotalSeconds);
+                        IsBusy = false; IsRunning = true; IsPaused = paused;
+                        if (first) { IsBuffering = true; Message = _startNotice.Length > 0 ? $"{_startNotice} · Reprodução · {speed}×" : $"Reprodução · {speed}×"; }
+                    });
+                    try { await current.RunAsync(ct).ConfigureAwait(false); }
+                    catch (VideoPipelineException ex)
+                    {
+                        // Senha, conta ou servidor fora do ar valem para todos os arquivos; só um arquivo apagado agora não.
+                        if (relay?.Failure is { Code: not 404 } refused) throw refused;
+                        failure = ex;
+                        AppLog.Warn($"A gravação de {piece.Start:dd/MM/yyyy HH:mm:ss} não pôde ser reproduzida: {ex.Message}");
+                    }
+                    shown |= current.DecodedFrames > 0;
+                }
+                finally
+                {
+                    if (player is not null) await player.DisposeAsync().ConfigureAwait(false);
+                    if (relay is not null) await relay.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+            if (!shown && failure is not null) throw failure;
+            await PlaybackEndedAsync(token, search.End).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { await PlaybackFailedAsync(token, ex).ConfigureAwait(false); }
+        finally { await UiDispatch.InvokeAsync(() => { if (token == _playToken) { _player = null; _frames = null; } }); }
     }
 
     private void StopPlaybackInternal()
@@ -575,7 +688,8 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             export.QualityIndex = 0; export.IsBusy = false; export.Message = ""; export.IsOpen = true;
         });
         RefreshExportName(export, true);
-        export.Message = "HD: principal. SD: extra gravado no DVR. O MP4 preserva a resolução original, sem áudio.";
+        export.HasQuality = search.Origin == ArchiveOrigin.Dvr;
+        export.Message = !export.HasQuality ? "O vídeo sai como foi gravado, sem áudio. Pode começar um ou dois segundos antes do horário." : "HD: principal. SD: extra gravado no DVR. O MP4 preserva a resolução original, sem áudio.";
     }
 
     public void RefreshExportName(ExportViewModel export, bool reset)
@@ -630,6 +744,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         if (export.QualityIndex == 0) hd = true;
         else if (export.QualityIndex == 1) hd = false;
         else { export.Message = "Selecione HD ou SD."; return; }
+        if (search.Origin != ArchiveOrigin.Dvr) { await SaveFilesAsync(export, search, RecordedArchive.Time(start), RecordedArchive.Time(end), normalized); return; }
         var label = hd ? "HD" : "SD";
         var channel = search.Channel;
         if (_exportCts is { } old) { old.Cancel(); old.Dispose(); }
@@ -670,6 +785,54 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
                 });
             }
         });
+    }
+
+    /// <summary>Salva um trecho de gravações em arquivo. O destino só aparece depois de pronto e nunca substitui outro vídeo.</summary>
+    private async Task SaveFilesAsync(ExportViewModel export, SearchData search, DateTime from, DateTime to, string destination)
+    {
+        if (File.Exists(destination)) { export.Message = "O arquivo já existe. Escolha outro nome."; return; }
+        if (_exportCts is { } old) { old.Cancel(); old.Dispose(); }
+        var cts = new CancellationTokenSource(); _exportCts = cts;
+        var ct = cts.Token; var token = ++_exportToken;
+        export.IsBusy = true; export.Message = "Preparando o vídeo…"; OnPropertyChanged(nameof(CanExport));
+        var message = await Task.Run(async () =>
+        {
+            var partial = $"{destination}.partial-{Guid.NewGuid():N}";
+            try
+            {
+                if (search.Origin == ArchiveOrigin.Computer)
+                {
+                    // Busca de novo: o arquivo que estava em gravação na hora da pesquisa já cresceu.
+                    var (folder, segment) = _computerArchive();
+                    await ClipExporter.ExportAsync(_ffmpegPath, RecordingLibrary.SpansBetween(folder, search.Device.Id, search.Channel, from, to, segment), from, to, partial, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    var password = _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
+                    using var response = await ServerClient.For(search.Device.Config, password).OpenClipAsync(search.Channel, from, to, ct).ConfigureAwait(false);
+                    await using var file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    await response.Content.CopyToAsync(file, ct).ConfigureAwait(false);
+                }
+                ct.ThrowIfCancellationRequested();
+                File.Move(partial, destination, overwrite: false);
+                return $"MP4 salvo: {destination}";
+            }
+            catch (OperationCanceledException) { return null; }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Falha ao salvar o trecho.", ex);
+                return ex switch
+                {
+                    ProtocolException => FriendlyError.Text(ex),
+                    MediaException or InvalidOperationException => ex.Message,
+                    HttpRequestException => "A conexão com o servidor caiu antes de o vídeo terminar. Tente de novo.",
+                    _ => "Não foi possível salvar o vídeo. Confira a pasta e o espaço em disco.",
+                };
+            }
+            finally { ClipExporter.TryDelete(partial); }
+        });
+        if (message is null || token != _exportToken) return;
+        export.IsBusy = false; export.Message = message; OnPropertyChanged(nameof(CanExport));
     }
 
     public void CancelExport()

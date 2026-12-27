@@ -236,7 +236,7 @@ public class SafetyTests
         var folder = Path.GetDirectoryName(TempDb())!;
         var options = new ServerOptions(folder, Path.Combine(folder, "gravacoes"), "127.0.0.1", 0);
         Add(options.DatabasePath, "Loja", "127.0.0.1");
-        await using (var first = new ServerState(options)) first.Access.Setup(first.SetupCode!, "senha-admin", "teste");
+        await using (var first = new ServerState(options)) first.Access.Setup("senha-admin");
         DatabaseBackup.Save(options.DatabasePath, DateTime.Now, refresh: true, evenWithoutDevices: true);
         SqliteConnection.ClearAllPools();
         File.WriteAllBytes(options.DatabasePath, blank ? [] : new byte[5000]);
@@ -244,7 +244,7 @@ public class SafetyTests
         await using var state = new ServerState(options);
         Assert.Equal("Loja", Assert.Single(state.Devices).Config.Name);
         // A senha do administrador também volta: senão, qualquer pessoa na rede poderia criar outra.
-        Assert.Null(state.SetupCode);
+        Assert.False(state.NeedsPassword);
         Assert.Contains(state.Alerting.History, a => a.Text.Contains("voltou da cópia", StringComparison.Ordinal));
     }
 }

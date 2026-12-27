@@ -23,9 +23,9 @@ public sealed class FilePickerService : IFilePickerService
         if (_window?.StorageProvider is not { CanOpen: true } provider) return null;
         var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Selecionar arquivo ZIP",
+            Title = "Selecionar o arquivo para importar",
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("Arquivo ZIP do SIM Next") { Patterns = ["*.zip"] }],
+            FileTypeFilter = [new FilePickerFileType("Cópia do DvrNext ou ZIP do SIM Next") { Patterns = ["*.dvrnext", "*.zip"] }],
         });
         return files.Count == 0 ? null : files[0].TryGetLocalPath();
     }
@@ -43,7 +43,7 @@ public sealed class FilePickerService : IFilePickerService
         if (_window?.StorageProvider is not { CanSave: true } provider) return null;
         var file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Exportar equipamentos",
+            Title = "Salvar cópia do cadastro",
             SuggestedFileName = suggestedName,
             DefaultExtension = "dvrnext",
             FileTypeChoices = [new FilePickerFileType("Cadastro do DvrNext") { Patterns = ["*.dvrnext"] }],

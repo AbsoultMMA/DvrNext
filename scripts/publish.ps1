@@ -1,4 +1,4 @@
-param([string]$Runtime = "win-x64", [string]$Version = "0.52.0")
+param([string]$Runtime = "win-x64", [string]$Version = "0.55.0")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -14,5 +14,7 @@ if (Test-Path (Join-Path $root "docs")) { Copy-Item (Join-Path $root "docs") $ou
 $zipPath = Join-Path $root "dist\DvrNext-$Version-$Runtime.zip"
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 Compress-Archive -Path (Join-Path $out "*") -DestinationPath $zipPath -CompressionLevel Optimal
+$hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText("$zipPath.sha256", "$hash  $(Split-Path -Leaf $zipPath)`n")
 Write-Host "Pacote: $zipPath"
 Write-Host ("Tamanho: {0:N1} MB" -f ((Get-Item $zipPath).Length / 1MB))

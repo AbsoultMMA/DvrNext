@@ -32,6 +32,22 @@ if (cliArgs.Contains("-skip_loop_filter") && cliArgs.Contains("-map"))
     return 0;
 }
 
+// Vigia de movimento ao vivo: um quadro por pedaço recebido. Cena parada até aprender, depois algo se mexe no meio.
+if (url == "pipe:0" && cliArgs.Contains("rawvideo"))
+{
+    using var video = Console.OpenStandardInput(); using var gray = Console.OpenStandardOutput(); var received = new byte[64 * 1024];
+    for (var i = 0; video.Read(received) > 0; i++) { var picture = new byte[160 * 90]; if (i > 70 && i % 10 < 5) Array.Fill(picture, (byte)200, 6400, 1600); gray.Write(picture); gray.Flush(); }
+    return 0;
+}
+
+// Imagens para TV simples: uma "foto" mínima para cada pedaço de vídeo recebido.
+if (cliArgs.Contains("image2pipe"))
+{
+    using var video = Console.OpenStandardInput(); using var pictures = Console.OpenStandardOutput(); var received = new byte[64 * 1024];
+    while (video.Read(received) > 0) { pictures.Write([0xFF, 0xD8, 1, 2, 3, 0xFF, 0xD9]); pictures.Flush(); }
+    return 0;
+}
+
 if (cliArgs.Contains("segment"))
 {
     // Gravação: cria o arquivo do segmento na pasta de trabalho, informa quadros e termina com "q", como o FFmpeg.
@@ -75,6 +91,12 @@ if (mode == "gpu-fail" && cliArgs.Contains("-hwaccel"))
     return 1;
 }
 
+if (mode == "file")
+{
+    string Option(string name) { var at = Array.IndexOf(cliArgs, name); return at >= 0 ? cliArgs[at + 1] : "0"; }
+    File.AppendAllText(Path.Combine(directory, "files.log"), $"{Option("-ss")}|{Option("-t")}|{cliArgs.Contains("nokey")}|{url}\n");
+    if (File.Exists(url) && new FileInfo(url).Length == 0) { Console.Error.WriteLine("moov atom not found"); return 1; }
+}
 var badSize = mode == "bad-size";
 var width = badSize ? 65 : 64;
 const int height = 64;
@@ -117,12 +139,12 @@ for (var i = 0; i < frame.Length; i++) frame[i] = (byte)(i % 251);
 using var stdout = Console.OpenStandardOutput();
 var filterIndex = Array.IndexOf(cliArgs, "-vf");
 var showInfo = filterIndex >= 0 && filterIndex + 1 < cliArgs.Length && cliArgs[filterIndex + 1].Contains("showinfo", StringComparison.Ordinal);
-var frames = mode switch { "gpu-fail" => 6, "freeze" => 4, "pts" => 8, "hd-fallback" => 5, _ => int.MaxValue };
+var frames = mode switch { "gpu-fail" => 6, "freeze" => 4, "pts" => 8, "hd-fallback" => 5, "file" => 5, _ => int.MaxValue };
 for (var sent = 0; sent < frames; sent++)
 {
     if (showInfo)
     {
-        var seconds = mode == "pts" ? sent : 0;
+        var seconds = mode == "pts" ? sent : mode == "file" ? sent * 0.5 : 0;
         err.WriteLine("[Parsed_showinfo_0 @ 0000] n:" + sent + " pts:" + sent * 90000 + " pts_time:" + seconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + " duration:3600 flags:K_ _ _ _");
         err.Flush();
     }

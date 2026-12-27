@@ -134,6 +134,10 @@
               <StackPanel Spacing="8">
                 <TextBlock Text="1. Câmera" Classes="panelTitle" />
                 <ComboBox Classes="combo" ItemsSource="{Binding Playback.DeviceNames}" SelectedIndex="{Binding Playback.SelectedDeviceIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="Equipamento" />
+                <StackPanel Spacing="4" IsVisible="{Binding Playback.CanChooseSource}">
+                  <TextBlock Text="Onde foi gravado" Classes="label" />
+                  <ComboBox Classes="combo" ItemsSource="{Binding Playback.SourceOptions}" SelectedIndex="{Binding Playback.SourceIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="Onde foi gravado" />
+                </StackPanel>
               </StackPanel>
             </StackPanel>
             <ScrollViewer x:Name="PlaybackChannels" Grid.Row="1" MinHeight="64" Margin="0,8,-12,0" VerticalScrollBarVisibility="Auto">
@@ -253,7 +257,7 @@
                 <Button Classes="panelToggle" Margin="-8,0,0,0" Command="{Binding TogglePanelCommand}" ToolTip.Tip="Mostrar ou esconder a lista" AutomationProperties.Name="Mostrar ou esconder a lista"><controls:FluentIcon Line="{StaticResource IconList}" Shape="{StaticResource IconListShape}" /></Button>
                 <StackPanel Spacing="4">
                   <TextBlock Classes="pageTitle" Text="Gravações" />
-                  <TextBlock Classes="label" Text="Assista ao que o DVR gravou e salve um trecho" />
+                  <TextBlock Classes="label" Text="Assista ao que foi gravado e salve um trecho" />
                 </StackPanel>
               </StackPanel>
               <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
@@ -320,8 +324,8 @@
               <Button Grid.Column="1" Classes="action" Content="Mais opções…" IsEnabled="{Binding !Busy}" Margin="0,0,8,0">
                 <Button.Flyout>
                   <MenuFlyout Placement="BottomEdgeAlignedRight">
-                    <MenuItem Header="Importar do SIM Next (ZIP)…" Command="{Binding BrowseZipCommand}" />
-                    <MenuItem Header="Exportar para o servidor…" Command="{Binding OpenExportDevicesCommand}" />
+                    <MenuItem Header="Importar cópia ou ZIP do SIM Next…" Command="{Binding BrowseZipCommand}" />
+                    <MenuItem Header="Salvar cópia ou levar ao servidor…" Command="{Binding OpenExportDevicesCommand}" />
                   </MenuFlyout>
                 </Button.Flyout>
               </Button>
@@ -518,6 +522,16 @@
                 <StackPanel Orientation="Horizontal" Spacing="12">
                   <Button Classes="action" Content="Ver atalhos do teclado" Command="{Binding OpenShortcutsCommand}" />
                   <TextBlock Text="Ou aperte F1 em qualquer tela." Classes="label" VerticalAlignment="Center" />
+                </StackPanel>
+                <Rectangle Classes="divider" />
+                <TextBlock Text="Atualizações" Classes="sectionTitle" />
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="Auto,340" Margin="{StaticResource DvrHintIndent}">
+                    <TextBlock Text="Versão nova" Classes="label" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding UpdateOptions}" SelectedIndex="{Binding OptionUpdatesIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="O que fazer com uma versão nova" />
+                  </Grid>
+                  <TextBlock Text="{Binding UpdateText}" Classes="hint" AutomationProperties.LiveSetting="Polite" />
+                  <Button Classes="action" Content="{Binding UpdateActionText}" Command="{Binding UpdateActionCommand}" IsEnabled="{Binding CanUpdateAction}" HorizontalAlignment="Left" Margin="{StaticResource DvrHintIndent}" />
                 </StackPanel>
                 <TextBlock Text="{Binding VersionNote}" Classes="label" TextWrapping="Wrap" IsVisible="{Binding VersionNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <Expander Header="Avançado (T.I.)" HorizontalAlignment="Stretch">

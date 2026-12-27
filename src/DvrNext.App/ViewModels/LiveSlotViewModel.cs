@@ -410,6 +410,8 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                             {
                                 quality = QualityMode.Sd;
                                 fallback = true;
+                                // O prazo para voltar ao HD conta daqui: num PC lento, a própria tentativa poderia gastá-lo sem o SD abrir.
+                                lastMainAttempt = Stopwatch.GetTimestamp();
                                 LogFailure("vp|" + ex.Kind + "|" + ex.Message, ex.Message, ex);
                                 PostIfCurrent(cts, () => { IsPlaying = false; Bitmap = null; ConnectionState = LiveSlotConnectionState.NoSignal; Status = "HD indisponível; abrindo SD."; LogSignalState(); });
                                 continue;

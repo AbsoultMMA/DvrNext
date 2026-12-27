@@ -10,8 +10,9 @@ internal sealed class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        var updating = args.Length > 0 && args[0] == UpdateApplier.Argument;
         AppOptions? options = null;
-        try { options = AppOptions.Parse(args); } catch { }
+        try { options = AppOptions.Parse(updating ? args[Math.Min(5, args.Length)..] : args); } catch { }
         if (options is not null)
         {
             try
@@ -20,7 +21,7 @@ internal sealed class Program
                 ProcessCrashLogging.InstallProcessWide();
             }
             catch { }
-            if (SupervisorPolicy.ShouldSupervise(options))
+            if (!updating && SupervisorPolicy.ShouldSupervise(options))
             {
                 AppLog.Info($"Supervisor do DvrNext iniciado (pid {Environment.ProcessId}).");
                 var exitCode = new SupervisorRunner(ProcessChild.ForCurrentApp(args)).RunAsync().GetAwaiter().GetResult();
@@ -28,6 +29,12 @@ internal sealed class Program
                 AppLog.Shutdown();
                 return exitCode;
             }
+        }
+        if (updating)
+        {
+            var result = UpdateApplier.Run(args);
+            AppLog.Shutdown();
+            return result;
         }
         MediaThreads.Reserve();
         var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "";

@@ -116,7 +116,7 @@ public partial class AppFlowTests
         return path;
     }
 
-    private static RecordingService Compactor(string ffmpeg) => new(_ => "test-only", () => ffmpeg, 554, new RecordingPolicy { Tick = TimeSpan.FromMilliseconds(50), CompactInterval = TimeSpan.FromMilliseconds(100) }, freeBytes: _ => 500L << 30);
+    private static RecordingService Compactor(string ffmpeg) => new(_ => "test-only", () => ffmpeg, 554, new RecordingPolicy { Tick = TimeSpan.FromMilliseconds(50), CompactInterval = TimeSpan.FromMilliseconds(100), AnalysisPriority = System.Diagnostics.ProcessPriorityClass.Normal }, freeBytes: _ => 500L << 30);
     private static Device LocalDvr(int port) => new(1, new DeviceDraft { Name = "Loja", Address = "127.0.0.1", Port = (ushort)port, Username = "admin", Channels = [new Channel(0, "Entrada")] });
 
     [Fact]
@@ -163,8 +163,10 @@ public partial class AppFlowTests
         Assert.Equal(1, dvr.LoginAttempts);
 
         // Ligar a análise deve valer já, sem esperar a nova tentativa de 24 horas. O FFmpeg falso mostra movimento só no começo.
+        // Aqui a análise roda em prioridade normal: na baixa, que é a do programa, outros trabalhos deste PC a deixariam parada por minutos.
+        Assert.Equal(System.Diagnostics.ProcessPriorityClass.BelowNormal, RecordingPolicy.Default.AnalysisPriority);
         settings.CompactAnalyze = true; service.ApplySettings(settings);
-        await WaitUntilAsync(() => service.Snapshot.Compaction is { Files: 2, Message: "Em dia." });
+        await WaitUntilAsync(() => service.Snapshot.Compaction is { Files: 2, Message: "Em dia." }, 40000);
         Assert.InRange(new FileInfo(first).Length, SampleInit.Length + 10 * StillSize + 1, whole.Length - 1);
         Assert.Equal(1, dvr.LoginAttempts);
     }

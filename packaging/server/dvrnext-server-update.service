@@ -1,0 +1,9 @@
+[Unit]
+Description=Atualização do DvrNext Server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dvrnext-server-update
+TimeoutStartSec=5400

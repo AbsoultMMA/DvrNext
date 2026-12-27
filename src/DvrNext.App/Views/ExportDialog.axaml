@@ -21,7 +21,7 @@
             <TextBox Classes="field" Text="{Binding To, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="Hora final" />
           </StackPanel>
         </Grid>
-        <StackPanel Orientation="Horizontal" Spacing="12">
+        <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding HasQuality}">
           <TextBlock Text="Qualidade" Classes="label" VerticalAlignment="Center" />
           <ComboBox Classes="combo" ItemsSource="{Binding QualityOptions}" SelectedIndex="{Binding QualityIndex, Mode=TwoWay}" Width="90" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="Qualidade da exportação" />
           <TextBlock Text="Resolução original da gravação" Classes="label" VerticalAlignment="Center" />

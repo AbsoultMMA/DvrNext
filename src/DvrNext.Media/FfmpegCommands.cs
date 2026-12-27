@@ -1,5 +1,8 @@
 namespace DvrNext.Media;
 
+/// <summary>Parte de um arquivo gravado: pula os primeiros segundos, toca até Length (0 = até o fim) e na velocidade pedida.</summary>
+public sealed record FileWindow(double Skip, double Length = 0, int Speed = 1);
+
 public static class FfmpegCommands
 {
     public static string ScaleFilter(int maxWidth = 1280, int maxHeight = 720)
@@ -18,7 +21,7 @@ public static class FfmpegCommands
 
     internal static string DeviceSpec(string method, string? device) => $"{method}=dvr" + (string.IsNullOrWhiteSpace(device) ? "" : ":" + device);
 
-    public static List<string> Video(string url, bool hardwareDecode, bool playback, bool rtspInput = true, string? hardwareAccel = null, int maxWidth = 1280, int maxHeight = 720, string? hardwareDevice = null, int maxFps = 0, GpuFrameMode gpuFrames = GpuFrameMode.None, bool nv12 = false, bool skipLoopFilter = false)
+    public static List<string> Video(string url, bool hardwareDecode, bool playback, bool rtspInput = true, string? hardwareAccel = null, int maxWidth = 1280, int maxHeight = 720, string? hardwareDevice = null, int maxFps = 0, GpuFrameMode gpuFrames = GpuFrameMode.None, bool nv12 = false, bool skipLoopFilter = false, FileWindow? file = null)
     {
         // Com GPU, o nível verbose informa o formato do quadro: é a única forma de saber se o FFmpeg caiu para a CPU.
         var usesGpu = hardwareDecode && !string.IsNullOrWhiteSpace(hardwareAccel);
@@ -33,7 +36,14 @@ public static class FfmpegCommands
         // Mantém o quadro na placa para os filtros abaixo.
         if (gpuFrames != GpuFrameMode.None) args.AddRange(new[] { "-hwaccel_output_format", hardwareAccel == "d3d11va" ? "d3d11" : hardwareAccel! });
         // Ao vivo de um servidor DvrNext: não há como voltar no arquivo, e a análise curta mostra a imagem antes.
-        if (!rtspInput && url.StartsWith("http://", StringComparison.Ordinal)) args.AddRange(new[] { "-seekable", "0", "-analyzeduration", "1000000", "-probesize", "1000000" });
+        if (!rtspInput && !playback && url.StartsWith("http://", StringComparison.Ordinal)) args.AddRange(new[] { "-seekable", "0", "-analyzeduration", "1000000", "-probesize", "1000000" });
+        if (file is not null)
+        {
+            // Muito rápido, só os quadros completos: decodificar todos pesaria demais e a tela nem conseguiria mostrar.
+            if (file.Speed >= 8) args.AddRange(new[] { "-skip_frame", "nokey" });
+            if (file.Skip > 0) args.AddRange(new[] { "-ss", file.Skip.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) });
+            if (file.Length > 0) args.AddRange(new[] { "-t", file.Length.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) });
+        }
         args.Add("-i"); args.Add(url);
         // O select só descarta quadros; o filtro fps repetiria quadros de câmera mais lenta que o limite.
         var filter = maxFps > 0 ? $"select='isnan(prev_selected_t)+gt(floor(t*{maxFps}),floor(prev_selected_t*{maxFps}))'," : "";
@@ -96,8 +106,24 @@ public static class FfmpegCommands
         ["-hide_banner", "-nostdin", "-loglevel", "error", "-threads", "1", "-skip_loop_filter", "all", "-i", file, "-map", "0:v:0", "-an",
             "-vf", $"fps={rate}:start_time=0,scale={width}:{height}:flags=area,format=gray", "-f", "rawvideo", "pipe:1"];
 
+    /// <summary>Vídeo ao vivo (MP4 pela entrada) em quadros cinza pequenos, até 5 por segundo, para notar movimento na hora.</summary>
+    public static List<string> LiveMotion() =>
+    [
+        "-hide_banner", "-loglevel", "error", "-nostats", "-fflags", "nobuffer", "-flags", "low_delay", "-analyzeduration", "0", "-threads", "1", "-skip_loop_filter", "all", "-f", "mp4", "-i", "pipe:0",
+        "-an", "-vf", $"select='isnan(prev_selected_t)+gte(t-prev_selected_t,0.19)',scale={Recording.MotionDetector.Width}:{Recording.MotionDetector.Height}:flags=area,format=gray",
+        "-fps_mode", "passthrough", "-flush_packets", "1", "-f", "rawvideo", "pipe:1",
+    ];
+
     private static readonly string[] LiveOutput = ["-map", "0:v:0", "-an", "-sn", "-dn", "-c:v", "copy", "-f", "mp4",
         "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "200000", "-flush_packets", "1", "pipe:1"];
+
+    /// <summary>Vídeo ao vivo (MP4 pela entrada) em fotos JPEG, até 10 por segundo e 960 de largura. Só descarta quadros, nunca repete.</summary>
+    public static List<string> LiveImages() =>
+    [
+        "-hide_banner", "-loglevel", "error", "-nostats", "-fflags", "nobuffer", "-flags", "low_delay", "-analyzeduration", "0", "-threads", "1", "-f", "mp4", "-i", "pipe:0",
+        "-an", "-vf", "select='isnan(prev_selected_t)+gte(t-prev_selected_t,0.095)',scale='min(960,iw)':-2", "-fps_mode", "passthrough",
+        "-c:v", "mjpeg", "-threads", "1", "-pix_fmt", "yuvj420p", "-q:v", "6", "-flush_packets", "1", "-f", "image2pipe", "pipe:1",
+    ];
 
     /// <summary>Ao vivo para o navegador: mesma imagem do DVR em MP4 fragmentado curto, sem recodificar.</summary>
     public static List<string> LiveFragments(string url, bool rtspInput = true)

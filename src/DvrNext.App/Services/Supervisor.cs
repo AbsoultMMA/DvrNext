@@ -54,7 +54,7 @@ public sealed class ProcessChild : ISupervisedChild
     {
         var info = new ProcessStartInfo { FileName = _fileName, UseShellExecute = false };
         foreach (var argument in _arguments) info.ArgumentList.Add(argument);
-        if (_markSupervised) info.Environment[SupervisorPolicy.ChildVariable] = "1";
+        if (_markSupervised) { info.Environment[SupervisorPolicy.ChildVariable] = "1"; info.Environment[SupervisorPolicy.ParentVariable] = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture); }
         using var process = new Process { StartInfo = info };
         if (!process.Start()) throw new InvalidOperationException("Não foi possível iniciar o aplicativo filho do supervisor.");
         using var registration = ct.Register(() =>
@@ -111,6 +111,8 @@ public sealed class SupervisorRunner
 public static class SupervisorPolicy
 {
     public const string ChildVariable = "DVRNEXT_SUPERVISED_CHILD";
+    /// <summary>Processo do supervisor, que a atualização também precisa esperar fechar.</summary>
+    public const string ParentVariable = "DVRNEXT_SUPERVISOR_PID";
 
     /// <summary>Decide antes do Avalonia: nunca em automação, nunca no filho e somente com a preferência ligada.</summary>
     public static bool ShouldSupervise(AppOptions options)

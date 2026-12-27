@@ -113,7 +113,7 @@ public sealed class TimelineControl : Control
                     var end = Math.Clamp(segment.End, 0, 1);
                     if (end <= start) continue;
                     var brush = segment.Kind switch { 2 => motionBrush, 1 => alarmBrush, _ => normalBrush };
-                    context.FillRectangle(brush, new Rect(TrackLeft + start * trackWidth, y + 1, (end - start) * trackWidth, RowHeight - 3));
+                    context.FillRectangle(brush, new Rect(TrackLeft + start * trackWidth, y + 1, Math.Max(segment.Kind == 0 ? 0 : 2, (end - start) * trackWidth), RowHeight - 3));
                 }
             }
             var cursorX = TrackLeft + Math.Clamp(Playhead, 0, 1) * trackWidth;

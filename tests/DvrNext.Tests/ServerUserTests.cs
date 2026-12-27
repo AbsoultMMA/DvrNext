@@ -34,7 +34,7 @@ public partial class AppFlowTests
                     NewDevice.Create(new DeviceDraft { Name = "Sítio", Address = "127.0.0.2", Channels = [new(0, "Portão")] }, "segredo-dvr")]);
             var server = new RunningServer(options);
             await server._app.StartAsync();
-            server.State.Access.Setup(server.State.SetupCode!, "senha-admin", "teste");
+            server.State.Access.Setup("senha-admin");
             return server;
         }
 
@@ -144,7 +144,7 @@ public partial class AppFlowTests
     public void Server_user_cannot_use_the_own_login_to_keep_guessing_the_admin_password()
     {
         var access = new AccessControl(new ServerConfig(), () => { });
-        access.Setup(access.SetupCode!, "senha-admin", "a");
+        access.Setup("senha-admin");
         access.SaveUser(null, "Ana", "senha-da-ana", true, false, []);
         for (var i = 0; i < 5; i++)
         {
@@ -228,7 +228,7 @@ public partial class AppFlowTests
             vm.AssignSlot(device, channels[0].Number, 0);
             await WaitUntilAsync(() => vm.Slots[0].IsPlaying);
             var gone = await Assert.ThrowsAsync<ProtocolException>(() => ArchiveGateway.SearchAsync(device, "x", 0, default!, default!));
-            Assert.Contains("/admin", gone.Message);
+            Assert.Contains("Neste computador", gone.Message);
 
             // O servidor deixa de liberar uma câmera: ela sai do cadastro na próxima leitura.
             server.State.SaveUser(user.Id, "Ana", "", false, false, [new(sitio, 0)]);

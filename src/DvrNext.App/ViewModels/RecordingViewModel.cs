@@ -88,6 +88,9 @@ public sealed partial class RecordingViewModel : ObservableObject, IAsyncDisposa
         LoadFields();
     }
 
+    /// <summary>Pasta em uso e duração normal de cada arquivo, para a página Gravações.</summary>
+    public (string Folder, TimeSpan Segment) Archive => (_saved.EffectiveFolder(), TimeSpan.FromMinutes(_saved.SegmentMinutes));
+
     public ObservableCollection<RecordingRowViewModel> Rows { get; } = [];
     [ObservableProperty] private string _folder = "";
     [ObservableProperty] private string _retentionDays = "";

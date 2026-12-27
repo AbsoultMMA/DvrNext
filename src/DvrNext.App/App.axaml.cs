@@ -75,7 +75,8 @@ public partial class App : Application
                 return;
             }
             HealthMonitor? health = null;
-            desktop.Exit += (_, _) => { health?.Dispose(); guard.Dispose(); };
+            UpdateService? updates = null;
+            desktop.Exit += (_, _) => { health?.Dispose(); updates?.Dispose(); guard.Dispose(); };
             var picker = new FilePickerService();
             var viewModel = new MainWindowViewModel(options, picker);
             var window = new MainWindow { DataContext = viewModel };
@@ -123,6 +124,12 @@ public partial class App : Application
                 if (migrationNotice is not null) viewModel.Status = migrationNotice;
                 health = new HealthMonitor(TimeSpan.FromHours(1), () => { _ = viewModel.KeepCopyAsync(); return viewModel.BuildHealthLine(); });
                 health.Start();
+                if (!options.SmokeTest && options.ScreenshotPath is null)
+                {
+                    updates = new UpdateService(Path.GetDirectoryName(options.DatabasePath)!, AppContext.BaseDirectory, MainWindowViewModel.Version);
+                    viewModel.AttachUpdates(updates, () => desktop.Shutdown());
+                    updates.Start();
+                }
                 await RunAutomationAsync(desktop, window, viewModel, options);
             };
         }
@@ -279,6 +286,16 @@ public partial class App : Application
             case "panel-hidden": vm.TogglePanelCommand.Execute(null); break;
             case "layout-highlight": vm.ChooseLayoutCommand.Execute(8); break;
             case "playback": vm.ShowPlaybackCommand.Execute(null); break;
+            case "playback-computer":
+                // Toca de verdade o que este computador gravou hoje da primeira câmera do cadastro.
+                vm.ShowPlaybackCommand.Execute(null);
+                vm.Playback.SelectedDeviceIndex = 0; vm.Playback.Channels[0].IsChecked = true;
+                if (vm.Playback.CanChooseSource) vm.Playback.SourceIndex = 1;
+                await vm.Playback.SearchCommand.ExecuteAsync(null);
+                for (var wait = 0; wait < 150 && !vm.Playback.IsPlaying; wait++) await Task.Delay(100);
+                await Task.Delay(3000);
+                if (!vm.Playback.IsPlaying) return false;
+                break;
             case "calendar": vm.ShowPlaybackCommand.Execute(null); vm.Playback.OpenCalendarCommand.Execute(null); break;
             case "devices": vm.ShowDevicesCommand.Execute(null); break;
             case "recording": vm.ShowRecordingCommand.Execute(null); break;

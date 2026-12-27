@@ -1,6 +1,7 @@
 namespace DvrNext.Server;
 
-public sealed record ServerOptions(string DataDirectory, string RecordingsDirectory, string Listen = "0.0.0.0", int Port = 8080, int RtspPort = 554, string SourceUrl = "https://github.com/AbsoultMMA/DvrNext", string TelegramUrl = "https://api.telegram.org")
+public sealed record ServerOptions(string DataDirectory, string RecordingsDirectory, string Listen = "0.0.0.0", int Port = 8080, int RtspPort = 554, string SourceUrl = "https://github.com/AbsoultMMA/DvrNext", string TelegramUrl = "https://api.telegram.org",
+    string UpdateFolder = "/var/lib/dvrnext-server-update", string? RequestFolder = null)
 {
     public const string Usage = "Uso: dvrnext-server [--data pasta] [--recordings pasta] [--listen ip] [--port 8080] [--rtsp-port 554] [--source url] [--telegram-url url]";
     public string DatabasePath => Path.Combine(DataDirectory, "dvrnext-server.db");

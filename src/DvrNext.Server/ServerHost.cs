@@ -13,20 +13,26 @@ namespace DvrNext.Server;
 public static class ServerHost
 {
     public const string Cookie = "dvrnext";
+    /// <summary>Quem decide o prazo é o servidor; o navegador só não pode esquecer antes.</summary>
+    private static readonly TimeSpan KeptCookie = TimeSpan.FromDays(400);
+    private const long MaxCopyBytes = 16 * 1024 * 1024;
     public static string Version { get; } = typeof(ServerHost).Assembly.GetName().Version!.ToString(3);
     private static readonly DateTime Started = DateTime.UtcNow;
     private static readonly Dictionary<string, (byte[] Data, string Type)> Files = LoadFiles();
 
-    private sealed record SetupBody(string Codigo, string Senha);
-    private sealed record LoginBody(string Senha, string? Usuario = null);
+    private sealed record SetupBody(string Senha);
+    private sealed record LoginBody(string Senha, string? Usuario = null, bool Manter = false);
     private sealed record UserBody(string? Id, string Nome, string? Senha, bool Todas, bool Gravacoes, List<ViewCamera> Cameras);
     private sealed record RangeBody(long Device, ushort Channel, string Inicio, string Fim, bool Proteger);
+    private sealed record AppClipBody(int Camera, string Inicio, string Fim);
+    private sealed record CopyBody(string Atual, string Senha);
     private sealed record PasswordBody(string Atual, string Nova);
-    private sealed record ImportBody(string Arquivo, string Senha);
+    private sealed record ImportBody(string Arquivo, string Senha, string? Limites = null);
     private sealed record SecretBody(string Segredo);
+    private sealed record UpdateBody(string? Modo);
     private sealed record ApproveBody(string Codigo, string Nome);
     private sealed record DeviceBody(long? Id, string Nome, string Endereco, int Porta, string Usuario, string Senha, string Fabricante);
-    private sealed record ViewBody(string? Slug, string Nome, int Colunas, bool Hd, List<ViewCamera> Cameras);
+    private sealed record ViewBody(string? Slug, string Nome, int Colunas, bool Hd, List<ViewCamera> Cameras, bool Imagens = false);
     private sealed record RecordingBody(int Dias, int MaximoGb, int LivreGb, int CompactarDias, bool CompactarAnalisar, bool Confirmado, List<RecordingCamera> Cameras);
 
     private static Dictionary<string, (byte[], string)> LoadFiles()
@@ -36,7 +42,7 @@ public static class ServerHost
         {
             using var stream = assembly.GetManifestResourceStream(n)!;
             var data = new byte[stream.Length]; stream.ReadExactly(data);
-            return (data, Path.GetExtension(n) switch { ".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".css" => "text/css; charset=utf-8", _ => "text/plain; charset=utf-8" });
+            return (data, Path.GetExtension(n) switch { ".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".css" => "text/css; charset=utf-8", ".mp4" => "video/mp4", _ => "text/plain; charset=utf-8" });
         });
     }
 
@@ -56,20 +62,22 @@ public static class ServerHost
         builder.Services.AddSingleton(new ServerState(options));
         var app = builder.Build();
         var state = app.Services.GetRequiredService<ServerState>();
-        app.Lifetime.ApplicationStopping.Register(() => _ = state.Hub.DisposeAsync().AsTask());
+        app.Lifetime.ApplicationStopping.Register(() => { _ = state.Images.DisposeAsync().AsTask(); _ = state.Hub.DisposeAsync().AsTask(); });
 
         // Precisa vir antes da checagem de origem, que só reconhece o pedido de vídeo depois deste passo.
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15), KeepAliveTimeout = TimeSpan.FromSeconds(30) });
         app.Use(async (http, next) =>
         {
             var headers = http.Response.Headers;
-            headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' ws: wss:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+            headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
             headers.XContentTypeOptions = "nosniff"; headers["Referrer-Policy"] = "no-referrer"; headers.CacheControl = "no-store";
             try
             {
                 // Outro site aberto no mesmo navegador não pode usar o login: a origem precisa ser esta página.
                 var writes = !HttpMethods.IsGet(http.Request.Method) && !HttpMethods.IsHead(http.Request.Method);
                 if ((writes || http.WebSockets.IsWebSocketRequest) && !SameOrigin(http.Request)) throw new ServerException("Origem não permitida.", 403);
+                // Só a cópia do servidor inteiro passa do tamanho comum, e só para quem já entrou como administrador.
+                if (http.Request.Path == "/api/admin/restaurar" && state.Access.RoleOf(http.Request.Cookies[Cookie]) == Role.Admin && http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size) size.MaxRequestBodySize = MaxCopyBytes;
                 await next(http);
             }
             catch (Exception) when (http.Response.HasStarted) { http.Abort(); }
@@ -83,7 +91,7 @@ public static class ServerHost
         app.MapGet("/admin", () => Page("admin.html"));
         app.MapGet("/tv/{slug?}", () => Page("tv.html"));
         app.MapGet("/licenca", () => Page("LICENSE"));
-        foreach (var name in Files.Keys.Where(n => n.EndsWith(".js", StringComparison.Ordinal) || n.EndsWith(".css", StringComparison.Ordinal))) app.MapGet("/" + name, () => Page(name));
+        foreach (var name in Files.Keys.Where(n => n.EndsWith(".js", StringComparison.Ordinal) || n.EndsWith(".css", StringComparison.Ordinal) || n.EndsWith(".mp4", StringComparison.Ordinal))) app.MapGet("/" + name, () => Page(name));
 
         string Token(HttpContext http) => http.Request.Cookies[Cookie] ?? "";
         string Address(HttpContext http) => http.Connection.RemoteIpAddress?.ToString() ?? "?";
@@ -103,9 +111,9 @@ public static class ServerHost
         void SetCookie(HttpContext http, string token, TimeSpan? age) => http.Response.Cookies.Append(Cookie, token,
             new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = http.Request.IsHttps, Path = "/", MaxAge = age });
 
-        app.MapGet("/api/estado", (HttpContext http) => Results.Json(new { versao = Version, configurado = state.SetupCode is null, papel = state.Access.RoleOf(Token(http)).ToString().ToLowerInvariant(), fonte = options.SourceUrl }));
-        app.MapPost("/api/configurar", (HttpContext http, SetupBody body) => { SetCookie(http, state.Access.Setup(body.Codigo ?? "", body.Senha ?? "", Address(http)), null); return Ok(); });
-        app.MapPost("/api/entrar", (HttpContext http, LoginBody body) => { SetCookie(http, state.Access.Login(body.Usuario ?? "", body.Senha ?? "", Address(http)), null); return Ok(); });
+        app.MapGet("/api/estado", (HttpContext http) => Results.Json(new { versao = Version, nome = state.Panel.Name, tema = state.Panel.Theme, cor = state.Panel.Color, configurado = !state.NeedsPassword, papel = state.Access.RoleOf(Token(http)).ToString().ToLowerInvariant(), fonte = options.SourceUrl }));
+        app.MapPost("/api/configurar", (HttpContext http, SetupBody body) => { SetCookie(http, state.Access.Setup(body.Senha ?? ""), null); return Ok(); });
+        app.MapPost("/api/entrar", (HttpContext http, LoginBody body) => { SetCookie(http, state.Access.Login(body.Usuario ?? "", body.Senha ?? "", Address(http), body.Manter), body.Manter ? KeptCookie : null); return Ok(); });
         app.MapPost("/api/sair", (HttpContext http) => { state.Access.Logout(Token(http)); http.Response.Cookies.Delete(Cookie); return Ok(); });
 
         app.MapPost("/api/tv/parear", (HttpContext http) => { var (secret, code) = state.Access.StartPairing(Address(http)); return Results.Json(new { segredo = secret, codigo = code }); });
@@ -123,11 +131,11 @@ public static class ServerHost
             var devices = state.Devices.ToDictionary(d => d.Id);
             return Results.Json(new
             {
-                versao = Version, view.Slug, view.Name, view.Columns, view.Hd, Ampliar = visitor.Role >= Role.User,
+                versao = Version, view.Slug, view.Name, view.Columns, view.Hd, view.Images, Ampliar = visitor.Role >= Role.User,
                 Cameras = view.Cameras.Where(c => devices.ContainsKey(c.Device)).Select(c => new { c.Device, c.Channel, Name = devices[c.Device].Config.Channels.FirstOrDefault(x => x.Number == c.Channel)?.Name ?? $"Canal {c.Channel + 1}" }),
             }, Web);
         });
-        app.MapGet("/api/video", async (HttpContext http, long device, ushort channel, bool hd) =>
+        app.MapGet("/api/video", async (HttpContext http, long device, ushort channel, bool hd, bool imagens = false) =>
         {
             bool Allowed(LiveKey wanted) => state.Access.Who(Token(http)) is var now && (now.Role == Role.Tv ? state.HasCamera(wanted.Device, wanted.Channel) && state.TvMayWatch(wanted) : state.MayWatch(now, wanted.Device, wanted.Channel));
             Need(http, Role.Tv);
@@ -135,7 +143,9 @@ public static class ServerHost
             if (!http.WebSockets.IsWebSocketRequest) throw new ServerException("Abra o vídeo pela página da TV.");
             if (!Allowed(key)) throw new ServerException("Câmera não disponível.", 404);
             using var socket = await http.WebSockets.AcceptWebSocketAsync();
-            await SendVideoAsync(socket, state, key, () => Allowed(key), http.RequestAborted);
+            // A permissão vale para o pedido original; as fotos saem sempre da qualidade normal, que pesa menos para converter.
+            if (imagens) await SendImagesAsync(socket, state, key with { Hd = false }, () => Allowed(key), http.RequestAborted);
+            else await SendVideoAsync(socket, state, key, () => Allowed(key), http.RequestAborted);
         });
 
         // App do Windows: um dispositivo só, com as câmeras que a conta pode ver.
@@ -146,6 +156,34 @@ public static class ServerHost
             bool Allowed() => state.AppCamera(camera) is { } c && state.MayWatch(state.Access.Who(Token(http)), c.Device, c.Channel);
             if (!Allowed() || state.AppCamera(camera) is not { } wanted) throw new ServerException("Câmera não liberada para este usuário.", 404);
             await StreamAppAsync(http, state, new LiveKey(wanted.Device, wanted.Channel, hd), Allowed);
+        });
+
+        // Gravações no app, com as mesmas permissões da página.
+        ViewCamera AppRecording(HttpContext http, int camera)
+        {
+            Need(http, Role.User);
+            if (!state.Access.Who(Token(http)).SeesRecordings) throw new ServerException("Esta conta não pode ver gravações. O administrador libera na página do servidor, em Acesso.", 403);
+            var wanted = state.AppCamera(camera) ?? throw new ServerException("Gravação não disponível.", 404);
+            NeedRecording(http, wanted.Device, wanted.Channel);
+            return wanted;
+        }
+        app.MapGet("/api/app/gravacoes", (HttpContext http, int camera, string dia) =>
+        {
+            var c = AppRecording(http, camera); var day = Day(dia).ToDateTime(TimeOnly.MinValue);
+            return Results.Json(state.Spans(c.Device, c.Channel, day, day.AddDays(1)).Select(s => new { inicio = Moment(s.File.Start), fim = Moment(s.End) }));
+        });
+        app.MapGet("/api/app/movimento", (HttpContext http, int camera, string dia) => Results.Json(state.Motion.Read(AppRecording(http, camera), Day(dia)).Select(m => new { inicio = Moment(m.Start), fim = Moment(m.End) })));
+        app.MapGet("/api/app/gravacao", (HttpContext http, int camera, string inicio) =>
+        {
+            var c = AppRecording(http, camera);
+            return RecordingFile(state, c.Device, c.Channel, Moment(inicio), null);
+        });
+        app.MapPost("/api/app/corte", async (HttpContext http, AppClipBody b) =>
+        {
+            var c = AppRecording(http, b.Camera);
+            var (id, _) = await state.CreateClipAsync(c.Device, c.Channel, Moment(b.Inicio), Moment(b.Fim), http.RequestAborted);
+            var clip = state.Clip(id) ?? throw new ServerException("Este trecho venceu. Prepare de novo.", 404);
+            return Results.File(clip.Path, "video/mp4", clip.Name);
         });
 
         app.MapGet("/api/pessoa", (HttpContext http) =>
@@ -167,8 +205,24 @@ public static class ServerHost
             var count = await state.SaveDeviceAsync(b.Id, (b.Nome ?? "").Trim(), (b.Endereco ?? "").Trim(), b.Porta, (b.Usuario ?? "").Trim(), b.Senha ?? "", maker, http.RequestAborted);
             return Results.Json(new { canais = count });
         });
-        admin.MapPost("/senha", (HttpContext http, PasswordBody b) => { SetCookie(http, state.Access.ChangePassword(b.Atual ?? "", b.Nova ?? "", Address(http)), null); return Ok(); });
+        admin.MapPost("/senha", (HttpContext http, PasswordBody b) =>
+        {
+            var keep = state.Access.IsKept(Token(http));
+            SetCookie(http, state.Access.ChangePassword(b.Atual ?? "", b.Nova ?? "", Address(http), keep), keep ? KeptCookie : null);
+            return Ok();
+        });
+        admin.MapPost("/desconectar", (HttpContext http) => Results.Json(new { encerrados = state.Access.EndOthers(Token(http)) }));
         admin.MapPost("/importar", (ImportBody b) => { var (added, skipped) = state.ImportDevices(b.Arquivo ?? "", b.Senha ?? ""); return Results.Json(new { novos = added, ignorados = skipped }); });
+        admin.MapPost("/copia", (HttpContext http, CopyBody b) =>
+        {
+            state.Access.Confirm(b.Atual ?? "", Address(http));
+            return Results.Json(new { nome = $"copia-dvrnext-{DateTime.Now:yyyy-MM-dd}.dvrcopia", arquivo = state.ExportCopy(b.Senha ?? "") });
+        });
+        admin.MapPost("/restaurar", (ImportBody b) =>
+        {
+            var done = state.RestoreCopy(b.Arquivo ?? "", b.Senha ?? "", b.Limites switch { "copia" => true, "atuais" => false, _ => null });
+            return Results.Json(new { pergunta = done.Question, dvrs = done.Devices, data = done.Taken.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) });
+        });
         admin.MapPost("/avisos", (AlertSettings b) => { state.SaveAlerts(b); return Ok(); });
         admin.MapPost("/avisos/teste", async (HttpContext http, AlertSettings b) => { await state.Alerting.TestAsync(state.PrepareAlerts(b), http.RequestAborted); return Ok(); });
         admin.MapPost("/avisos/conversas", async (HttpContext http, AlertSettings b) =>
@@ -176,8 +230,12 @@ public static class ServerHost
             b.Email = false;
             return Results.Json((await state.Alerting.FindChatsAsync(state.PrepareAlerts(b), http.RequestAborted)).Select(c => new { id = c.Id, nome = c.Name }));
         });
+        admin.MapPost("/aparencia", (PanelSettings b) => { state.SavePanel(b); return Ok(); });
+        admin.MapPost("/atualizacao/modo", (UpdateBody b) => { state.UpdateMode = b.Modo ?? ""; return Ok(); });
+        admin.MapPost("/atualizacao/procurar", async () => { await state.Updates.CheckAsync(); return Ok(); });
+        admin.MapPost("/atualizacao/instalar", () => { state.Updates.Install(); return Ok(); });
         admin.MapDelete("/dvr/{id:long}", (long id) => { state.DeleteDevice(id); return Ok(); });
-        admin.MapPost("/tela", (ViewBody b) => Results.Json(new { slug = state.SaveView(b.Slug, b.Nome ?? "", b.Colunas, b.Hd, b.Cameras ?? []) }));
+        admin.MapPost("/tela", (ViewBody b) => Results.Json(new { slug = state.SaveView(b.Slug, b.Nome ?? "", b.Colunas, b.Hd, b.Cameras ?? [], b.Imagens) }));
         admin.MapDelete("/tela/{slug}", (string slug) => { state.DeleteView(slug); return Ok(); });
         admin.MapPost("/tv", (ApproveBody b) => { state.Access.ApprovePairing(b.Codigo ?? "", b.Nome ?? ""); return Ok(); });
         admin.MapDelete("/tv/{id}", (string id) => { state.Access.RevokeTv(id); return Ok(); });
@@ -217,6 +275,7 @@ public static class ServerHost
                     dia = s.File.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), hora = s.File.Start.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
                     inicio = (s.File.Start - start).TotalSeconds, fim = Math.Round((s.End - start).TotalSeconds, 1), mb = Math.Round(s.File.Bytes / 1048576d, 2), protegido = s.File.Protected, compactado = s.File.Compacted,
                 }),
+                movimento = state.Motion.Read(new(device, channel), day).Select(m => new[] { (m.Start - start).TotalSeconds, (m.End - start).TotalSeconds }),
                 anterior = days.Where(d => d < day).Select(d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).LastOrDefault(),
                 proximo = days.Where(d => d > day).Select(d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).FirstOrDefault(),
                 hoje = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -243,19 +302,25 @@ public static class ServerHost
         app.MapGet("/api/admin/arquivo", (HttpContext http, long device, ushort channel, string dia, string hora, bool baixar = false) =>
         {
             NeedRecording(http, device, channel);
-            // O caminho vem sempre da lista de gravações, nunca do pedido.
-            var file = state.Recordings(device, channel, Day(dia)).FirstOrDefault(f => f.Start.ToString("HH:mm:ss", CultureInfo.InvariantCulture) == hora) ?? throw new ServerException("Gravação não encontrada.", 404);
-            FileStream stream;
-            try { stream = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
-            catch (IOException) { throw new ServerException("Gravação não encontrada.", 404); }
-            return Results.File(stream, "video/mp4", baixar ? $"{device}-{channel + 1}_{file.Start:yyyy-MM-dd_HH-mm-ss}.mp4" : null, enableRangeProcessing: true);
+            var start = Moment($"{dia}T{hora}");
+            return RecordingFile(state, device, channel, start, baixar ? $"{device}-{channel + 1}_{start:yyyy-MM-dd_HH-mm-ss}.mp4" : null);
         });
         return app;
     }
 
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+    /// <summary>O caminho vem sempre da lista de gravações, nunca do pedido.</summary>
+    private static IResult RecordingFile(ServerState state, long device, ushort channel, DateTime start, string? download)
+    {
+        var file = state.Recordings(device, channel, DateOnly.FromDateTime(start)).FirstOrDefault(f => f.Start == start) ?? throw new ServerException("Gravação não encontrada.", 404);
+        FileStream stream;
+        try { stream = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new ServerException("Gravação não encontrada.", 404); }
+        return Results.File(stream, "video/mp4", download, enableRangeProcessing: true);
+    }
+    private static string Moment(DateTime time) => time.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
     private static IResult Ok() => Results.Json(new { ok = true });
-    private static IResult Page(string name) => Results.Bytes(Files[name].Data, Files[name].Type);
+    private static IResult Page(string name) => Results.Bytes(Files[name].Data, Files[name].Type, enableRangeProcessing: Files[name].Type == "video/mp4");
     private static DateOnly Day(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day.Year is > 1999 and < 2200 ? day : throw new ServerException("Data inválida.");
     private static DateTime Moment(string text) => DateTime.TryParseExact(text, "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var value) && value.Year is > 1999 and < 2200 ? value : throw new ServerException("Horário inválido.");
     private static async Task Fail(HttpContext http, int status, string message) { http.Response.StatusCode = status; await http.Response.WriteAsJsonAsync(new { erro = message }); }
@@ -272,6 +337,17 @@ public static class ServerHost
     private static async Task SendVideoAsync(WebSocket socket, ServerState state, LiveKey key, Func<bool> allowed, CancellationToken aborted)
     {
         using var viewer = state.Hub.Subscribe(key);
+        await SendAsync(socket, state, viewer.Reader, message => message.Chunk is { } chunk ? (chunk.IsInit ? new { mime = chunk.Mime } : null, chunk.Data) : (new { estado = message.Status }, null), allowed, aborted);
+    }
+
+    private static async Task SendImagesAsync(WebSocket socket, ServerState state, LiveKey key, Func<bool> allowed, CancellationToken aborted)
+    {
+        using var viewer = state.Images.Subscribe(key);
+        await SendAsync(socket, state, viewer.Reader, message => (message.Jpeg is null ? new { estado = message.Status } : null, message.Jpeg), allowed, aborted);
+    }
+
+    private static async Task SendAsync<T>(WebSocket socket, ServerState state, System.Threading.Channels.ChannelReader<T> messages, Func<T, (object? Text, byte[]? Data)> split, Func<bool> allowed, CancellationToken aborted)
+    {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(aborted);
         // A página não envia nada; esta leitura só percebe quando ela fecha.
         var closed = Task.Run(async () =>
@@ -283,12 +359,14 @@ public static class ServerHost
         var check = Environment.TickCount64;
         try
         {
-            await foreach (var message in viewer.Reader.ReadAllAsync(stop.Token))
+            await foreach (var message in messages.ReadAllAsync(stop.Token))
             {
                 if (Environment.TickCount64 - check > 5000) { check = Environment.TickCount64; if (!allowed()) break; }
-                if (message.Chunk is not { } chunk) { await Text(new { estado = message.Status }); continue; }
-                if (chunk.IsInit) await Text(new { mime = chunk.Mime });
-                await socket.SendAsync(chunk.Data, WebSocketMessageType.Binary, true, stop.Token);
+                var (text, data) = split(message);
+                if (text is not null) await Text(text);
+                if (data is null) continue;
+                await socket.SendAsync(data, WebSocketMessageType.Binary, true, stop.Token);
+                state.Statistics.Sent(data.Length);
             }
             if (socket.State == WebSocketState.Open) await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, stop.Token);
         }
@@ -324,6 +402,7 @@ public static class ServerHost
             if (chunk.IsInit) return;
             if (Environment.TickCount64 - check > 5000) { check = Environment.TickCount64; if (!allowed()) return; }
             await http.Response.Body.WriteAsync(chunk.Data, http.RequestAborted);
+            state.Statistics.Sent(chunk.Data.Length);
             await http.Response.Body.FlushAsync(http.RequestAborted);
         }
     }
@@ -333,6 +412,7 @@ public static class ServerHost
         var snapshot = state.Recorder.Snapshot;
         var settings = state.Recording;
         var alerts = state.Alerts;
+        var watched = state.Alerting.Watched;
         using var process = Process.GetCurrentProcess();
         const double gb = 1024d * 1024 * 1024;
         return new
@@ -360,16 +440,22 @@ public static class ServerHost
             avisos = new
             {
                 alerts.DelayMinutes, alerts.Telegram, alerts.TelegramChat, alerts.Email, alerts.SmtpHost, alerts.SmtpPort, alerts.SmtpUser, alerts.EmailFrom, alerts.EmailTo,
+                alerts.Motion, alerts.MotionPhoto, alerts.MotionCameras, alerts.MotionStart, alerts.MotionEnd, alerts.MotionPause, alerts.MotionSensitivity, alerts.MotionAllDay, alerts.PublicUrl, vigiando = state.Alerting.Watched.Count,
                 temToken = alerts.TelegramToken.Length > 0, temSenha = alerts.SmtpPassword.Length > 0,
-                ultimos = state.Alerting.History.Take(30).Select(a => new { hora = a.Time.ToString("dd/MM HH:mm", CultureInfo.InvariantCulture), texto = a.Text, resultado = a.Result }),
+                ultimos = state.Alerting.History.Take(30).Select(a => new { hora = a.Time.ToString("dd/MM HH:mm", CultureInfo.InvariantCulture), texto = a.Text, resultado = a.Result, ver = a.Camera is { } c && state.HasCamera(c.Device, c.Channel) ? AlertService.Anchor(c, a.Time) : null }),
             },
+            aparencia = state.Panel,
+            copia = state.CopyTaken?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+            atualizacao = state.Updates.Read(),
+            estatisticas = state.Statistics.Read(),
             saude = new
             {
                 versao = Version, horas = Math.Round((DateTime.UtcNow - Started).TotalHours, 1), memoriaMb = process.WorkingSet64 / 1048576, ffmpeg = FfmpegProcess.ActiveCount,
                 gravando = snapshot.Recording, paraGravar = snapshot.Wanted, usadoGb = Math.Round(snapshot.UsedBytes / gb, 1), protegidoGb = Math.Round(snapshot.ProtectedBytes / gb, 1),
                 compactacao = settings.CompactAfterDays == 0 ? null : new { arquivos = snapshot.Compaction.Files, economiaGb = Math.Round(snapshot.Compaction.SavedBytes / gb, 1), situacao = snapshot.Compaction.Message }, livreGb = snapshot.FreeBytes is { } free ? Math.Round(free / gb, 1) : (double?)null,
                 diasRestantes = snapshot.RemainingDays is { } days ? Math.Round(days, 1) : (double?)null, problema = snapshot.StorageProblem, semDisco = snapshot.DiskMissing, dataErrada = snapshot.ClockProblem, hora = DateTime.Now.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture),
-                aoVivo = state.Hub.Streams.Select(s => new { device = s.Key.Device, channel = s.Key.Channel, hd = s.Key.Hd, telas = s.Viewers, estado = s.Status }),
+                // A vigia de movimento usa a mesma conexão, mas não é uma tela.
+                aoVivo = state.Hub.Streams.Select(s => (Stream: s, Screens: s.Viewers - (watched.Contains(s.Key) ? 1 : 0))).Where(s => s.Screens > 0).Select(s => new { device = s.Stream.Key.Device, channel = s.Stream.Key.Channel, hd = s.Stream.Key.Hd, telas = s.Screens, estado = s.Stream.Status }),
             },
         };
     }

@@ -35,7 +35,7 @@ public sealed class ServerClient
 
     public async Task<List<Channel>> CamerasAsync(CancellationToken ct = default)
     {
-        using var response = await SendAsync("/api/app/cameras", Limit, ct).ConfigureAwait(false);
+        using var response = await SendAsync(HttpMethod.Get, "/api/app/cameras", Limit, ct).ConfigureAwait(false);
         try
         {
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
@@ -47,15 +47,60 @@ public sealed class ServerClient
 
     /// <summary>Abre o vídeo ao vivo (MP4 em pedaços). Quem chama descarta a resposta.</summary>
     public Task<HttpResponseMessage> OpenVideoAsync(ushort camera, bool hd, CancellationToken ct = default) =>
-        SendAsync($"/api/app/video?camera={camera}&hd={(hd ? "true" : "false")}", TimeSpan.FromSeconds(30), ct);
+        SendAsync(HttpMethod.Get, $"/api/app/video?camera={camera}&hd={(hd ? "true" : "false")}", TimeSpan.FromSeconds(30), ct);
 
-    private async Task<HttpResponseMessage> SendAsync(string path, TimeSpan limit, CancellationToken ct)
+    private const string MomentFormat = "yyyy-MM-ddTHH:mm:ss";
+    private static string Text(DateTime time) => time.ToString(MomentFormat, System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Arquivos gravados pelo servidor nesse dia, com início e fim no relógio dele.</summary>
+    public async Task<List<(DateTime Start, DateTime End)>> RecordingsAsync(ushort camera, DateOnly day, CancellationToken ct = default)
+    {
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Get, $"/api/app/gravacoes?camera={camera}&dia={day:yyyy-MM-dd}", TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
+            return await SpansAsync(response, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or ArgumentNullException or ProtocolException { Kind: ProtocolErrorKind.Protocol })
+        {
+            throw new ProtocolException(ProtocolErrorKind.Protocol, $"Para ver as gravações aqui, o servidor precisa ser 0.54 ou mais novo. Enquanto isso, abra {_base}/admin no navegador.", -1, ex);
+        }
+    }
+
+    /// <summary>Horários com movimento nesse dia. É só um complemento: um servidor mais antigo, que não os tem, devolve uma lista vazia.</summary>
+    public async Task<List<(DateTime Start, DateTime End)>> MovementAsync(ushort camera, DateOnly day, CancellationToken ct = default)
+    {
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Get, $"/api/app/movimento?camera={camera}&dia={day:yyyy-MM-dd}", Limit, ct).ConfigureAwait(false);
+            return await SpansAsync(response, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or ArgumentNullException or ProtocolException or IOException or HttpRequestException) { return []; }
+    }
+
+    private static async Task<List<(DateTime Start, DateTime End)>> SpansAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+        DateTime Moment(JsonElement item, string name) => DateTime.ParseExact(item.GetProperty(name).GetString()!, MomentFormat, System.Globalization.CultureInfo.InvariantCulture);
+        return [.. document.RootElement.EnumerateArray().Select(i => (Moment(i, "inicio"), Moment(i, "fim")))];
+    }
+
+    /// <summary>Abre um arquivo gravado, inteiro ou só um pedaço (range no formato do HTTP). Quem chama descarta a resposta.</summary>
+    public Task<HttpResponseMessage> OpenRecordingAsync(ushort camera, DateTime start, string? range, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, $"/api/app/gravacao?camera={camera}&inicio={Text(start)}", TimeSpan.FromSeconds(30), ct, range);
+
+    /// <summary>Pede ao servidor um trecho num arquivo só. Ele responde depois de montar o vídeo inteiro.</summary>
+    public Task<HttpResponseMessage> OpenClipAsync(ushort camera, DateTime from, DateTime to, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "/api/app/corte", TimeSpan.FromMinutes(10), ct, body: new { camera, inicio = Text(from), fim = Text(to) });
+
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, TimeSpan limit, CancellationToken ct, string? range = null, object? body = null)
     {
         for (var attempt = 0; ; attempt++)
         {
             var token = await TokenAsync(ct).ConfigureAwait(false);
-            using var request = new HttpRequestMessage(HttpMethod.Get, _base + path);
+            using var request = new HttpRequestMessage(method, _base + path);
             request.Headers.Add("Cookie", $"{CookieName}={token}");
+            if (range is not null) request.Headers.TryAddWithoutValidation("Range", range);
+            if (body is not null) { request.Content = JsonContent.Create(body); request.Headers.Add("Origin", _base); }
             var response = await RawAsync(request, limit, ct).ConfigureAwait(false);
             if (response.IsSuccessStatusCode) return response;
             using (response)

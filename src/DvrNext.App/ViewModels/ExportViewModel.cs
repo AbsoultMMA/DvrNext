@@ -18,6 +18,8 @@ public sealed partial class ExportViewModel : ObservableObject
     [ObservableProperty] private string _exportFileName = "";
     [ObservableProperty] private int _qualityIndex;
     [ObservableProperty] private bool _isBusy;
+    /// <summary>Só o DVR guarda duas qualidades; um arquivo sai como foi gravado.</summary>
+    [ObservableProperty] private bool _hasQuality = true;
     [ObservableProperty] private string _message = "";
 
     public string CloseButtonText => IsBusy ? "Cancelar exportação" : "Fechar";

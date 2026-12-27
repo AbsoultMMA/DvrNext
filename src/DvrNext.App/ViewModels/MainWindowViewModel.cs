@@ -17,7 +17,7 @@ namespace DvrNext.App.ViewModels;
 /// <summary>Estado principal da janela: cadastro, navegação, mosaico ao vivo, preferências e diálogos.</summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
 {
-    public const string Version = "0.52.0";
+    public const string Version = "0.55.0";
     private readonly AppOptions _options;
     private readonly IFilePickerService _filePicker;
     private readonly StartupService _startup;
@@ -224,7 +224,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         DeviceDialog = new DeviceFormViewModel(this);
         ImportDialog = new ImportDialogViewModel(this);
         ExportDevices = new ExportDevicesViewModel(this);
-        Playback = new PlaybackViewModel(GetPassword, _ffmpegPath, _ffprobePath, (name, path) => _filePicker.PickSaveMp4Async(name, path), () => _gpuEnabled, _options.RtspPort);
+        Playback = new PlaybackViewModel(GetPassword, _ffmpegPath, _ffprobePath, (name, path) => _filePicker.PickSaveMp4Async(name, path), () => _gpuEnabled, () => LocalRecording!.Archive, _options.RtspPort);
         LocalRecording = new RecordingViewModel(_options.DatabasePath, _filePicker,
             new RecordingService(GetPassword, () => _ffmpegPath, _options.RtspPort, recordingPolicy, memoryPath: Path.ChangeExtension(_options.DatabasePath, ".gravacao.json")), NotifyRecording);
         LocalRecording.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(RecordingViewModel.IsActive)) UpdateSleepInhibition(); };
@@ -305,8 +305,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         // Adianta o teste da placa enquanto o cadastro abre e o DVR conecta; as câmeras aproveitam o resultado.
         if (preferences.Gpu && _ffmpegPath.Length > 0) _ = Task.Run(() => HardwareAcceleration.WorkingChoices(_ffmpegPath));
         RecordingSettings recording;
-        try { recording = RecordingSettings.Parse(store.GetSetting(RecordingSettings.StoreKey)); }
-        catch (Exception ex) { recording = new RecordingSettings(); status = "A configuração de gravação salva é inválida; nada será gravado até salvar de novo."; AppLog.Error("A configuração de gravação salva é inválida.", ex); }
+        try { recording = RecordingLibrary.FirstSettings(store.GetSetting(RecordingSettings.StoreKey)); }
+        catch (Exception ex) { recording = RecordingLibrary.FirstSettings(null); status = "A configuração de gravação salva é inválida; nada será gravado até salvar de novo."; AppLog.Error("A configuração de gravação salva é inválida.", ex); }
         SavedViewSettings views;
         try { views = SavedViewSettings.Parse(store.GetSetting(SavedViewSettings.StoreKey)); }
         catch (Exception ex) { views = new SavedViewSettings(); status = "As telas salvas são inválidas e não foram carregadas."; AppLog.Warn("As telas salvas são inválidas.", ex); }
@@ -1339,7 +1339,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     public bool HasUnsavedOptions => IsInitialized && (OptionRestore != _preferences.Restore || OptionStartup != _savedStartup
         || OptionAutoReopen != _preferences.AutoReopen || OptionPreventSleep != _preferences.PreventSleep || OptionGpu != _preferences.Gpu
         || OptionLiteModeIndex != LiteModeIndex(_preferences.LiteMode) || OptionThemeIndex != ThemeIndex(_preferences.Theme)
-        || OptionShowCameraName != _preferences.View.ShowCameraName);
+        || OptionShowCameraName != _preferences.View.ShowCameraName || OptionUpdatesIndex != UpdateModeIndex(_preferences.Updates));
     public string OptionsNotice => HasUnsavedOptions ? "Há mudanças que ainda não foram salvas." : OptionsMessage;
 
     partial void OnOptionRestoreChanged(bool value) => RaiseOptions();
@@ -1370,6 +1370,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         OptionLiteModeIndex = LiteModeIndex(_preferences.LiteMode);
         OptionShowCameraName = _preferences.View.ShowCameraName;
         OptionThemeIndex = ThemeIndex(_preferences.Theme);
+        OptionUpdatesIndex = UpdateModeIndex(_preferences.Updates);
         OptionStartup = _savedStartup;
     }
 
@@ -1551,7 +1552,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [RelayCommand]
     private void SaveOptions()
     {
-        var next = new Preferences { Restore = OptionRestore, Startup = StartupSupported && OptionStartup, Gpu = OptionGpu, Theme = ThemeName(OptionThemeIndex), View = SnapshotView(), AutoReopen = OptionAutoReopen, PreventSleep = OptionPreventSleep, LiteMode = LiteModeName(OptionLiteModeIndex) };
+        var next = new Preferences { Restore = OptionRestore, Startup = StartupSupported && OptionStartup, Gpu = OptionGpu, Theme = ThemeName(OptionThemeIndex), View = SnapshotView(), AutoReopen = OptionAutoReopen, PreventSleep = OptionPreventSleep, LiteMode = LiteModeName(OptionLiteModeIndex), Updates = UpdateModeName(OptionUpdatesIndex) };
         next.View.ShowCameraName = OptionShowCameraName;
         try
         {
@@ -1571,6 +1572,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             if (next.LiteMode != _preferences.LiteMode) _governor.Reset();
             _preferences = next;
             _savedStartup = next.Startup;
+            if (_updates is not null) _updates.Mode = next.Updates;
             ApplyCameraNameOption();
             ApplyGpu(next.Gpu);
             UpdateLiveTargets();
@@ -1766,17 +1768,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     {
         if (Busy) return;
         var path = ImportDialog.Path.Trim().Trim('"');
-        if (path.Length == 0) { Status = "Selecione o arquivo ZIP."; return; }
+        if (path.Length == 0) { Status = "Selecione o arquivo."; return; }
         var password = ImportDialog.Password;
         ImportDialog.Password = "";
         Busy = true; Status = "Salvando cadastro local…";
         try
         {
-            var count = await Task.Run(() =>
+            var (count, repeated) = await Task.Run(() =>
             {
-                var devices = SimNextZip.Import(path, password);
+                var copy = path.EndsWith(".dvrnext", StringComparison.OrdinalIgnoreCase);
+                var devices = copy ? DeviceTransfer.Import(File.ReadAllText(path), password) : SimNextZip.Import(path, password);
                 using var store = DvrNextStore.Open(_options.DatabasePath);
-                return store.InsertBatch(devices);
+                if (!copy) return (store.InsertBatch(devices), 0);
+                // Ao voltar uma cópia, é normal que parte dos equipamentos ainda esteja aqui.
+                var added = 0;
+                foreach (var device in devices) try { added += store.InsertBatch([device]); } catch (SqliteException ex) when (ex.SqliteErrorCode == 19) { }
+                return (added, devices.Count - added);
             });
             var list = await Task.Run(() => { using var store = DvrNextStore.Open(_options.DatabasePath); return store.List(); });
             _allDevices = list;
@@ -1785,7 +1792,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             LocalRecording.UpdateDevices(_allDevices);
             ImportDialog.Close();
             _ = KeepCopyAsync(changed: true);
-            Status = count == 1 ? "1 equipamento salvo." : $"{count} equipamentos salvos.";
+            Status = (count == 1 ? "1 equipamento salvo." : $"{count} equipamentos salvos.") + (repeated > 0 ? $" {repeated} já estava(m) no cadastro." : "");
         }
         catch (Exception ex) { Status = FriendlyStorage(ex); AppLog.Warn("Não foi possível importar o cadastro.", ex); }
         finally { Busy = false; }
@@ -1795,7 +1802,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     private void OpenExportDevices()
     {
         if (Busy) return;
-        if (_allDevices.All(d => d.Config.IsServer)) { Status = "Cadastre um DVR antes de exportar."; return; }
+        if (_allDevices.Count == 0) { Status = "Cadastre um equipamento antes de salvar a cópia."; return; }
         DeviceDialog.Cancel(); DeleteDialogOpen = false; ImportDialog.Close();
         ExportDevices.Open();
     }
@@ -1819,14 +1826,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             var count = await Task.Run(() =>
             {
                 using var store = DvrNextStore.Open(_options.DatabasePath);
-                var devices = store.List().Where(d => !d.Config.IsServer).Select(d => Core.NewDevice.Create(d.Config, store.Password(d.Id))).ToList();
+                var devices = store.List().Select(d => Core.NewDevice.Create(d.Config, store.Password(d.Id))).ToList();
                 File.WriteAllText(path, DeviceTransfer.Export(devices, password));
                 return devices.Count;
             });
             ExportDevices.Close();
-            Status = $"{DeviceCount(count)} no arquivo. Importe o arquivo na administração do servidor.";
+            Status = $"{DeviceCount(count)} na cópia. Guarde o arquivo em outro disco ou importe na página do servidor.";
         }
-        catch (Exception ex) { ExportDevices.Error = "Não foi possível exportar: " + FriendlyStorage(ex); AppLog.Warn("Não foi possível exportar o cadastro.", ex); }
+        catch (Exception ex) { ExportDevices.Error = "Não foi possível salvar a cópia: " + FriendlyStorage(ex); AppLog.Warn("Não foi possível exportar o cadastro.", ex); }
         finally { Busy = false; }
     }
 
@@ -1836,6 +1843,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     {
         DeviceValidationException validation => validation.Message,
         ImportException import => import.Message,
+        DeviceTransferException transfer => transfer.Message,
         InvalidOperationException invalid => invalid.Message,
         SqliteException { SqliteErrorCode: 19 } => "Já existe um equipamento com estes dados (endereço, porta, usuário e fabricante).",
         _ => ex.Message,
@@ -1904,7 +1912,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         _minimizedCts?.Cancel();
         try
         {
-            var next = new Preferences { Restore = _preferences.Restore, Startup = _preferences.Startup, AutoReopen = _preferences.AutoReopen, PreventSleep = _preferences.PreventSleep, LiteMode = _preferences.LiteMode, Gpu = _preferences.Gpu, Theme = _preferences.Theme, View = SnapshotView() };
+            var next = new Preferences { Restore = _preferences.Restore, Startup = _preferences.Startup, AutoReopen = _preferences.AutoReopen, PreventSleep = _preferences.PreventSleep, LiteMode = _preferences.LiteMode, Updates = _preferences.Updates, Gpu = _preferences.Gpu, Theme = _preferences.Theme, View = SnapshotView() };
             using var store = DvrNextStore.Open(_options.DatabasePath);
             store.SetSetting("preferences", next.Serialize());
         }

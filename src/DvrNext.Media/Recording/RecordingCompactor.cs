@@ -33,14 +33,15 @@ public sealed class RecordingCompactor : IAsyncDisposable
     private readonly Dictionary<(long, ushort, DateOnly), DvrDay?> _days = [];
     private RecordingSettings _settings = new();
     private List<Device> _devices = [];
+    private readonly ProcessPriorityClass _priority;
     private Task? _loop;
     private bool _retryNow;
     private volatile bool _hold;
     private CompactionStatus _status = CompactionStatus.Empty;
 
-    public RecordingCompactor(Func<long, string?> password, Func<string> ffmpegPath, Func<DateTime> now, TimeSpan? idle = null)
+    public RecordingCompactor(Func<long, string?> password, Func<string> ffmpegPath, Func<DateTime> now, TimeSpan? idle = null, ProcessPriorityClass priority = ProcessPriorityClass.BelowNormal)
     {
-        _password = password; _ffmpegPath = ffmpegPath; _now = now; _idle = idle ?? TimeSpan.FromMinutes(10);
+        _password = password; _ffmpegPath = ffmpegPath; _now = now; _idle = idle ?? TimeSpan.FromMinutes(10); _priority = priority;
     }
 
     public CompactionStatus Status => Volatile.Read(ref _status);
@@ -134,7 +135,7 @@ public sealed class RecordingCompactor : IAsyncDisposable
     private async Task<bool> CompactAsync(RecordingFile file, string root, RecordingSettings settings, CancellationToken ct)
     {
         var keep = await FromDvrAsync(file, settings, ct).ConfigureAwait(false);
-        if (keep is null && settings.CompactAnalyze) keep = await MotionDetector.AnalyzeAsync(_ffmpegPath(), file.Path, Before, After, ct).ConfigureAwait(false);
+        if (keep is null && settings.CompactAnalyze) keep = await MotionDetector.AnalyzeAsync(_ffmpegPath(), file.Path, Before, After, _priority, ct).ConfigureAwait(false);
         if (keep is null) return false;
 
         var folder = Directory.CreateDirectory(Path.Combine(root, ".misto")).FullName;

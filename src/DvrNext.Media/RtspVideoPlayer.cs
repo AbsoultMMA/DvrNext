@@ -38,6 +38,7 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     private readonly bool _dropOnGpu;
     private readonly bool _nv12;
     private readonly bool _skipLoopFilter;
+    private readonly FileWindow? _file;
     private FrameColor _color;
     private readonly TimeSpan? _firstFrameTimeout;
     private readonly TimeSpan? _frameTimeout;
@@ -78,9 +79,9 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     public double BitrateKbps => Volatile.Read(ref _bitrateKbps);
     public event Action<PlayerStartedInfo>? Started;
 
-    public RtspVideoPlayer(string ffmpegPath, string url, bool hardwareDecode, bool playback, long generation, bool rtspInput = true, string? hardwareAccelOverride = null, int maxWidth = 1280, int maxHeight = 720, TimeSpan? firstFrameTimeout = null, TimeSpan? frameTimeout = null, int maxFps = 0, bool largeSource = false, bool dropOnGpu = false, bool nv12 = false, bool skipLoopFilter = false)
+    public RtspVideoPlayer(string ffmpegPath, string url, bool hardwareDecode, bool playback, long generation, bool rtspInput = true, string? hardwareAccelOverride = null, int maxWidth = 1280, int maxHeight = 720, TimeSpan? firstFrameTimeout = null, TimeSpan? frameTimeout = null, int maxFps = 0, bool largeSource = false, bool dropOnGpu = false, bool nv12 = false, bool skipLoopFilter = false, FileWindow? file = null)
     {
-        _nv12 = nv12; _skipLoopFilter = skipLoopFilter;
+        _nv12 = nv12; _skipLoopFilter = skipLoopFilter; _file = file;
         _maxFps = maxFps; _largeSource = largeSource; _dropOnGpu = dropOnGpu;
         _ffmpegPath = ffmpegPath;
         _url = url;
@@ -177,7 +178,7 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
             RedirectStandardInput = false,
             CreateNoWindow = true,
         };
-        foreach (var argument in FfmpegCommands.Video(_url, _hardwareDecode, _playback, _rtspInput, hwaccel, _maxWidth, _maxHeight, choice?.Device, _maxFps, mode, _nv12, _skipLoopFilter)) startInfo.ArgumentList.Add(argument);
+        foreach (var argument in FfmpegCommands.Video(_url, _hardwareDecode, _playback, _rtspInput, hwaccel, _maxWidth, _maxHeight, choice?.Device, _maxFps, mode, _nv12, _skipLoopFilter, _file)) startInfo.ArgumentList.Add(argument);
         HardwareAcceleration.ApplyEnvironment(startInfo, choice);
         Process process;
         try { process = FfmpegProcess.Start(startInfo); }
@@ -371,9 +372,11 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
             throw new VideoPipelineException(VideoFailureKind.Unsupported, "O stream não contém vídeo H.264/H.265 compatível.");
         var stream = process.StandardOutput.BaseStream;
         var frameSize = _nv12 ? checked(width * height * 3 / 2) : checked(width * height * 4);
+        long paceStart = 0; double pacePosition = 0;
         while (true)
         {
             // Aberto em pausa, ainda mostra o primeiro quadro: sem ele a tela ficaria preta.
+            if (_paused && Interlocked.Read(ref _decodedFrames) > 0) paceStart = 0;
             while (_paused && Interlocked.Read(ref _decodedFrames) > 0 && !ct.IsCancellationRequested) await Task.Delay(20, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             var buffer = Frames.GetBackBuffer(frameSize);
@@ -387,6 +390,14 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
             if (read < frameSize) break;
             var frameIndex = (int)Math.Min(Interlocked.Read(ref _decodedFrames), int.MaxValue);
             var framePosition = _playback ? await FramePositionAsync(frameIndex, ct).ConfigureAwait(false) : 0;
+            // Um arquivo chega tão rápido quanto o disco deixa; quem marca o ritmo é o horário de cada quadro.
+            if (_file is not null)
+            {
+                var early = paceStart == 0 ? 0 : (framePosition - pacePosition) / _file.Speed - Stopwatch.GetElapsedTime(paceStart).TotalMilliseconds;
+                // Atrasou de verdade, ou o relógio do vídeo saltou: recomeça a contar daqui, sem correr atrás.
+                if (paceStart == 0 || early is < -500 or > 30000) { paceStart = Stopwatch.GetTimestamp(); pacePosition = framePosition; }
+                else if (early > 1) await Task.Delay(TimeSpan.FromMilliseconds(early), ct).ConfigureAwait(false);
+            }
             Frames.Publish(width, height, _generation, _color, framePosition);
             Interlocked.Increment(ref _decodedFrames);
             if (!_started)

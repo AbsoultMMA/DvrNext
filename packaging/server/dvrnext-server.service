@@ -11,6 +11,9 @@ ExecStart=/opt/dvrnext-server/dvrnext-server --data /var/lib/dvrnext-server --re
 Restart=always
 RestartSec=5
 TimeoutStopSec=30
+# Só para o pedido de atualização, lido pelo dvrnext-server-update.path.
+RuntimeDirectory=dvrnext-server
+RuntimeDirectoryMode=0700
 UMask=0077
 NoNewPrivileges=true
 

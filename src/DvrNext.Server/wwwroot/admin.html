@@ -28,10 +28,10 @@
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#101418"/><circle cx="16" cy="16" r="9" fill="none" stroke="#16b05f" stroke-width="2.6"/><path d="M13.6 11.8 20.4 16l-6.8 4.2z" fill="#fff"/></svg>
     <h1 id="acesso-titulo">Entrar</h1>
     <p id="acesso-texto"></p>
-    <label id="linha-codigo">Código do primeiro acesso <input name="codigo" inputmode="numeric" autocomplete="off"></label>
     <label id="linha-usuario">Usuário <input name="usuario" value="admin" autocomplete="username" maxlength="40" required></label>
     <label>Senha <input name="senha" type="password" required></label>
     <label id="linha-repetir">Repita a senha <input name="repetir" type="password" autocomplete="new-password"></label>
+    <label id="linha-manter" class="marca"><input name="manter" type="checkbox"> Continuar conectado neste aparelho</label>
     <button class="principal">Entrar</button>
   </form>
 
@@ -59,7 +59,7 @@
     </form>
     <form id="form-importar">
       <h2>Trazer do programa do Windows</h2>
-      <p class="dica">No DvrNext do Windows, abra Câmeras, Mais opções… e use Exportar para o servidor. Os DVRs que já estão aqui não mudam.</p>
+      <p class="dica">No DvrNext do Windows, abra Câmeras, Mais opções… e use Salvar cópia ou levar ao servidor. Os DVRs que já estão aqui não mudam.</p>
       <div class="campos">
         <label>Arquivo exportado <input name="arquivo" type="file" accept=".dvrnext" required></label>
         <label>Senha do arquivo <input name="senha" type="password" autocomplete="off" required></label>
@@ -79,6 +79,8 @@
         <label>Colunas <select name="colunas"><option value="0">Automático</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
         <label>Qualidade <select name="hd"><option value="">Normal (mais leve)</option><option value="1">HD</option></select></label>
       </div>
+      <label class="marca"><input type="checkbox" name="imagens"> Enviar imagens no lugar do vídeo</label>
+      <p class="dica">Só para TV que não abre os vídeos. Normalmente a página percebe sozinha e troca apenas as câmeras que falharem.</p>
       <fieldset><legend>Câmeras</legend><div id="cameras-tela" class="caixas"></div></fieldset>
       <fieldset id="ordem" hidden><legend>Ordem na tela</legend><p class="dica">Arraste ou use as setas.</p><ol id="lista-ordem"></ol></fieldset>
       <button class="principal">Salvar tela</button> <button type="button" id="cancelar-tela" hidden>Cancelar</button>
@@ -114,16 +116,21 @@
       <p class="dica">Os outros computadores e celulares precisarão entrar de novo. As TVs continuam funcionando.</p>
       <div class="campos">
         <label>Senha atual <input name="atual" type="password" autocomplete="current-password" required></label>
-        <label>Senha nova <input name="nova" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label>Senha nova <input name="nova" type="password" autocomplete="new-password" required></label>
         <label>Repita a senha nova <input name="repetir" type="password" autocomplete="new-password" required></label>
       </div>
       <button class="principal">Trocar senha</button>
     </form>
+    <h2>Aparelhos conectados</h2>
+    <div class="corpo">
+      <p class="dica">Perdeu um celular ou usou o computador de outra pessoa? Todos precisarão entrar de novo, menos este aparelho. As TVs continuam funcionando.</p>
+      <button type="button" id="desconectar">Desconectar os outros aparelhos</button>
+    </div>
   </section>
 
   <section id="avisos" hidden>
     <h1>Avisos</h1>
-    <p class="dica">O servidor avisa quando um DVR some da rede, uma câmera para de gravar, o disco enche ou ele volta de um desligamento. Também avisa quando o problema acaba.</p>
+    <p class="dica">O servidor avisa quando um DVR some da rede, uma câmera para de gravar, o disco enche ou ele volta de um desligamento. Também avisa quando o problema acaba. Se quiser, avisa de movimento com foto e marca os horários na linha do tempo.</p>
     <form id="form-avisos">
       <div class="campos"><label>Avisar depois de (minutos) <input name="delayMinutes" type="number" min="1" max="1440" required></label></div>
       <fieldset><legend>Telegram</legend>
@@ -144,6 +151,23 @@
           <label>Usuário <input name="smtpUser" autocomplete="off"></label>
           <label>Senha <input name="smtpPassword" type="password" autocomplete="off"></label>
           <label>Enviar para <input name="emailTo" autocomplete="off"></label>
+        </div>
+      </fieldset>
+      <fieldset><legend>Movimento</legend>
+        <label class="marca"><input name="motion" type="checkbox"> Perceber quando algo se mexer</label>
+        <div id="opcoes-movimento" hidden>
+          <label class="marca"><input name="motionPhoto" type="checkbox"> Mandar uma foto com o aviso</label>
+          <label class="marca"><input name="motionAllDay" type="checkbox"> Marcar na linha do tempo também fora do horário dos avisos</label>
+          <div class="campos">
+            <label>Avisar das <input name="motionStart" type="time" required></label>
+            <label>Até <input name="motionEnd" type="time" required></label>
+            <label>Esperar entre avisos (minutos) <input name="motionPause" type="number" min="1" max="1440" required></label>
+            <label>Sensibilidade <select name="motionSensitivity"><option value="0">Só movimentos grandes</option><option value="1">Normal</option><option value="2">Também os pequenos</option></select></label>
+          </div>
+          <p class="dica">Horários iguais valem o dia todo. O servidor analisa as câmeras marcadas durante esse horário, ou o dia todo com a opção acima, o que usa processador. Chuva, sombras e faróis também podem avisar.</p>
+          <div id="cameras-movimento" class="caixas"></div>
+          <div class="campos"><label>Endereço deste servidor nos avisos <input name="publicUrl" type="url" maxlength="200" autocomplete="off" placeholder="http://192.168.0.10:8080"></label></div>
+          <p class="dica">Se a câmera estiver gravando, o aviso leva um link para a gravação daquele horário. Ele só abre na mesma rede ou por VPN. Vazio não manda link.</p>
         </div>
       </fieldset>
       <button class="principal">Salvar avisos</button> <button type="button" id="testar">Enviar teste</button>
@@ -184,12 +208,14 @@
       <button type="button" id="gv-tocar" class="principal">Reproduzir</button>
       <button type="button" id="gv-voltar">−10 s</button>
       <button type="button" id="gv-avancar">+10 s</button>
+      <button type="button" id="gv-mov-antes" hidden>Movimento anterior</button>
+      <button type="button" id="gv-mov-depois" hidden>Próximo movimento</button>
       <label class="em-linha">Velocidade <select id="gv-velocidade"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select></label>
       <button type="button" id="gv-cheia">Tela cheia</button>
       <output id="gv-relogio">--:--:--</output>
     </div>
     <div class="linha-topo">
-      <span class="legenda"><i class="cor-gravado"></i>Gravado</span><span class="legenda"><i class="cor-protegido"></i>Protegido</span><span class="legenda"><i class="cor-falha"></i>Sem gravação</span>
+      <span class="legenda"><i class="cor-gravado"></i>Gravado</span><span class="legenda"><i class="cor-protegido"></i>Protegido</span><span class="legenda"><i class="cor-falha"></i>Sem gravação</span><span class="legenda" id="gv-leg-mov" hidden><i class="cor-movimento"></i>Movimento</span>
       <label class="em-linha direita">Mostrar <select id="gv-zoom"><option value="86400">Dia inteiro</option><option value="21600">6 horas</option><option value="3600">1 hora</option><option value="600">10 minutos</option></select></label>
     </div>
     <p id="gv-compacto" class="dica" hidden>Este horário está compactado: onde a cena estava parada, há só fotos.</p>
@@ -217,15 +243,56 @@
   </section>
 
   <section id="saude" hidden>
-    <h1>Saúde</h1>
+    <div class="titulo-acao"><h1>Saúde</h1><button type="button" id="personalizar">Personalizar</button></div>
     <div id="cuidados" hidden></div>
     <dl id="numeros"></dl>
-    <h2>Vídeos ao vivo</h2>
-    <div id="ao-vivo"></div>
+    <div id="blocos"></div>
+    <form id="form-painel" hidden>
+      <h2>Mostrar também</h2>
+      <div id="painel-mais" class="escolhas"></div>
+      <fieldset><legend>Barra de baixo</legend><div id="painel-barra" class="caixas"></div></fieldset>
+      <h2>Aparência</h2>
+      <div class="campos">
+        <label>Nome do painel <input name="nome" maxlength="40" placeholder="DvrNext" autocomplete="off"></label>
+        <label>Tema <select name="tema"><option value="auto">Igual ao aparelho</option><option value="claro">Claro</option><option value="escuro">Escuro</option></select></label>
+        <label>Cor <select name="cor"><option value="verde">Verde</option><option value="azul">Azul</option><option value="petroleo">Petróleo</option><option value="roxo">Roxo</option><option value="laranja">Laranja</option></select></label>
+        <label>Abrir em <select name="inicio"><option value="dvrs">DVRs</option><option value="telas">Telas</option><option value="assistir">Assistir</option><option value="gravacao">Gravação</option><option value="saude">Saúde</option></select></label>
+      </div>
+      <p class="dica">Vale para todos que entram neste servidor. O nome também aparece na tela de entrada.</p>
+      <button class="principal">Salvar painel</button> <button type="button" id="cancelar-painel">Cancelar</button> <button type="button" id="padrao-painel">Voltar ao padrão</button>
+    </form>
+    <h2>Atualizações</h2>
+    <div id="atualizacao">
+      <label>Quando sair uma versão nova <select id="modo-atualizacao"><option value="notify">Avisar nesta página</option><option value="auto">Instalar sozinho de madrugada</option><option value="off">Não procurar</option></select></label>
+      <p class="dica" id="situacao-atualizacao" role="status"></p>
+      <button type="button" id="procurar-atualizacao">Procurar agora</button>
+    </div>
+    <h2>Cópia do servidor</h2>
+    <p class="dica">Guarda num arquivo os DVRs, as telas, as TVs, as contas, os avisos e as senhas. Serve para montar tudo de novo se o disco queimar. As gravações não vão junto. <span id="ultima-copia"></span></p>
+    <form id="form-copia">
+      <h2>Baixar</h2>
+      <div class="campos">
+        <label>Senha do administrador <input name="atual" type="password" autocomplete="current-password" required></label>
+        <label>Senha para o arquivo <input name="senha" type="password" minlength="8" autocomplete="new-password" required></label>
+        <label>Repita a senha do arquivo <input name="repetir" type="password" autocomplete="new-password" required></label>
+      </div>
+      <p class="dica">Guarde o arquivo e a senha fora deste computador. Sem a senha, ninguém abre a cópia, nem você.</p>
+      <button class="principal">Baixar cópia</button>
+    </form>
+    <form id="form-restaurar">
+      <h2>Restaurar</h2>
+      <p class="dica">Troca tudo o que está neste servidor pelo que está no arquivo, inclusive a senha do administrador.</p>
+      <div class="campos">
+        <label>Arquivo da cópia <input name="arquivo" type="file" accept=".dvrcopia" required></label>
+        <label>Senha do arquivo <input name="senha" type="password" autocomplete="off" required></label>
+      </div>
+      <button>Restaurar cópia</button>
+    </form>
   </section>
 </main>
 <div id="barra" role="group" aria-label="Status do servidor" hidden></div>
 <footer>DvrNext <span id="versao"></span> · <a href="/licenca">Licença AGPL-3.0</a> · <a id="fonte" href="#">Código-fonte</a></footer>
+<script src="/painel.js"></script>
 <script src="/admin.js"></script>
 <script src="/assistir.js"></script>
 </body>

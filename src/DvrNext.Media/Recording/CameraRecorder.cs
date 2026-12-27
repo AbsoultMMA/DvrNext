@@ -26,6 +26,8 @@ public sealed record RecordingPolicy
     public TimeSpan SpaceCheckInterval { get; init; } = TimeSpan.FromMinutes(1);
     public TimeSpan CleanupInterval { get; init; } = TimeSpan.FromMinutes(5);
     public TimeSpan CompactInterval { get; init; } = TimeSpan.FromMinutes(10);
+    /// <summary>A análise de movimento cede a vez para gravar e assistir; num computador cheio, ela espera.</summary>
+    public System.Diagnostics.ProcessPriorityClass AnalysisPriority { get; init; } = System.Diagnostics.ProcessPriorityClass.BelowNormal;
     /// <summary>Tempo sem gravar, quando deveria, até virar aviso.</summary>
     public TimeSpan AlertAfter { get; init; } = TimeSpan.FromMinutes(1);
 

@@ -192,8 +192,7 @@ public partial class MainWindow
         else if (row.DataContext is SidebarChannelViewModel { Row: { } owner } channel)
         {
             menu.Items.Add(Item("Abrir câmera", () => vm.OnSidebarChannelClicked(owner, channel)));
-            // As gravações de um servidor DvrNext ficam na página dele.
-            menu.Items.Add(Item("Ver gravações", () => vm.OpenRecording(owner.Device, channel.Number), !owner.Device.Config.IsServer));
+            menu.Items.Add(Item("Ver gravações", () => vm.OpenRecording(owner.Device, channel.Number)));
             menu.Items.Add(Item("Editar cadastro do DVR…", () => vm.EditDevice(owner), !vm.Busy));
         }
         else return;

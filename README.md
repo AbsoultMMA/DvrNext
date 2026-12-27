@@ -5,7 +5,9 @@
 
 ![Ao vivo](docs/screenshots/view-dark.png)
 
-## Estado atual (0.52.0)
+## Estado atual (0.55.0)
+
+O que já ficou pronto e o que vem depois está no [ROADMAP.md](ROADMAP.md).
 
 - **Interface**: visual de estúdio sobre o `FluentAvaloniaTheme`, com fundo Mica no Windows 11 (e um tom equivalente nos outros sistemas), camadas e ícones de dois tons, com menu lateral de cinco telas (Ao vivo, Gravações, Gravar, Câmeras e Ajustes), textos sem termos técnicos e o que é de T.I. separado na barra de status e em **Avançado (T.I.)**. A fonte usa fallback multiplataforma (`Segoe UI Variable Text`, `Segoe UI`, `Inter`, `Noto Sans`, `DejaVu Sans`). Tema Sistema, Claro ou Escuro em Ajustes; `--theme` tem prioridade somente na execução.
 - **Estrutura**: solução `DvrNext.slnx`, projetos `DvrNext.App`, `DvrNext.Core`, `DvrNext.Media`, `DvrNext.Server` e `DvrNext.Tests`, executável `DvrNext`, ícone próprio e banco padrão `%LOCALAPPDATA%\DvrNext\dvrnext.db` no Windows, `~/.local/share/dvrnext/dvrnext.db` no Linux (respeitando `XDG_DATA_HOME`) e `~/Library/Application Support/DvrNext` no macOS.
@@ -16,7 +18,7 @@
 - **Teste automático das câmeras**: ao conectar, todos os canais do DVR são testados (primeiro quadro RTSP em SD, até 4 em paralelo, até 12 s cada). Cada câmera na lista ganha um ponto: amarelo testando, verde funcionando, vermelho sem vídeo; a dica do mouse traz o detalhe técnico. Só as que funcionam entram na tela. **Testar câmeras** repete o teste e **Parar teste** interrompe.
 - **Tela cheia / TV**: botão **Tela cheia**, atalho **F11** ou opção `--tv`; mostra só os vídeos, com textos maiores, e a dica e o cursor somem sozinhos. **F11/Esc** voltam.
 - **Qualidade e barra de status**: Economia (SD, substream), Boa (HD, até 720p), Máxima (HD+, até 1080p) e Automática (HD+ para 1 câmera, HD até 4, SD acima), com exceção por câmera no botão direito. A **barra de status** no rodapé detalha a câmera escolhida: posição, DVR, canal, transporte, codec, resolução, perfil, decodificação (GPU/CPU), fps, taxa real medida na rede, quadros, tempo no ar e quedas; sem imagem, mostra o motivo técnico. A segunda linha soma tudo: câmeras ao vivo, fps, taxa, conexões, GPU/CPU e versão. A taxa vem do `RtspCountingProxy` local. A lista de câmeras pode ser redimensionada (160–460 px) ou escondida, e isso é lembrado.
-- **Gravações**: busca de gravações por câmera, dia e período; linha do tempo desenhada; clique para buscar; Reproduzir/Pausar/Parar; velocidades 1×, 2×, 4×, 8× e 16× via proxy RTSP que injeta `Scale` no PLAY. O botão **Gravações** de uma câmera ao vivo abre esta página na câmera e data de hoje, buscando o dia inteiro e começando 5 min antes da hora atual (ou perto do fim da última gravação do dia, com aviso). A foto usa a data do período pesquisado e o relógio exibido na tela; gravações que atravessam a meia-noite são recortadas a esse período antes de escolher o ponto de início.
+- **Gravações**: busca de gravações por câmera, dia e período; linha do tempo desenhada; clique para buscar; Reproduzir/Pausar/Parar; velocidades 1×, 2×, 4×, 8× e 16× via proxy RTSP que injeta `Scale` no PLAY. Além do DVR, toca o que este computador gravou e as gravações de um servidor DvrNext. O botão **Gravações** de uma câmera ao vivo abre esta página na câmera e data de hoje, buscando o dia inteiro e começando 5 min antes da hora atual (ou perto do fim da última gravação do dia, com aviso). A foto usa a data do período pesquisado e o relógio exibido na tela; gravações que atravessam a meia-noite são recortadas a esse período antes de escolher o ponto de início.
 - **Exportação MP4**: cópia direta sem recodificar, normalização de proporção para 16:9 (VUI/SAR via `h264_metadata`/`hevc_metadata` + `-aspect`), progresso, cancelamento e validação de conclusão.
 - **Importação do SIM Next**: ZIP com exatamente um XML, senha legada AES-256-CBC, `EncryptedPassword`, limites de tamanho, DTD bloqueado e inserção atômica.
 - **Persistência**: SQLite no esquema v5 (migrações v1→v5, WAL, chave `preferences`), que parte do v4 do SIMNeo e não abre no SIMNeo nem no DvrNext 0.51 ou anterior. A pasta `copias`, ao lado do banco, guarda uma cópia por dia (as 7 últimas) e uma cópia antes de cada mudança de formato; se o cadastro não abrir, o programa oferece restaurar. No Windows a senha usa DPAPI; fora dele, AES-256-GCM com arquivo de chave local `credential.key` com permissão `600` (reforçada na leitura). Instância única por banco (`SingleInstanceGuard`) e migração explícita de `simneo.db` com backup (`--migrate-db`).
@@ -28,8 +30,19 @@
 - **Proteção e compactação das gravações**: a compactação opcional guarda os trechos com movimento e reduz os parados a quadros-chave, sem recodificar. Arquivos protegidos ficam fora da limpeza. Se a data do computador pular mais de 3 dias para frente ou mais de 1 para trás, ou o HD de gravação sumir no Linux, a limpeza para e pede confirmação; o servidor aplica as mesmas proteções.
 - **Aceleração em PCs antigos**: tenta D3D11VA e DXVA2 no Windows, e NVDEC e VAAPI (inclusive o driver `i965` das Intel antigas) no Linux; mostra "GPU" só quando o quadro realmente saiu da placa.
 - **Acessibilidade e teclado**: nomes de automação nos principais controles, navegação por teclado na lista de câmeras (Tab, setas e Enter), no mosaico e na linha do tempo, fechamento de diálogos com Esc, `S` para salvar foto, Menu/Shift+F10 para abrir o menu do tile, Esc para cancelar o arrasto de canal e atalhos Ctrl+1–5 para as páginas. **F1** mostra a lista de atalhos. A situação das câmeras aparece em cor e em símbolo.
-- **Servidor para Proxmox/Linux**: programa sem janela que grava e mostra as câmeras em páginas para TV e navegador, com uma conexão compartilhada por câmera e qualidade, linha do tempo, reprodução em 0,5× a 16×, corte de trechos, proteção, compactação, contas para quem só assiste, autorização de TVs por código e avisos por Telegram ou e-mail. O app do Windows também pode assistir pelo servidor. Veja [docs/servidor-proxmox.md](docs/servidor-proxmox.md).
-- **304 testes automatizados** passando, build com zero avisos e cenários de QA visual (`--scenario`, `--screenshot`, `--smoke-test`).
+- **Servidor para Proxmox/Linux**: programa sem janela que grava e mostra as câmeras em páginas para TV e navegador, com uma conexão compartilhada por câmera e qualidade, linha do tempo, reprodução em 0,5× a 16×, corte de trechos, proteção, compactação, contas para quem só assiste, autorização de TVs por código, avisos por Telegram ou e-mail (inclusive de movimento, com foto e link para a gravação), movimento marcado na linha do tempo e cópia completa num arquivo protegido por senha. O app do Windows também pode assistir pelo servidor. Veja [docs/servidor-proxmox.md](docs/servidor-proxmox.md).
+- **Atualizações**: procura uma versão nova por dia no GitHub, confere o SHA-256 e avisa ou instala de madrugada; se a nova não abrir, a anterior volta. Vale para o aplicativo e para o servidor.
+- **338 testes automatizados** passando, build com zero avisos e cenários de QA visual (`--scenario`, `--screenshot`, `--smoke-test`).
+
+## Publicar uma versão
+
+O atualizador só enxerga o que está em **Releases** no GitHub. Crie a versão com a tag `vX.Y.Z` e anexe os arquivos de `dist/` sem mudar os nomes, cada um com o seu `.sha256`:
+
+- `DvrNext-X.Y.Z-win-x64.zip` (`scripts\publish.ps1`)
+- `DvrNext-X.Y.Z-linux-x64.tar.gz` (`scripts/publish.sh`)
+- `DvrNext-Server-X.Y.Z-linux-x64.tar.gz` (`scripts/publish-server.sh`)
+
+Anexe tudo antes de publicar. Versões marcadas como rascunho ou pré-lançamento são ignoradas.
 
 ## Executar no Linux
 
@@ -52,7 +65,7 @@ Para capturar telas ou rodar os cenários de QA sem abrir janela no desktop:
 export DOTNET_ROLL_FORWARD=Major   # apenas se só houver runtime 11+ instalado
 xvfb-run -a -s '-screen 0 1920x1080x24' dotnet src/DvrNext.App/bin/Release/net10.0/DvrNext.dll \
   --db /tmp/dvrnext-qa/demo.db --no-restore --theme dark --scenario view --screenshot /tmp/view.png --smoke-test
-./scripts/publish.sh                # gera dist/DvrNext-0.52.0-linux-x64.tar.gz + .sha256 e o .deb
+./scripts/publish.sh                # gera dist/DvrNext-0.55.0-linux-x64.tar.gz + .sha256 e o .deb
 ```
 
 Para testar sem tocar no banco real, use `--db /caminho/teste.db`. Opções de linha de comando: `--db <arquivo>`, `--rtsp-port <porta>` (padrão 554), `--tv` (abre em modo TV/tela cheia), `--theme system|light|dark`, `--window-size LARGURAxALTURA`, `--migrate-db <simneo.db>`, `--no-restore`, `--smoke-test`, `--screenshot <png>` e `--scenario <nome>` (`view`, `view-custom`, `panel-hidden`, `fake-live`, `tv`, `tv-live`, `tv-cycle`, `layout`, `layout-custom`, `layout-highlight`, `playback`, `calendar`, `devices`, `options`, `shortcuts`, `device-dialog`, `edit-dialog`, `device-dialog-both`, `import-dialog`, `delete-dialog`, `export-dialog`, `connect`, `photo-writer`, `names-8x8`). O tema do comando `--theme` vale para a execução; o padrão salvo em Opções prevalece nas execuções sem a flag. Atalhos: Esc fecha diálogos/overlays e sai do modo TV; F11 alterna o modo TV; Ctrl+1–5 alterna Ao vivo, Gravações, Gravar, Câmeras e Ajustes; F1 mostra os atalhos; setas navegam nos tiles e na linha do tempo; arrastar um tile sobre outro troca as câmeras de posição; botão direito no tile abre o menu (também Menu/Shift+F10); S salva foto; arrastar um canal da barra lateral para um tile substitui a câmera e Esc cancela.
@@ -61,7 +74,7 @@ Para ver o app ao vivo sem DVR real, rode `./scripts/run-fake-dvr.sh`: ele cria 
 
 ## Executar no Windows
 
-O pacote autocontido x64 (gerado por `scripts\publish.ps1`) fica em `dist\DvrNext-0.52.0-win-x64.zip`: extraia e execute `DvrNext.exe`. A pasta `ffmpeg\` deve continuar ao lado do executável.
+O pacote autocontido x64 (gerado por `scripts\publish.ps1`) fica em `dist\DvrNext-0.55.0-win-x64.zip`: extraia e execute `DvrNext.exe`. A pasta `ffmpeg\` deve continuar ao lado do executável.
 
 Para testar sem tocar no banco real:
 
@@ -77,14 +90,14 @@ Requisitos: .NET SDK 10 (testado com 10.0.405 no Windows e 11.0.101 no Linux).
 .\scripts\fetch-ffmpeg.ps1          # baixa FFmpeg 8.1 LGPL shared (BtbN) para third_party\ffmpeg\win-x64
 dotnet build DvrNext.slnx -c Release
 dotnet test tests\DvrNext.Tests\DvrNext.Tests.csproj -c Release
-.\scripts\publish.ps1               # gera dist\DvrNext-0.52.0-win-x64 e o ZIP
+.\scripts\publish.ps1               # gera dist\DvrNext-0.55.0-win-x64 e o ZIP
 ```
 
 ```bash
 ./scripts/fetch-ffmpeg.sh           # baixa FFmpeg 8.1 LGPL estático (BtbN) para third_party/ffmpeg/linux-x64
 dotnet build DvrNext.slnx -c Release
 dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj -c Release
-./scripts/publish.sh                # gera dist/DvrNext-0.52.0-linux-x64.tar.gz, .sha256 e .deb
+./scripts/publish.sh                # gera dist/DvrNext-0.55.0-linux-x64.tar.gz, .sha256 e .deb
 ```
 
 `DVRNEXT_FFMPEG` e `DVRNEXT_FFPROBE` podem apontar para binários próprios; sem eles o app procura `ffmpeg/` ao lado do executável (ou `ffmpeg\` no Windows) e depois no `PATH`.
@@ -105,10 +118,10 @@ Em HD, o app também reduz a imagem na placa quando o driver aceita. Os registro
 
 ## Uso rápido
 
-1. **Câmeras → Adicionar**: nome, IP/domínio, porta (padrão 37777), tipo, usuário, senha e quantidade de câmeras. **Testar conexão** consulta o DVR; **Salvar** grava no SQLite. Em **Mais opções…** ficam a importação do SIM Next (ZIP) e a exportação para o servidor.
+1. **Câmeras → Adicionar**: nome, IP/domínio, porta (padrão 37777), tipo, usuário, senha e quantidade de câmeras. **Testar conexão** consulta o DVR; **Salvar** grava no SQLite. Em **Mais opções…** ficam a cópia do cadastro num arquivo com senha, que também leva os DVRs ao servidor, e a importação dela ou do SIM Next (ZIP).
 2. **Ao vivo**: clique em **Abrir câmeras** ou no nome do DVR na lista. Clique numa câmera da lista para colocá-la na posição escolhida; dois cliques no vídeo ampliam. `S` salva uma foto.
 3. **Tela cheia**: botão no alto, **F11** ou `--tv`. **Esc** volta.
-4. **Gravações**: escolha a câmera, o dia e o horário e clique em **Buscar gravações**. Clique na linha do tempo para pular. **Salvar vídeo…** guarda um trecho em MP4 e **Salvar foto** (ou `S`) guarda a imagem do horário exibido.
+4. **Gravações**: escolha onde foi gravado (no DVR ou neste computador), a câmera, o dia e o horário e clique em **Buscar gravações**. Clique na linha do tempo para pular. **Salvar vídeo…** guarda um trecho em MP4 e **Salvar foto** (ou `S`) guarda a imagem do horário exibido.
 5. **Gravar**: escolha quais câmeras este computador grava, quando e em qual pasta.
 6. **Ajustes**: tema, nome da câmera nos vídeos, abrir com as mesmas câmeras e iniciar com o sistema. Em **Avançado (T.I.)**: GPU, reabertura automática e registros. **Salvar ajustes** também guarda as câmeras abertas.
 7. **Migração**: para trazer um banco antigo do SIMNeo com backup automático, rode `DvrNext --migrate-db /caminho/simneo.db` (no Windows as senhas DPAPI continuam válidas; fora dele precisam ser reconfiguradas).
@@ -135,7 +148,7 @@ A interface usa menu lateral com cinco telas (Ao vivo, Gravações, Gravar, Câm
 - **Vídeo apenas para Intelbras/Dahua**, como no upstream; Jufeng/Xiongmai tem login, consulta de canais e keep-alive.
 - Pipeline com processos filhos `ffmpeg`/`ffprobe` (LGPL, build BtbN compartilhada no Windows e estática no Linux) em vez de FFmpeg em processo.
 - **Validação com DVR real é parcial**: login legado, descoberta de canais/keep-alive, RTSP ao vivo HD/SD (CPU e VAAPI) e a renderização de 4 canais simultâneos na interface foram confirmados em um DVR Dahua; o DVR sintético cobre o restante (buscas de gravação, fluxos), mas ainda faltam DHIP, playback/exportação/reconexão em DVR real e câmeras Jufeng.
-- **Validado em Windows x64**: 0.52.0 com build sem avisos e 304 testes passando. Não verificado nesta rodada: Linux, Proxmox, monitores com escalas diferentes, leitor de tela e DVR real. Também faltam QA manual em Wayland nativo, teste interativo de seleção de arquivos em X11/Wayland/Flatpak e instaladores MSIX/Inno/AppImage assinados (o `.deb` é gerado por `scripts/build-deb.sh`).
+- **Validado em Windows x64**: 0.55.0 com build sem avisos e 338 testes passando. Não verificado nesta rodada: Linux, Proxmox, monitores com escalas diferentes, leitor de tela e DVR real. Também faltam QA manual em Wayland nativo, teste interativo de seleção de arquivos em X11/Wayland/Flatpak e instaladores MSIX/Inno/AppImage assinados (o `.deb` é gerado por `scripts/build-deb.sh`).
 - **Credenciais fora do Windows**: usam AES-256-GCM com chave local em `credential.key` (`chmod 600`), sem Secret Service/libsecret nem Keychain do macOS.
 
 ## Arquitetura
@@ -155,7 +168,7 @@ Fluxo de reprodução: `ArchiveGateway` consulta `mediaFileFind` no DVR → `Pla
 
 ## Testes e QA
 
-- `tests/DvrNext.Tests`: **304 testes** xUnit cobrindo domínio, storage e migrações v1→v5, importação, protocolos com servidores TCP sintéticos, mídia com amostras H.264 reais e FFmpeg falso, servidor HTTP/WebSocket, contas, TV, gravações, compactação, reprodução, exportação, fluxos de ViewModel, acessibilidade e regressões de interface. Execução desta versão no Windows: `dotnet test DvrNext.slnx --no-build --no-restore` → 304/304.
+- `tests/DvrNext.Tests`: **338 testes** xUnit cobrindo domínio, storage e migrações v1→v5, importação, protocolos com servidores TCP sintéticos, mídia com amostras H.264 reais e FFmpeg falso, servidor HTTP/WebSocket, contas, TV, gravações, compactação, reprodução, exportação, fluxos de ViewModel, acessibilidade e regressões de interface. Execução desta versão no Windows: `dotnet test DvrNext.slnx --no-build --no-restore` → 304/304.
 - **Medição de longa duração (Windows)**: abra o DvrNext, veja o PID no Gerenciador de Tarefas (aba Detalhes) e rode o comando abaixo em outra janela do PowerShell. Ele grava um CSV por minuto e só lê; Ctrl+C encerra apenas a medição. Se "Reabrir automaticamente" estiver ligado, qualquer um dos dois PIDs serve.
 
 ```powershell

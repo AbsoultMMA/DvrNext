@@ -178,14 +178,17 @@ public sealed class DvrNextStore : IDisposable
 
     public void SetSetting(string key, string value)
     {
-        lock (_gate)
-        {
-            using var command = _connection.CreateCommand();
-            command.CommandText = "INSERT INTO app_settings(key, value) VALUES($key, $value) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
-            command.Parameters.AddWithValue("$key", key);
-            command.Parameters.AddWithValue("$value", value);
-            command.ExecuteNonQuery();
-        }
+        lock (_gate) WriteSetting(null, key, value);
+    }
+
+    private void WriteSetting(SqliteTransaction? transaction, string key, string value)
+    {
+        using var command = _connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "INSERT INTO app_settings(key, value) VALUES($key, $value) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
+        command.Parameters.AddWithValue("$key", key);
+        command.Parameters.AddWithValue("$value", value);
+        command.ExecuteNonQuery();
     }
 
     /// <summary>Insere todos os dispositivos em uma única transação; qualquer falha desfaz o lote.</summary>
@@ -195,41 +198,58 @@ public sealed class DvrNextStore : IDisposable
         lock (_gate)
         {
             using var transaction = _connection.BeginTransaction();
-            foreach (var device in devices)
-            {
-                var d = device.Config;
-                var protectedPassword = _protector.Protect(device.Password);
-                using (var command = _connection.CreateCommand())
-                {
-                    command.Transaction = transaction;
-                    command.CommandText = """
-                        INSERT INTO devices (name, address, port, username, manufacturer, password_dpapi, connection_mode, serial)
-                        VALUES ($name, $address, $port, $username, $manufacturer, $password, $mode, $serial);
-                        SELECT last_insert_rowid();
-                        """;
-                    command.Parameters.AddWithValue("$name", d.Name.Trim());
-                    command.Parameters.AddWithValue("$address", d.Address);
-                    command.Parameters.AddWithValue("$port", d.Port);
-                    command.Parameters.AddWithValue("$username", d.Username.Trim());
-                    command.Parameters.AddWithValue("$manufacturer", ManufacturerText(d.Manufacturer));
-                    command.Parameters.AddWithValue("$password", protectedPassword);
-                    command.Parameters.AddWithValue("$mode", d.Connection == ConnectionMode.P2p ? "p2p" : "address");
-                    command.Parameters.AddWithValue("$serial", (object?)d.Serial ?? DBNull.Value);
-                    var id = Convert.ToInt64(command.ExecuteScalar());
-                    foreach (var channel in d.Channels)
-                    {
-                        using var insert = _connection.CreateCommand();
-                        insert.Transaction = transaction;
-                        insert.CommandText = "INSERT INTO channels(device_id, number, name) VALUES ($id, $number, $name)";
-                        insert.Parameters.AddWithValue("$id", id);
-                        insert.Parameters.AddWithValue("$number", channel.Number);
-                        insert.Parameters.AddWithValue("$name", channel.Name);
-                        insert.ExecuteNonQuery();
-                    }
-                }
-            }
+            foreach (var device in devices) Insert(transaction, null, device.Config, device.Password);
             transaction.Commit();
             return devices.Count;
+        }
+    }
+
+    /// <summary>
+    /// Troca o cadastro e as configurações informadas pelos de uma cópia, tudo ou nada. Os equipamentos voltam com o mesmo
+    /// número, que é o que os liga às gravações; um número já usado aqui continua sem poder ser reaproveitado.
+    /// </summary>
+    public void ReplaceAll(IReadOnlyList<NumberedDevice> devices, IReadOnlyDictionary<string, string> settings)
+    {
+        foreach (var device in devices) device.Config.Validate();
+        lock (_gate)
+        {
+            using var transaction = _connection.BeginTransaction();
+            Execute(_connection, transaction, "DELETE FROM channels; DELETE FROM devices;");
+            foreach (var device in devices) Insert(transaction, device.Id, device.Config, device.Password);
+            foreach (var (key, value) in settings) WriteSetting(transaction, key, value);
+            transaction.Commit();
+        }
+    }
+
+    private void Insert(SqliteTransaction transaction, long? wanted, DeviceDraft d, string password)
+    {
+        using var command = _connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO devices (id, name, address, port, username, manufacturer, password_dpapi, connection_mode, serial)
+            VALUES ($id, $name, $address, $port, $username, $manufacturer, $password, $mode, $serial);
+            SELECT last_insert_rowid();
+            """;
+        // Sem número, o banco escolhe o próximo que nunca foi usado.
+        command.Parameters.AddWithValue("$id", (object?)wanted ?? DBNull.Value);
+        command.Parameters.AddWithValue("$name", d.Name.Trim());
+        command.Parameters.AddWithValue("$address", d.Address);
+        command.Parameters.AddWithValue("$port", d.Port);
+        command.Parameters.AddWithValue("$username", d.Username.Trim());
+        command.Parameters.AddWithValue("$manufacturer", ManufacturerText(d.Manufacturer));
+        command.Parameters.AddWithValue("$password", _protector.Protect(password));
+        command.Parameters.AddWithValue("$mode", d.Connection == ConnectionMode.P2p ? "p2p" : "address");
+        command.Parameters.AddWithValue("$serial", (object?)d.Serial ?? DBNull.Value);
+        var id = Convert.ToInt64(command.ExecuteScalar());
+        foreach (var channel in d.Channels)
+        {
+            using var insert = _connection.CreateCommand();
+            insert.Transaction = transaction;
+            insert.CommandText = "INSERT INTO channels(device_id, number, name) VALUES ($id, $number, $name)";
+            insert.Parameters.AddWithValue("$id", id);
+            insert.Parameters.AddWithValue("$number", channel.Number);
+            insert.Parameters.AddWithValue("$name", channel.Name);
+            insert.ExecuteNonQuery();
         }
     }
 

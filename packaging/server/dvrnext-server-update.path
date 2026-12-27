@@ -1,0 +1,9 @@
+[Unit]
+Description=Pedido de atualização do DvrNext Server
+
+[Path]
+PathExists=/run/dvrnext-server/atualizar
+Unit=dvrnext-server-update.service
+
+[Install]
+WantedBy=multi-user.target

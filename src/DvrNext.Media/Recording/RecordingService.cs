@@ -67,6 +67,8 @@ public sealed class RecordingService : IAsyncDisposable
     private volatile bool _confirmClock, _acceptDisk;
     private string? _checkedFolder;
     private DateTime _spaceCheckedAt = DateTime.MinValue;
+    /// <summary>Pedido de verificação já. Separado da hora acima, que uma verificação em andamento sobrescreve ao terminar.</summary>
+    private bool _recheck;
     private DateTime _cleanedAt = DateTime.MinValue;
 
     public RecordingService(Func<long, string?> password, Func<string> ffmpegPath, int rtspPort = 554, RecordingPolicy? policy = null, Func<DateTime>? now = null, Func<string, long?>? freeBytes = null, bool shareLive = false, string? memoryPath = null, Func<string, string?>? mount = null)
@@ -74,13 +76,15 @@ public sealed class RecordingService : IAsyncDisposable
         _shareLive = shareLive;
         _password = password; _ffmpegPath = ffmpegPath; _rtspPort = rtspPort;
         _policy = policy ?? RecordingPolicy.Default; _now = now ?? (() => DateTime.Now); _freeBytes = freeBytes ?? RecordingLibrary.FreeBytes;
-        _compactor = new RecordingCompactor(password, ffmpegPath, _now, _policy.CompactInterval) { Hold = true };
+        _compactor = new RecordingCompactor(password, ffmpegPath, _now, _policy.CompactInterval, _policy.AnalysisPriority) { Hold = true };
         _memory = new RecordingMemory(memoryPath); _mount = mount ?? RecordingLibrary.MountOf;
     }
 
     /// <summary>Disparado numa thread de fundo a cada verificação.</summary>
     public event Action<RecordingSnapshot>? Updated;
     public RecordingSnapshot Snapshot => Volatile.Read(ref _snapshot);
+    /// <summary>Gravações vistas na última leitura da pasta, no máximo um minuto atrás. A lista é trocada inteira, nunca alterada.</summary>
+    public IReadOnlyList<RecordingFile> Files => Volatile.Read(ref _files);
 
     /// <summary>
     /// Vídeo da gravação desta câmera, se ela já grava na qualidade pedida. Com <paramref name="connecting"/>,
@@ -96,14 +100,14 @@ public sealed class RecordingService : IAsyncDisposable
     /// <summary>Aplica configuração e cadastro. Câmeras que não mudaram continuam gravando sem corte.</summary>
     public void Apply(RecordingSettings settings, IReadOnlyList<Device> devices)
     {
-        lock (_gate) { _settings = settings.Clone(); _devices = [.. devices]; _spaceCheckedAt = DateTime.MinValue; _compactor.Update(_settings, _devices); }
+        lock (_gate) { _settings = settings.Clone(); _devices = [.. devices]; _recheck = true; _compactor.Update(_settings, _devices); }
         Start();
     }
 
     /// <summary>Troca só a configuração, mantendo o cadastro atual.</summary>
     public void ApplySettings(RecordingSettings settings)
     {
-        lock (_gate) { _settings = settings.Clone(); _spaceCheckedAt = DateTime.MinValue; _compactor.Update(_settings, _devices); }
+        lock (_gate) { _settings = settings.Clone(); _recheck = true; _compactor.Update(_settings, _devices); }
         Start();
     }
 
@@ -138,7 +142,7 @@ public sealed class RecordingService : IAsyncDisposable
     /// <summary>Gravar na pasta mesmo sem o disco de antes.</summary>
     public void AcceptDisk() { _acceptDisk = true; CheckSoon(); }
 
-    private void CheckSoon() { lock (_gate) _spaceCheckedAt = DateTime.MinValue; Start(); }
+    private void CheckSoon() { lock (_gate) _recheck = true; Start(); }
 
     public bool IsManual(long device, ushort channel) { lock (_gate) return _manual.Contains(new Key(device, channel)); }
 
@@ -164,7 +168,7 @@ public sealed class RecordingService : IAsyncDisposable
     private async Task StepAsync(CancellationToken ct)
     {
         RecordingSettings settings; List<Device> devices; HashSet<Key> manual; Dictionary<long, int> versions;
-        lock (_gate) { settings = _settings; devices = _devices; manual = [.. _manual]; versions = new(_deviceVersions); }
+        lock (_gate) { settings = _settings; devices = _devices; manual = [.. _manual]; versions = new(_deviceVersions); if (_recheck) { _recheck = false; _spaceCheckedAt = DateTime.MinValue; } }
         var now = _now();
         var root = settings.EffectiveFolder();
         var wanted = new Dictionary<Key, (Device Device, Channel Channel, bool Hd, bool Manual)>();

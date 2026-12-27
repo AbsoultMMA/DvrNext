@@ -11,22 +11,32 @@ using DvrNext.Media.Recording;
 namespace DvrNext.Server;
 
 public sealed record ViewCamera(long Device, ushort Channel);
-public sealed record TvView(string Slug, string Name, int Columns, bool Hd, List<ViewCamera> Cameras);
+/// <summary>Images: manda fotos em sequência no lugar do vídeo, para TVs simples.</summary>
+public sealed record TvView(string Slug, string Name, int Columns, bool Hd, List<ViewCamera> Cameras, bool Images = false);
 public sealed record TvAccess(string Id, string Name, string TokenHash, DateTime Created);
 
 /// <summary>Pessoa que só assiste. AllCameras inclui as câmeras que ainda serão cadastradas.</summary>
 public sealed record ServerUser(string Id, string Name, string PasswordHash, bool AllCameras, bool Recordings, List<ViewCamera> Cameras);
 
 /// <summary>Configuração do servidor, salva na chave "server" do banco. Senha e chaves só como resumo criptográfico.</summary>
+/// <summary>Aparelho que pediu para continuar conectado. UserId vazio = administrador.</summary>
+public sealed record SavedSession(string TokenHash, string UserId, DateTime Until);
+
 public sealed class ServerConfig
 {
     public string PasswordHash { get; set; } = "";
     public List<TvAccess> Tvs { get; set; } = [];
     public List<TvView> Views { get; set; } = [];
     public List<ServerUser> Users { get; set; } = [];
+    public List<SavedSession> Sessions { get; set; } = [];
     /// <summary>A posição é o número da câmera no app do Windows. Só cresce: um número nunca passa para outra câmera.</summary>
     public List<ViewCamera?> AppCameras { get; set; } = [];
     public AlertSettings Alerts { get; set; } = new();
+    public PanelSettings Panel { get; set; } = new();
+    /// <summary>Última cópia baixada para guardar fora do servidor.</summary>
+    public DateTime? CopyTaken { get; set; }
+    /// <summary>Versões novas: notify, auto ou off.</summary>
+    public string Updates { get; set; } = UpdateModes.Notify;
 }
 
 public sealed class ServerException(string message, int status = 400) : Exception(message) { public int Status { get; } = status; }
@@ -49,7 +59,7 @@ public sealed partial class ServerState : IAsyncDisposable
         Directory.CreateDirectory(options.DataDirectory);
         _store = OpenStore(options.DatabasePath, out var restored);
         _config = JsonSerializer.Deserialize<ServerConfig>(_store.GetSetting("server") ?? "{}") ?? new();
-        _recording = RecordingSettings.Parse(_store.GetSetting(RecordingSettings.StoreKey));
+        _recording = RecordingLibrary.FirstSettings(_store.GetSetting(RecordingSettings.StoreKey), options.RecordingsDirectory);
         _recording.Folder = options.RecordingsDirectory;
         _devices = _store.List();
         Access = new AccessControl(_config, SaveConfig);
@@ -57,10 +67,14 @@ public sealed partial class ServerState : IAsyncDisposable
         try { CleanClips(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         Recorder = new RecordingService(id => _store.Password(id), () => ffmpeg.Value, options.RtspPort, shareLive: true, memoryPath: Path.Combine(options.DataDirectory, "gravacao.json"));
         Hub = new LiveHub(() => ffmpeg.Value, UrlAsync, recording: (key, connecting) => Recorder.Feed(key.Device, key.Channel, key.Hd, connecting));
+        Images = new LiveImages(Hub, () => ffmpeg.Value);
+        Statistics = new ServerStatistics(this);
+        Motion = new MotionLog(options.RecordingsDirectory, () => !Recorder.Snapshot.DiskMissing);
         Recorder.Apply(_recording, _devices);
-        Alerting = new AlertService(this, _store, options);
+        Alerting = new AlertService(this, _store, options, () => ffmpeg.Value);
         if (restored is not null) Alerting.Announce(restored);
         Alerting.Start();
+        Updates = new ServerUpdates(options, () => UpdateMode);
         KeepCopy(changed: false);
     }
 
@@ -98,10 +112,17 @@ public sealed partial class ServerState : IAsyncDisposable
     /// <summary>Último erro que nenhum pedido deveria causar; os testes falham se houver um.</summary>
     public Exception? LastFailure { get; set; }
     public AccessControl Access { get; }
-    public string? SetupCode => Access.SetupCode;
+    public bool NeedsPassword => Access.NeedsPassword;
     public LiveHub Hub { get; }
+    public LiveImages Images { get; }
+    public ServerStatistics Statistics { get; }
+    public PanelSettings Panel { get { lock (_gate) return _config.Panel ?? new(); } }
+    public void SavePanel(PanelSettings next) { next = next.Checked(); lock (_gate) _config.Panel = next; SaveConfig(); }
+    public ServerUpdates Updates { get; internal set; }
+    public string UpdateMode { get { lock (_gate) return UpdateModes.Normalize(_config.Updates); } set { lock (_gate) _config.Updates = UpdateModes.Normalize(value); SaveConfig(); } }
     public RecordingService Recorder { get; }
     public AlertService Alerting { get; }
+    public MotionLog Motion { get; }
     public List<Device> Devices { get { lock (_gate) return [.. _devices]; } }
     public List<TvView> Views { get { lock (_gate) return [.. _config.Views.Select(CopyView)]; } }
     private static TvView CopyView(TvView view) => view with { Cameras = [.. view.Cameras] };
@@ -248,6 +269,18 @@ public sealed partial class ServerState : IAsyncDisposable
         next.SmtpPassword = password.Length > 0 ? Alerting.Protect(password) : saved.SmtpPassword;
         if (next.DelayMinutes is < 1 or > 1440) throw new ServerException("Tempo para avisar: use de 1 a 1440 minutos.");
         if (token.Length > 0 && !TelegramToken().IsMatch(token)) throw new ServerException("Chave do robô inválida. Copie inteira, como o BotFather enviou.");
+        next.MotionCameras = [.. (next.MotionCameras ?? []).Where(c => c is not null).Distinct().Where(c => HasCamera(c.Device, c.Channel))];
+        if (next.MotionStart is < 0 or >= 1440 || next.MotionEnd is < 0 or >= 1440) throw new ServerException("Horário inválido nos avisos de movimento.");
+        if (next.MotionPause is < 1 or > 1440) throw new ServerException("Intervalo entre avisos de movimento: use de 1 a 1440 minutos.");
+        if (next.MotionSensitivity is < 0 or > 2) throw new ServerException("Sensibilidade inválida.");
+        if (next.Motion && next.MotionCameras.Count == 0) throw new ServerException("Escolha pelo menos uma câmera para avisar de movimento.");
+        if (next.PublicUrl is { } address)
+        {
+            address = address.Trim().TrimEnd('/');
+            if (address.Length > 0 && (address.Length > 200 || !Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || uri.PathAndQuery != "/" || uri.Fragment.Length > 0 || uri.UserInfo.Length > 0))
+                throw new ServerException("Endereço do servidor inválido. Use algo como http://192.168.0.10:8080.");
+            next.PublicUrl = address;
+        }
         if (next.Email)
         {
             if (next.SmtpHost.Length == 0 || next.EmailTo.Length == 0) throw new ServerException("Informe o servidor de e-mail e o destinatário.");
@@ -263,8 +296,10 @@ public sealed partial class ServerState : IAsyncDisposable
     {
         next = PrepareAlerts(next);
         if (next.Telegram && (next.TelegramToken.Length == 0 || next.TelegramChat.Length == 0)) throw new ServerException("Informe a chave do robô e escolha a conversa.");
+        if (next.Motion && !next.Telegram && !next.Email && !next.MotionAllDay) throw new ServerException("Ligue o Telegram ou o e-mail para receber os avisos de movimento, ou escolha marcar o movimento o dia todo.");
         lock (_gate) _config.Alerts = next;
         SaveConfig();
+        Alerting.UpdateMotion();
     }
 
     [GeneratedRegex(@"^[0-9]{3,20}:[A-Za-z0-9_-]{20,100}$")] private static partial Regex TelegramToken();
@@ -282,9 +317,12 @@ public sealed partial class ServerState : IAsyncDisposable
                 if (_config.Views[i].Cameras.Any(c => c.Device == id))
                     _config.Views[i] = _config.Views[i] with { Cameras = [.. _config.Views[i].Cameras.Where(c => c.Device != id)] };
             for (var i = 0; i < _config.AppCameras.Count; i++) if (_config.AppCameras[i]?.Device == id) _config.AppCameras[i] = null;
+            _config.Alerts.MotionCameras.RemoveAll(c => c.Device == id);
+            if (_config.Alerts.MotionCameras.Count == 0) _config.Alerts.Motion = false;
             Access.ForgetDevice(id);
         }
         SaveConfig();
+        Alerting.UpdateMotion();
         Hub.ResetDevice(id);
         Recorder.Apply(Recording, Devices);
     }
@@ -295,7 +333,7 @@ public sealed partial class ServerState : IAsyncDisposable
 
     [GeneratedRegex("[^a-z0-9]+")] private static partial Regex NotSlug();
 
-    public string SaveView(string? slug, string name, int columns, bool hd, List<ViewCamera> cameras)
+    public string SaveView(string? slug, string name, int columns, bool hd, List<ViewCamera> cameras, bool images = false)
     {
         name = name.Trim();
         if (name.Length is 0 or > 60) throw new ServerException("Informe um nome de até 60 letras.");
@@ -315,7 +353,7 @@ public sealed partial class ServerState : IAsyncDisposable
                 slug = wanted;
                 for (var i = 2; _config.Views.Any(v => v.Slug == slug); i++) slug = $"{wanted}-{i}";
             }
-            var view = new TvView(slug, name, Math.Clamp(columns, 0, 8), hd, cameras);
+            var view = new TvView(slug, name, Math.Clamp(columns, 0, 8), hd, cameras, images);
             if (index >= 0) _config.Views[index] = view; else _config.Views.Add(view);
         }
         SaveConfig();
@@ -368,12 +406,8 @@ public sealed partial class ServerState : IAsyncDisposable
     public List<DateOnly> RecordingDays(long device, ushort channel) => RecordingLibrary.Days(_options.RecordingsDirectory, device, channel);
 
     /// <summary>Gravações que têm imagem entre os dois horários, inclusive a que começou na véspera e virou a noite.</summary>
-    public List<RecordingSpan> Spans(long device, ushort channel, DateTime from, DateTime to)
-    {
-        var files = new List<RecordingFile>();
-        for (var day = DateOnly.FromDateTime(from).AddDays(-1); day <= DateOnly.FromDateTime(to); day = day.AddDays(1)) files.AddRange(Recordings(device, channel, day));
-        return [.. RecordingLibrary.Spans(files, TimeSpan.FromMinutes(Recording.SegmentMinutes)).Where(s => s.End > from && s.File.Start < to)];
-    }
+    public List<RecordingSpan> Spans(long device, ushort channel, DateTime from, DateTime to) =>
+        RecordingLibrary.SpansBetween(_options.RecordingsDirectory, device, channel, from, to, TimeSpan.FromMinutes(Recording.SegmentMinutes));
 
     /// <summary>Protege arquivos inteiros: um pouco antes e depois do trecho também fica guardado.</summary>
     public int Protect(long device, ushort channel, DateTime from, DateTime to, bool on)
@@ -464,7 +498,9 @@ public sealed partial class ServerState : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _clipsStop.Cancel();
+        await Updates.DisposeAsync().ConfigureAwait(false);
         await Alerting.DisposeAsync().ConfigureAwait(false);
+        await Images.DisposeAsync().ConfigureAwait(false);
         await Hub.DisposeAsync().ConfigureAwait(false);
         await Recorder.DisposeAsync().ConfigureAwait(false);
         _store.Dispose();
@@ -487,6 +523,9 @@ public sealed class AccessControl
     private sealed class Attempts { public int Failures; public DateTime Until; }
     private const int Iterations = 210_000;
     private static readonly TimeSpan SessionTime = TimeSpan.FromHours(12);
+    /// <summary>Sem usar por este tempo, o aparelho que ficou conectado precisa entrar de novo.</summary>
+    private static readonly TimeSpan KeptTime = TimeSpan.FromDays(30);
+    private const int MaxKept = 100;
     private readonly ServerConfig _config;
     private readonly Action _save;
     private readonly object _gate = new();
@@ -499,17 +538,29 @@ public sealed class AccessControl
     public AccessControl(ServerConfig config, Action save)
     {
         _config = config; _save = save;
-        // Sem este código, qualquer pessoa na rede poderia criar a senha antes do dono.
-        if (config.PasswordHash.Length == 0) SetupCode = RandomNumberGenerator.GetInt32(100_000_000).ToString("00000000");
     }
 
-    public string? SetupCode { get; private set; }
+    /// <summary>Enquanto for verdadeiro, quem abrir a página cria a senha do administrador.</summary>
+    public bool NeedsPassword { get { lock (_gate) return _config.PasswordHash.Length == 0; } }
     /// <summary>Contas e TVs não podem mudar enquanto a configuração é gravada.</summary>
     internal T Locked<T>(Func<T> read) { lock (_gate) return read(); }
 
+    /// <summary>Confere a senha do administrador antes de uma ação delicada, com o mesmo limite de tentativas da entrada.</summary>
+    public void Confirm(string password, string address) => CheckPassword(password, address, 400);
+
+    /// <summary>Assume a configuração de uma cópia. Todos precisam entrar de novo; as TVs da cópia continuam autorizadas.</summary>
+    internal void Replace(ServerConfig next)
+    {
+        lock (_gate)
+        {
+            _config.PasswordHash = next.PasswordHash; _config.Tvs = next.Tvs; _config.Views = next.Views; _config.Users = next.Users; _config.AppCameras = next.AppCameras;
+            _config.Alerts = next.Alerts; _config.Panel = next.Panel ?? new(); _config.Updates = next.Updates; _config.CopyTaken = next.CopyTaken;
+            _config.Sessions.Clear(); _sessions.Clear(); _pairings.Clear();
+        }
+    }
+
     private static string NewToken() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     private static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
-    private static bool Same(string a, string b) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
 
     private void Guard(string address, Func<bool> check, string error, int status = 401, string account = "")
     {
@@ -528,18 +579,23 @@ public sealed class AccessControl
         lock (_gate) _attempts.Remove(address);
     }
 
-    public string Setup(string code, string password, string address)
+    public string Setup(string password)
     {
-        if (password.Length is < 8 or > 200) throw new ServerException("Use uma senha de 8 letras ou mais.");
-        Guard(address, () => SetupCode is { } expected && Same(expected, code.Trim()), "Código inválido. Veja o código no registro do servidor.");
+        CheckNewPassword(password);
         lock (_gate)
         {
-            if (SetupCode is null) throw new ServerException("A senha já foi criada.");
+            if (_config.PasswordHash.Length > 0) throw new ServerException("A senha já foi criada.");
             _config.PasswordHash = HashPassword(password);
-            SetupCode = null;
         }
         _save();
         return StartSession();
+    }
+
+    /// <summary>A senha do administrador não tem tamanho mínimo de propósito.</summary>
+    private static void CheckNewPassword(string password)
+    {
+        if (password.Length == 0) throw new ServerException("Digite uma senha.");
+        if (password.Length > 200) throw new ServerException("Use uma senha de até 200 letras.");
     }
 
     private static string HashPassword(string password)
@@ -549,29 +605,29 @@ public sealed class AccessControl
     }
 
     /// <summary>Troca a senha e encerra os outros acessos de administrador. As TVs continuam autorizadas.</summary>
-    public string ChangePassword(string current, string next, string address)
+    public string ChangePassword(string current, string next, string address, bool keep = false)
     {
-        if (next.Length is < 8 or > 200) throw new ServerException("Use uma senha de 8 letras ou mais.");
+        CheckNewPassword(next);
         CheckPassword(current, address, 400);
         lock (_gate) { _config.PasswordHash = HashPassword(next); EndSessions(""); }
         _save();
-        return StartSession();
+        return StartSession(keep: keep);
     }
 
-    public string Login(string password, string address) { CheckPassword(password, address, 401); return StartSession(); }
+    public string Login(string password, string address, bool keep = false) { CheckPassword(password, address, 401); return StartSession(keep: keep); }
 
     /// <summary>Nome vazio ou "admin" é o administrador; os outros são as contas criadas na página.</summary>
-    public string Login(string name, string password, string address)
+    public string Login(string name, string password, string address, bool keep = false)
     {
         name = name.Trim();
-        if (name.Length == 0 || IsAdminName(name)) return Login(password, address);
+        if (name.Length == 0 || IsAdminName(name)) return Login(password, address, keep);
         ServerUser? user; string decoy;
         lock (_gate) { user = _config.Users.FirstOrDefault(u => SameName(u.Name, name)); decoy = _config.PasswordHash; }
         const string error = "Usuário ou senha incorretos.";
         if (password.Length > 200) throw new ServerException(error, 401);
         // Nome inexistente custa o mesmo tempo, para não revelar quais contas existem.
         Guard(address, () => Verify(password, user?.PasswordHash ?? decoy) && user is not null, error, account: user?.Id ?? "?");
-        return StartSession(user!.Id);
+        return StartSession(user!.Id, keep);
     }
 
     private static bool IsAdminName(string name) => SameName(name, "admin");
@@ -626,11 +682,43 @@ public sealed class AccessControl
         lock (_gate) for (var i = 0; i < _config.Users.Count; i++) _config.Users[i] = _config.Users[i] with { Cameras = [.. _config.Users[i].Cameras.Where(c => c.Device != device)] };
     }
 
-    private void EndSessions(string userId) { foreach (var key in _sessions.Where(s => s.Value.UserId == userId).Select(s => s.Key).ToList()) _sessions.Remove(key); }
+    private void EndSessions(string userId)
+    {
+        foreach (var key in _sessions.Where(s => s.Value.UserId == userId).Select(s => s.Key).ToList()) _sessions.Remove(key);
+        _config.Sessions.RemoveAll(s => s.UserId == userId);
+    }
 
-    private string StartSession(string userId = "")
+    /// <summary>O aparelho pediu para continuar conectado, e o acesso ainda vale.</summary>
+    public bool IsKept(string token) { var hash = Hash(token); lock (_gate) return _config.Sessions.Any(s => s.TokenHash == hash && s.Until > DateTime.UtcNow); }
+
+    /// <summary>Encerra o acesso de todas as pessoas, menos o de quem pediu. As TVs continuam.</summary>
+    public int EndOthers(string token)
+    {
+        var hash = Hash(token); int ended;
+        lock (_gate)
+        {
+            var others = _sessions.Keys.Where(k => k != hash).ToList();
+            foreach (var key in others) _sessions.Remove(key);
+            ended = others.Count + _config.Sessions.RemoveAll(s => s.TokenHash != hash);
+        }
+        _save();
+        return ended;
+    }
+
+    private string StartSession(string userId = "", bool keep = false)
     {
         var token = NewToken();
+        if (keep)
+        {
+            lock (_gate)
+            {
+                _config.Sessions.RemoveAll(s => s.Until < DateTime.UtcNow);
+                if (_config.Sessions.Count >= MaxKept) _config.Sessions.Remove(_config.Sessions.MinBy(s => s.Until)!);
+                _config.Sessions.Add(new SavedSession(Hash(token), userId, DateTime.UtcNow + KeptTime));
+            }
+            _save();
+            return token;
+        }
         lock (_gate)
         {
             foreach (var old in _sessions.Where(s => s.Value.Until < DateTime.UtcNow).Select(s => s.Key).ToList()) _sessions.Remove(old);
@@ -639,7 +727,12 @@ public sealed class AccessControl
         return token;
     }
 
-    public void Logout(string token) { lock (_gate) _sessions.Remove(Hash(token)); }
+    public void Logout(string token)
+    {
+        var hash = Hash(token); bool kept;
+        lock (_gate) { _sessions.Remove(hash); kept = _config.Sessions.RemoveAll(s => s.TokenHash == hash) > 0; }
+        if (kept) _save();
+    }
 
     public Role RoleOf(string? token) => Who(token).Role;
 
@@ -647,13 +740,22 @@ public sealed class AccessControl
     public Visitor Who(string? token)
     {
         if (string.IsNullOrEmpty(token)) return Nobody;
-        var hash = Hash(token);
+        var hash = Hash(token); var now = DateTime.UtcNow; var renewed = false; Visitor visitor;
         lock (_gate)
         {
-            if (_sessions.TryGetValue(hash, out var session) && session.Until > DateTime.UtcNow)
-                return session.UserId.Length == 0 ? new(Role.Admin) : _config.Users.FirstOrDefault(u => u.Id == session.UserId) is { } user ? new(Role.User, user) : Nobody;
-            return _config.Tvs.Any(t => t.TokenHash == hash) ? new(Role.Tv) : Nobody;
+            Visitor Person(string id) => id.Length == 0 ? new(Role.Admin) : _config.Users.FirstOrDefault(u => u.Id == id) is { } user ? new(Role.User, user) : Nobody;
+            if (_sessions.TryGetValue(hash, out var session) && session.Until > now) visitor = Person(session.UserId);
+            else if (_config.Sessions.FindIndex(s => s.TokenHash == hash && s.Until > now) is >= 0 and var index)
+            {
+                var kept = _config.Sessions[index];
+                visitor = Person(kept.UserId);
+                // Uma gravação por dia basta para o prazo contar desde o último uso.
+                if (renewed = kept.Until - now < KeptTime - TimeSpan.FromDays(1)) _config.Sessions[index] = kept with { Until = now + KeptTime };
+            }
+            else visitor = _config.Tvs.Any(t => t.TokenHash == hash) ? new(Role.Tv) : Nobody;
         }
+        if (renewed) _save();
+        return visitor;
     }
     private static readonly Visitor Nobody = new(Role.None);
 

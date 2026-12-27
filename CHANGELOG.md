@@ -3,6 +3,66 @@
 O DvrNext segue [SemVer](https://semver.org/lang/pt-BR/) (`MAJOR.MINOR.PATCH`). A versão fica em
 `src/DvrNext.App/DvrNext.App.csproj` e em `MainWindowViewModel.Version`; cada release recebe uma tag `vX.Y.Z`.
 
+## 0.55.0 — 2026-12-26
+
+### Correção importante
+- **Restaurar a cópia do servidor não apaga mais gravações sem perguntar.** Os limites guardados na cópia, como "manter por 15 dias", valiam na hora e podiam apagar vídeos antigos. Agora a página diz quantos arquivos seriam perdidos, e dá para restaurar o resto e manter os limites do servidor.
+- **Instalação nova numa pasta que já tem gravações**: nada mais é apagado por ser antigo antes de alguém escolher os limites. Vale para o servidor e para o programa. A falta de espaço continua apagando as mais antigas.
+- **Limites de gravação que demoravam a valer**: mudar os dias ou o espaço no exato momento em que o disco era conferido podia levar alguns minutos para fazer efeito. Agora vale logo em seguida, no servidor e no programa.
+
+### Avisos do servidor
+- **A fila e os últimos avisos sobrevivem a um reinício.** O que não tinha sido enviado sai quando o servidor volta; só a foto se perde.
+- **Do aviso para a gravação**: se a câmera estiver gravando, o aviso de movimento leva um link que abre o vídeo daquele horário. **Ver gravação**, em Últimos avisos, faz o mesmo.
+
+### Movimento na linha do tempo
+- Os horários com movimento aparecem na linha do tempo da página, com os botões **Movimento anterior** e **Próximo movimento**, e também no programa, nas gravações do servidor.
+- Dá para marcar o dia todo, mesmo fora do horário dos avisos ou sem Telegram e e-mail.
+
+### Acesso
+- **Continuar conectado neste aparelho**: o celular não pede mais a senha a cada 12 horas nem quando o servidor reinicia. Vale até ficar 30 dias sem usar.
+- **Desconectar os outros aparelhos**, em Acesso, para quando um celular se perder.
+
+## 0.54.0 — 2026-12-26
+
+### Gravações
+- **O que este computador gravou agora toca na página Gravações.** Escolha **Neste computador** em "Onde foi gravado", com a mesma linha do tempo, velocidades, foto e **Salvar vídeo…**. Vale para qualquer marca de DVR, até com o DVR desligado.
+- **As gravações do servidor DvrNext também abrem no programa**, com as permissões da conta usada. O servidor precisa ser 0.54 ou mais novo.
+
+### Avisos do servidor
+- **Movimento com foto**: em **Avisos > Movimento**, escolha as câmeras, o horário, a sensibilidade e o intervalo entre avisos. O próprio servidor percebe o movimento, com qualquer DVR. Ele ignora o relógio na imagem, o que se mexe sem parar e a troca de luz da cena inteira.
+- No Telegram a foto chega com o texto; no e-mail, como anexo. **Enviar teste** também manda uma foto.
+
+### Cópia do cadastro
+- **Cópia do servidor num arquivo**, em **Saúde**: DVRs, telas, TVs, contas, avisos e senhas, protegidos por senha, para guardar fora do computador. Restaurar noutro servidor mantém os números dos DVRs, que ligam o cadastro às gravações.
+- No programa, **Câmeras > Mais opções… > Salvar cópia ou levar ao servidor** guarda o cadastro, inclusive servidores, e **Importar** traz a cópia de volta sem repetir o que já existe.
+
+### Página da TV
+- A câmera que passou para imagens **tenta voltar ao vídeo sozinha**, sem apagar a imagem durante a tentativa. A TV lembra quais câmeras não abrem em vídeo e não falha de novo a cada vez que liga.
+- A tela não deve mais entrar em descanso quando todas as câmeras estão em imagens.
+
+### Correção
+- **Câmera sem HD num computador lento**: depois de uma falha do HD, o programa agora sempre abre o SD antes de tentar o HD de novo.
+
+## 0.53.0 — 2026-12-26
+
+### Página da TV
+- **TV que não abre todos os vídeos de uma vez**: muitas TVs só conseguem abrir dois ou três. A câmera que falhar duas vezes passa sozinha para imagens em sequência, de até 10 por segundo, e as outras continuam em vídeo. O mesmo vale para TV sem H.265 ou sem suporte a vídeo ao vivo.
+- Uma tela pode usar sempre imagens: **Telas > Enviar imagens no lugar do vídeo**. Várias TVs na mesma câmera dividem uma conversão só.
+
+### Página do servidor
+- **Saúde personalizável**: escolha entre 25 números e 5 quadros (gravado por dia, espaço por câmera, situação das câmeras, vídeos ao vivo e últimos avisos), a ordem deles e o que aparece na barra de baixo.
+- Nome do painel, tema claro ou escuro, cinco cores e a página que abre primeiro. Vale para todos que entram no servidor.
+- Números novos: processador, vídeo enviado pela rede, telas abertas, câmeras em imagens, gravação mais antiga e avisos das últimas 24 horas, entre outros.
+
+### Primeiro acesso ao servidor
+- Basta criar a senha: não há mais código nem tamanho mínimo. Crie a senha logo depois de instalar, porque quem abrir a página primeiro é quem a cria.
+
+### Atualizações
+- **O programa procura versões novas uma vez por dia** na página oficial do GitHub, baixa, confere o SHA-256 e avisa. Em Ajustes dá para escolher entre avisar, instalar sozinho de madrugada (entre 3h e 5h) ou não procurar.
+- Se a versão nova fechar com erro ao abrir, a anterior volta sozinha, com o cadastro que tinha antes.
+- **O servidor também se atualiza**, por um serviço separado do sistema, com a mesma volta automática. Quem está na 0.52 ou anterior precisa instalar a 0.53 à mão uma vez.
+- O pacote .deb e pastas sem permissão de escrita só avisam e abrem a página.
+
 ## 0.52.0 — 2026-12-26
 
 **Atenção:** o cadastro muda de formato e não abre mais na 0.51 ou anterior. Antes da mudança, o programa guarda uma cópia no formato antigo na pasta `copias`, ao lado do cadastro.
