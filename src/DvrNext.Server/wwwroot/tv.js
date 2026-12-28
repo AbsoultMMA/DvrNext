@@ -2,8 +2,10 @@
 (function () {
   'use strict';
   function el(id) { return document.getElementById(id); }
-  var slug = decodeURIComponent(location.pathname.replace(/^\/tv\/?/, '').replace(/\/$/, ''));
+  var caminho = location.pathname.replace(/^\/tv\/?/, '').replace(/\/$/, ''), slug = caminho;
+  try { slug = decodeURIComponent(caminho); } catch (e) { slug = caminho; }
   var cameras = [], assinatura = '', versao = '';
+  var rotacaoAtiva = false, rotacaoSegundos = 30, rotacaoTelas = [], rotacaoIndice = 0, rotacaoTimer = null, rotacaoSlug = '', rotacaoPoll = null;
   // Uma TV fraca só aceita testar um vídeo por vez. emProva é a função que desiste do teste em andamento.
   var emProva = null, aberta = Date.now();
   var MINUTO = 60000;
@@ -47,11 +49,67 @@
     });
   }
 
+  function agendarCarregar(ms) { clearTimeout(rotacaoPoll); rotacaoPoll = setTimeout(carregar, ms); }
+  function pararRodizio() { if (rotacaoTimer) { clearTimeout(rotacaoTimer); rotacaoTimer = null; } }
+
+  // Mostra uma tela escolhida pelo rodízio. Resposta atrasada de uma tela que já trocou não vale.
+  function mostrarTela(slugTela) {
+    pedir('GET', '/api/tv/tela/' + encodeURIComponent(slugTela), null, function (status, d) {
+      if (status === 401) { rotacaoAtiva = false; pararRodizio(); parear(); return; }
+      if (status === 200) { if (!rotacaoAtiva || slugTela !== rotacaoSlug) return; mostrar(d); return; }
+      if (status === 404 && rotacaoAtiva) { rotacaoAtiva = false; rotacaoSlug = ''; pararRodizio(); agendarCarregar(0); }
+    });
+  }
+
+  function agendarRodizio() {
+    pararRodizio();
+    if (!rotacaoAtiva || rotacaoTelas.length <= 1) return;
+    rotacaoTimer = setTimeout(function () {
+      rotacaoTimer = null;
+      if (!rotacaoAtiva) return;
+      rotacaoIndice = (rotacaoIndice + 1) % rotacaoTelas.length;
+      rotacaoSlug = rotacaoTelas[rotacaoIndice].slug;
+      mostrarTela(rotacaoSlug);
+      agendarRodizio();
+    }, rotacaoSegundos * 1000);
+  }
+
+  // Sem tela fixa no endereço: lista as telas ou entra no rodízio automático, conforme a administração.
+  function carregarRodizio() {
+    pedir('GET', '/api/tv/rodizio', null, function (st, cfg) {
+      if (st === 401) { rotacaoAtiva = false; pararRodizio(); parear(); return; }
+      if (st !== 200) semConexao();
+      else pedir('GET', '/api/tv/telas', null, function (status, d) {
+        if (status === 401) { rotacaoAtiva = false; pararRodizio(); parear(); return; }
+        if (status !== 200 || !d || typeof d.length !== 'number') { semConexao(); return; }
+        var ativa = !!(cfg && cfg.ativo) && d.length > 0;
+        rotacaoSegundos = cfg && cfg.segundos > 0 ? cfg.segundos : 30;
+        rotacaoTelas = d;
+        if (!ativa) {
+          if (rotacaoAtiva) { rotacaoAtiva = false; rotacaoSlug = ''; fecharCameras(); }
+          pararRodizio(); rotacaoTelas = []; listar(d); agendarCarregar(30000); return;
+        }
+        rotacaoAtiva = true;
+        var atual = -1;
+        for (var i = 0; i < rotacaoTelas.length; i++) if (rotacaoTelas[i].slug === rotacaoSlug) atual = i;
+        if (atual < 0) { rotacaoIndice = 0; rotacaoSlug = rotacaoTelas[0].slug; mostrarTela(rotacaoSlug); }
+        else { rotacaoIndice = atual; mostrarTela(rotacaoSlug); }
+        if (!rotacaoTimer) agendarRodizio();
+        agendarCarregar(30000);
+      });
+    });
+  }
+
+  function semConexao() {
+    if (!cameras.length) aviso('DvrNext', 'Sem conexão com o servidor. Tentando de novo…');
+    agendarCarregar(5000);
+  }
+
   function carregar() {
-    pedir('GET', slug ? '/api/tv/tela/' + encodeURIComponent(slug) : '/api/tv/telas', null, function (status, d) {
+    if (!slug) { carregarRodizio(); return; }
+    pedir('GET', '/api/tv/tela/' + encodeURIComponent(slug), null, function (status, d) {
       if (status === 401) { parear(); return; }
-      if (status === 200 && slug) mostrar(d);
-      else if (status === 200) listar(d);
+      if (status === 200) mostrar(d);
       else if (status === 404) aviso('Tela não encontrada', 'Confira o endereço ou crie esta tela na administração.');
       else if (!cameras.length) aviso('DvrNext', 'Sem conexão com o servidor. Tentando de novo…');
       // Mudanças feitas na administração aparecem aqui sem ninguém tocar na TV.
@@ -191,7 +249,7 @@
 
     function mostrarFoto(dados) {
       proxima = dados;
-      if (carregando) return;
+      if (carregando || fechado) return;
       carregando = true;
       var antiga = enderecoFoto;
       enderecoFoto = URL.createObjectURL(new Blob([proxima], { type: 'image/jpeg' })); proxima = null;
@@ -201,6 +259,7 @@
         if (e.type === 'load' && !fechado && socket) { foto.hidden = false; video.hidden = true; falhas = 0; if (!estado.hidden) dizer(''); }
         // A TV lenta pula para a foto mais nova, em vez de acumular atraso.
         if (proxima && !fechado) mostrarFoto(proxima);
+        else if (e.type === 'error' && enderecoFoto) { URL.revokeObjectURL(enderecoFoto); enderecoFoto = ''; }
       };
       foto.src = enderecoFoto;
     }
@@ -242,7 +301,9 @@
         if (este !== socket) return;
         ultimoTrecho = Date.now();
         if (typeof m.data === 'string') {
-          var d = JSON.parse(m.data);
+          var d = null;
+          try { d = JSON.parse(m.data); } catch (e) { return; }
+          if (!d) return;
           if (d.mime) iniciar(d.mime); else if (d.estado) {
             if (/senha recusada/i.test(d.estado)) dizer('Usuário ou senha do DVR recusados', d.estado);
             else if (/Nova tentativa/.test(d.estado)) dizer('Sem imagem. Tentando de novo sozinho', d.estado);
@@ -300,7 +361,8 @@
       var antigo = socket; socket = null;
       if (antigo) antigo.close();
       soltarVideo();
-      proxima = null; if (enderecoFoto) URL.revokeObjectURL(enderecoFoto);
+      proxima = null; if (enderecoFoto) URL.revokeObjectURL(enderecoFoto); enderecoFoto = '';
+      foto.onload = foto.onerror = null;
     };
     conectar();
   }
@@ -339,4 +401,5 @@
   mexeu();
   pedir('GET', '/api/estado', null, function (s, d) { if (s === 200) { el('versao').textContent = d.versao; el('fonte').href = d.fonte; } });
   carregar();
+  if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('/sw.js').catch(function () { }); } catch (e) { } }
 })();

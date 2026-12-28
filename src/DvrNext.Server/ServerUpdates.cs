@@ -20,6 +20,7 @@ public sealed class ServerUpdates : IAsyncDisposable
     private readonly UpdateSource _source;
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _busy = new(1, 1);
+    private readonly object _gate = new();
     private DateTime _checked, _requested;
     private UpdateRelease? _release;
     private string _message = "";
@@ -32,7 +33,7 @@ public sealed class ServerUpdates : IAsyncDisposable
         _request = options.RequestFolder is { Length: > 0 } folder && Directory.Exists(folder) && Directory.Exists(options.UpdateFolder) ? Path.Combine(folder, "atualizar") : null;
     }
 
-    public UpdateRelease? Release => _release;
+    public UpdateRelease? Release { get { lock (_gate) return _release; } }
 
     public void Start() => _ = Task.Run(async () =>
     {
@@ -41,12 +42,19 @@ public sealed class ServerUpdates : IAsyncDisposable
             await Task.Delay(FirstCheck, _stop.Token).ConfigureAwait(false);
             while (true)
             {
-                var mode = UpdateModes.Normalize(_mode());
-                if (mode != UpdateModes.Off)
+                try
                 {
-                    if (DateTime.UtcNow - _checked >= Interval) await CheckAsync().ConfigureAwait(false);
-                    if (mode == UpdateModes.Auto) RunNight(DateTime.Now);
+                    var mode = UpdateModes.Normalize(_mode());
+                    if (mode != UpdateModes.Off)
+                    {
+                        bool due;
+                        lock (_gate) due = DateTime.UtcNow - _checked >= Interval;
+                        if (due) await CheckAsync().ConfigureAwait(false);
+                        if (mode == UpdateModes.Auto) RunNight(DateTime.Now);
+                    }
                 }
+                catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+                catch (Exception ex) { AppLog.Error("Falha ao verificar atualizações.", ex); }
                 await Task.Delay(Tick, _stop.Token).ConfigureAwait(false);
             }
         }
@@ -56,22 +64,41 @@ public sealed class ServerUpdates : IAsyncDisposable
     /// <summary>Uma versão que já falhou aqui não é tentada de novo sozinha, para o servidor não ficar reiniciando toda madrugada.</summary>
     internal bool RunNight(DateTime now)
     {
-        if (_request is null || _release is null || !UpdateModes.IsNight(now) || Installing || ReadOutcome() is { Ok: false } last && last.Versao == _release.Version) return false;
-        try { Install(); return true; }
-        catch (ServerException ex) { AppLog.Warn(ex.Message); return false; }
+        lock (_gate)
+        {
+            if (_request is null || _release is null || !UpdateModes.IsNight(now) || Installing || ReadOutcome() is { Ok: false } last && last.Versao == _release.Version) return false;
+            try { Install(); return true; }
+            catch (ServerException ex) { AppLog.Warn(ex.Message); return false; }
+        }
     }
 
-    public async Task CheckAsync()
+    /// <summary>Procura a versão nova. Devolve falso quando já existe uma procura em andamento.</summary>
+    public async Task<bool> CheckAsync()
     {
-        if (!await _busy.WaitAsync(0).ConfigureAwait(false)) return;
+        if (!await _busy.WaitAsync(0).ConfigureAwait(false)) return false;
         try
         {
-            _checked = DateTime.UtcNow;
-            _release = await _source.FindAsync(ServerHost.Version, UpdateSource.ServerPackage, _stop.Token).ConfigureAwait(false);
-            _message = "";
+            UpdateRelease? release;
+            try
+            {
+                release = await _source.FindAsync(ServerHost.Version, UpdateSource.ServerPackage, _stop.Token).ConfigureAwait(false);
+            }
+            catch (UpdateException ex)
+            {
+                AppLog.Warn("Não foi possível procurar atualizações. " + ex.Message);
+                lock (_gate) _message = ex.Message;
+                // Sem sucesso a data não avança: o laço tenta de novo no próximo intervalo.
+                return true;
+            }
+            catch (OperationCanceledException) { return true; }
+            lock (_gate)
+            {
+                _release = release;
+                _checked = DateTime.UtcNow;
+                _message = "";
+            }
+            return true;
         }
-        catch (UpdateException ex) { _message = ex.Message; AppLog.Warn("Não foi possível procurar atualizações. " + ex.Message); }
-        catch (OperationCanceledException) { }
         finally { _busy.Release(); }
     }
 
@@ -79,27 +106,38 @@ public sealed class ServerUpdates : IAsyncDisposable
 
     public void Install()
     {
-        if (_request is null) throw new ServerException("Esta instalação não se atualiza sozinha. Rode o install.sh do pacote novo uma vez.");
-        if (_release is null) throw new ServerException("Não há versão nova para instalar.");
-        if (Installing) throw new ServerException("A atualização já começou.");
-        // O conteúdo do pedido é ignorado de propósito: o serviço decide sozinho o que baixar.
-        try { File.WriteAllText(_request, ""); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new ServerException("Não foi possível pedir a atualização ao sistema."); }
-        _requested = DateTime.UtcNow;
-        AppLog.Info($"Atualização para a versão {_release.Version} pedida ao sistema.");
+        lock (_gate)
+        {
+            if (_request is null) throw new ServerException("Esta instalação não se atualiza sozinha. Rode o install.sh do pacote novo uma vez.");
+            if (_release is null) throw new ServerException("Não há versão nova para instalar.");
+            if (Installing) throw new ServerException("A atualização já começou.");
+            // O conteúdo do pedido é ignorado de propósito: o serviço decide sozinho o que baixar.
+            try { File.WriteAllText(_request, ""); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new ServerException("Não foi possível pedir a atualização ao sistema."); }
+            _requested = DateTime.UtcNow;
+            AppLog.Info($"Atualização para a versão {_release.Version} pedida ao sistema.");
+        }
     }
 
     private UpdateOutcome? ReadOutcome()
     {
-        try { return JsonSerializer.Deserialize<UpdateOutcome>(File.ReadAllText(_outcome), new JsonSerializerOptions(JsonSerializerDefaults.Web)); }
+        // Opções estáticas: antes cada poll do painel criava um JsonSerializerOptions novo só para ler um arquivo pequeno.
+        try { return File.Exists(_outcome) ? JsonSerializer.Deserialize<UpdateOutcome>(File.ReadAllText(_outcome), OutcomeJson) : null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
+    private static readonly JsonSerializerOptions OutcomeJson = new(JsonSerializerDefaults.Web);
 
-    public object Read() => new
+    public object Read()
     {
-        modo = UpdateModes.Normalize(_mode()), nova = _release?.Version, pagina = _release?.Page, instala = _request is not null, instalando = _requested != default && Installing,
-        procurou = _checked == default ? null : _checked.ToLocalTime().ToString("dd/MM HH:mm", CultureInfo.InvariantCulture), erro = _message, ultimo = ReadOutcome(),
-    };
+        lock (_gate)
+        {
+            return new
+            {
+                modo = UpdateModes.Normalize(_mode()), nova = _release?.Version, pagina = _release?.Page, instala = _request is not null, instalando = _requested != default && Installing,
+                procurou = _checked == default ? null : _checked.ToLocalTime().ToString("dd/MM HH:mm", CultureInfo.InvariantCulture), erro = _message, ultimo = ReadOutcome(),
+            };
+        }
+    }
 
     public ValueTask DisposeAsync() { _stop.Cancel(); _source.Dispose(); return ValueTask.CompletedTask; }
 }

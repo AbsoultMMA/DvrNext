@@ -140,6 +140,9 @@ public static partial class HardwareTuning
         if (!process.WaitForExit(timeoutMs))
         {
             try { process.Kill(entireProcessTree: true); } catch { }
+            try { process.WaitForExit(2000); } catch { }
+            try { copy.Wait(TimeSpan.FromSeconds(2)); } catch { }
+            try { error.Wait(TimeSpan.FromSeconds(2)); } catch { }
             return (-1, [], "o FFmpeg não respondeu a tempo");
         }
         copy.GetAwaiter().GetResult();

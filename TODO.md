@@ -1,10 +1,10 @@
 # DvrNext — Lista de TO-DO
 
-Atualizado em 2026-12-26 (versão 0.55.0). Legenda: `[x]` concluído, `[ ]` pendente.
+Atualizado em 2026-12-27 (versão 0.55.0). Legenda: `[x]` concluído, `[ ]` pendente.
 
 ## 1. Linux (próximo passo)
 
-- [ ] Repetir no Linux x64 o build e os 338 testes da 0.55.0. Última validação Linux registrada anteriormente: 66 testes, SDK 11.0.101 e `DOTNET_ROLL_FORWARD=Major` (build 0 avisos, capturas X11/Xvfb).
+- [x] Repetir no Linux x64 o build e os testes da 0.55.0 (2026-12-26/27, SDK 11.0.101, `DOTNET_ROLL_FORWARD=Major`): build com 0 avisos e **436 testes passando** (eram 338 na 0.55.0; 13 falhavam no Linux antes das correções de FakeFfmpeg/testes).
 - [ ] Conferir no Linux que o `systemd-inhibit` termina com o app, inclusive com `kill -9`, e que nenhum FFmpeg fica solto (só os argumentos foram testados, no Windows).
 - [x] Fonte com fallback multiplataforma (`Inter`, `Noto Sans`, `DejaVu Sans`) e captura validada em X11/Xvfb.
 - [x] Testar janela em 1000×660, 1240×740, 1366×768, 1920×1080 e ultrawide 2560×1080 via `--window-size`/Xvfb (ver `docs/screenshots/window-*`); `FANavigationView` em modo `Auto`: compacto (48 px) abaixo de 1120 px e expandido acima.
@@ -65,7 +65,7 @@ Atualizado em 2026-12-26 (versão 0.55.0). Legenda: `[x]` concluído, `[ ]` pend
 - [x] **0.54.0 — gravações do PC e do servidor no programa, movimento com foto, cópia do servidor e TV que volta ao vídeo**: ver o changelog.
 - [ ] 0.54: na TV Android, conferir se ela não entra em descanso só com imagens e se as câmeras voltam ao vídeo.
 - [ ] 0.54: avisos de movimento com câmera real, de dia e de noite, por alguns dias (avisos à toa, uso do processador no i5-3320M) e com o Telegram de verdade.
-- [ ] Proteger gravações do PC pela página Gravações e completar falhas a partir do DVR.
+- [x] Proteger gravações do PC pela página Gravações (feito) e completar falhas a partir do DVR (implementado em 2026-12-27; validado com o FakeDvr; falta DVR real).
 - [x] **0.52.0 — proteção do cadastro e das gravações**: ver o changelog.
 - [x] **0.53.0 — TV simples, painel personalizável e atualizador**: ver o changelog.
 - [ ] 0.53: abrir a tela com 4 câmeras na TV Android e conferir Pátio e Recepção; medir a conversão em imagens no i5-3320M.
@@ -74,7 +74,7 @@ Atualizado em 2026-12-26 (versão 0.55.0). Legenda: `[x]` concluído, `[ ]` pend
 - [ ] 0.52: no Linux, desmontar o HD das gravações com o programa aberto e conferir o aviso e a volta; no Proxmox, conferir a restauração automática.
 - [x] **0.51.0 — contraste, símbolos, textos e atalhos**: ver o changelog.
 - [x] **0.50.0 — teclado, avisos claros e linha do tempo**: ver o changelog.
-- [ ] Avisar mudanças não salvas também na página Gravar.
+- [x] Avisar mudanças não salvas também na página Gravar (aviso na página e toast com **Salvar agora** ao sair).
 - [x] **0.49.0 — espaçamento da interface**: ver o changelog.
 - [ ] 0.49: conferir a interface no Linux e com a escala da tela em 125% e 150%.
 - [x] **0.48.0 — muitas câmeras**: ver o changelog.
@@ -107,19 +107,62 @@ Atualizado em 2026-12-26 (versão 0.55.0). Legenda: `[x]` concluído, `[ ]` pend
 - [ ] Servidor: tornar o código-fonte acessível a quem usa a página (o repositório está público; falta enviar a versão atual. `--source` muda o link).
 - [x] **0.34.0 — estabilidade 24/7**: reconexão sem desistência, vigia de imagem congelada, registros, supervisor opcional, Job Object, PC acordado, menos cópia e desenho por quadro, suspensão com a janela minimizada e `scripts/soak.ps1`.
 - [ ] Rodar `scripts/soak.ps1` por 24 a 72 h com um DVR real e registrar o resultado.
-- [ ] Bolinha do canal na barra lateral: se a verificação falha na abertura e a câmera toca depois, ela continua vermelha até uma nova verificação.
+- [x] Bolinha do canal na barra lateral: câmera que toca depois de uma verificação falha fica verde na hora (`MarkChannelLive`, coberto por teste).
 
 ## 4. Qualidade, CI e entrega
 
 - [x] Rebrand completo para DvrNext: solução, projetos, namespaces, `DvrNext.exe`, caminhos, chave de inicialização, novo ícone/logo e banco padrão.
-- [x] Build local com zero avisos e 338 testes passando (0.55.0, Windows); a release anterior teve smoke test do ZIP win-x64 publicado.
+- [x] Build local com zero avisos e 436 testes passando (Linux x64, 2026-12-27; Windows tinha 338 na 0.55.0); a release anterior teve smoke test do ZIP win-x64 publicado.
 - [x] Fake DVR para demonstração: RTSP H.264 com imagens aleatórias por canal/substream (TCP interleaved), opção `--rtsp-port`, script `scripts/run-fake-dvr.sh` e cenário de QA `fake-live`.
 - [x] QA visual por cenários e capturas em `docs/screenshots` (histórico, build Linux, temas claro/escuro e tamanhos de janela). Em 0.33.0, no Windows, foram conferidos Visualização/Opções em 1000×660 e 1920×1080 (janela normal limitada à área útil de 1920×1061), modo TV em 1920×1080, temas claro/escuro, PNG real (`photo-writer`) e etiquetas em 8×8 (`names-8x8`), com capturas em diretório temporário. Em 0.33.1, a etiqueta compacta sem o nome do DVR foi conferida visualmente em `names-8x8` (captura temporária).
 - [x] Repositório `AbsoultMMA/DvrNext` criado (hoje público) e código enviado.
-- [x] CI GitHub Actions (`.github/workflows/ci.yml`): `ubuntu-latest` e `windows-latest` com cache NuGet, `dotnet build`/`dotnet test` e publicação de artefatos `linux-x64`/`win-x64`. Primeira execução no GitHub ainda a conferir.
+- [x] CI GitHub Actions (`.github/workflows/ci.yml`): `ubuntu-latest` e `windows-latest` com cache NuGet, `dotnet build`/`dotnet test` e publicação de artefatos `linux-x64`/`win-x64`. **Execução automática (push/pull_request) desligada a pedido em 2026-12-27** para não gastar minutos do GitHub Actions; o workflow só roda manualmente (`workflow_dispatch`).
 - [x] Revisão de cobertura: testes adicionados para autostart Linux/macOS, permissões `credential.key`, caminhos XDG, aceleração por GPU, fallback CPU, opções do FFmpeg, instância única, migração de banco, opções de tema/janela, perfis de qualidade, estatísticas em tempo real, grade livre, painel recolhível, troca de posições, barra de status, modo TV/`--tv`, auto-detecção/verificação/cancelamento de canais, `StreamProbe`, `RtspCountingProxy`, `--rtsp-port` e fechamento com Esc (95 no total; 0.33.0 incluiu foto, nome de câmera, menu/qualidade por câmera, ver gravação, arrasto de canal e tema; 0.33.1 adaptou o teste da foto e adicionou três casos de meia-noite e a etiqueta compacta).
 - [x] Análise de segurança documentada em [docs/security.md](docs/security.md): logs sem credenciais (com ressalva da URL RTSP em `argv` do FFmpeg), timeout de rede, validação XML/ZIP, permissões de `credential.key`, DPAPI vs AES e lock de instância.
 - [x] Instaladores Linux: `.deb` gerado por `scripts/build-deb.sh` (a partir do pacote publicado). Pendentes: MSIX/Inno Setup no Windows, AppImage e assinatura de código.
 - [x] README/TODO/NOTICE/THIRD-PARTY/CHANGELOG mantidos a cada mudança; política de releases e licenças (AGPL-3.0 do upstream, MIT de Avalonia/FluentAvaloniaUI, LGPL do FFmpeg).
 - [ ] Verificar a compatibilidade de `FluentAvaloniaUI 3.1.0` (compilado contra Avalonia 12.1.0) com Avalonia 12.2.2 em Windows; Linux compilou e rodou sem avisos; falta revalidar o pacote Windows após as mudanças.
 - [ ] Remover artefatos de build/debug antigos (`SimNeo.Avalonia.exe` em `bin` local não é versionado) e manter `.gitignore` para `dist/`, `artifacts/` e FFmpeg baixado.
+
+## 5. Revisão de código sobre a 0.55.0 (não lançado)
+
+- [x] **Core**: migração atômica (temporários + promoção), importação e preferências tolerantes a JSON nulo com limpeza de segredos em memória, chave local de credenciais atômica, XML SIM Next com último elemento autocontido, limite por bytes UTF-8 em nomes de exportação, timeout de corpo e cache limitado no `ServerClient`, rollback de atualização sem mascarar o erro original, contagem de falhas no log e `close`/`destroy` independentes no Dahua.
+- [x] **Mídia**: estatísticas do FFmpeg não viram 401/404 na classificação de falhas, descarte determinístico do processo do player, `RtspCountingProxy` com query sem caminho, proteção/compactação/limpeza serializadas, continuação única por conversão e prioridade reduzida na análise ao vivo, timeout drenando saída e relay sem falha antiga.
+- [x] **Servidor**: saneamento do cadastro carregado/restaurado (listas, câmeras, hash PBKDF2 e iterações), atualizações com retry e 409 em procura concorrente, importação/edição de DVR consistentes, `ServerState` descartado pelo DI aguardando Hub/Images, nomes de tela/TV sem caracteres de controle, página da TV robusta a JSON/URI inválidos e `DVR_NEXT_TRUST_PROXY=1` opcional.
+- [x] **App**: Calendário → Hoje usa a data real, diálogo de equipamento permanece aberto em falha de salvamento, linha do tempo só com botão esquerdo e foco, aviso de mudanças não salvas em Gravar, erros mais duradouros e acessíveis, descarte de `CancellationTokenSource` em `DeviceSessionManager` e `PlaybackViewModel`.
+- [x] **Linux/Testes**: `FakeFfmpeg` responde a `-hwaccels` sem log falso nem travar; 436 testes passando em Linux x64.
+- [x] **Rodízio na TV (0.56)**: administração em **Telas** liga a troca automática (10 s–5 min) na página `/tv` sem tela fixa; `/tv/<tela>` continua fixo. Endpoints `/api/admin/rodizio` e `/api/tv/rodizio`, persistido no cadastro e saneado no carregamento/restauração.
+- [x] **Proteção das gravações do PC pela página Gravações (0.56)**: botão **Proteger/Desproteger** grava/remove `.keep` dos arquivos do período pesquisado quando a origem é **Neste computador**, com a limpeza automática respeitando a marcação.
+- [x] **Credenciais do DVR fora do FFmpeg**: proxies RTSP locais (`RtspCountingProxy`/`RtspSpeedProxy`) autenticam por desafio Basic/Digest MD5/MD5-sess/SHA-256/SHA-256-sess e o FFmpeg recebe só a URL local sem usuário/senha em ao vivo, reprodução, exportação, teste de canais, gravação local e servidor (`LiveHub`); coberto em `MediaHardeningTests`.
+- [x] **Fila de avisos do servidor por canal**: Telegram e e-mail têm pendentes, recuo e contagem de falhas independentes; um canal quebrado não bloqueia o outro nem avisos novos, e o estado parcial sobrevive a reinício.
+- [x] **I/O fora da thread de UI**: `SaveOptions` agora é comando realmente assíncrono; teste de conexão lê a senha dentro do `Task.Run`; `DeviceDeleted`, telas salvas e segundo monitor gravam em segundo plano com fila e espera no fechamento.
+- [x] **Memória nativa**: `Nv12Image` e `FrameBitmap` implementam `IDisposable`, descartam `SKImage`/`WriteableBitmap` antigos em troca de resolução/fonte/reset e são liberados no encerramento de slots e reprodução.
+- [x] **Proxy reverso confiável**: teste cobre `DVR_NEXT_TRUST_PROXY=1` (IP encaminhado no limite de tentativas e cookie `Secure`), e sem a variável o comportamento não muda.
+- [x] **Aviso de servidor fora do ar no app**: ao cair ou voltar um equipamento do tipo Servidor DvrNext, o programa mostra o alerta na tela; DVR comum e desconexão manual não disparam.
+- [x] **Aviso prévio de disco no servidor**: Telegram/e-mail avisam quando o espaço livre chega a 5 GB do mínimo configurado, antes de a gravação parar.
+- [x] **Ícone do servidor na tela inicial do celular (0.56/Depois)**: `manifest.webmanifest`, ícones 180/192/512/maskable a partir do logo, service worker mínimo, CSP com `manifest-src`/`worker-src` e vínculo em `/admin` e `/tv`.
+- [x] **Completar falhas da gravação local a partir do DVR (0.56)**: página Gravar com campo de dias (0 desliga, limitado pela retenção) e botão **Completar agora**; consulta as gravações do DVR (Intelbras/Dahua por IP) e copia os trechos que faltam, respeitando agenda (contínua/agenda), qualidade HD/SD, retenção, tamanho máximo e espaço livre mínimo; cópia sem recodificar, sem normalizar proporção e em pedaços do tamanho do segmento; relógio do DVR corrigido pelo horário informado por ele; laço a cada 30 min (sem consultar o DVR quando a pasta local já cobre o período), adiamento de falhas por 24 h, nova tentativa manual e status na página. Testes em `RecordingBackfillTests`, `RecordingBackfillUiTests` e `RecordingTests`; fluxo real validado com FakeDvr (falha de 35 s → MP4 de ~1,6 MB com pasta e fim corretos) e cabeçalho compatível com gravação local. Também: corte local aceita MP4 comum e ignora `btrt`; FakeDvr responde a `global.getCurrentTime` e usa o vídeo principal no playback.
+- [ ] Validar o completar falhas em DVR real (Intelbras/Dahua): gravação em HD e SD, relógio do DVR atrasado/adiantado, falha de algumas horas, DVR desligado no meio, muitas câmeras/limite de conexões e retomada após reiniciar o programa. A cópia usa a reprodução RTSP em 1×, então falhas longas demoram o mesmo tempo; confirmar se o DVR real acelera ou limita essa reprodução.
+- [ ] Revalidar o pacote Windows após estas mudanças (o CI automático está desligado a pedido; sem gasto em Actions).
+
+## 6. Desempenho e gravação (medição local, 2026-12-27)
+
+Máquina: Linux x64, 2 vCPU (1,8 GHz), 7,6 GiB RAM, Intel UHD 610 (`/dev/dri/renderD128`), FFmpeg 9.1. A carga oscilou entre ~1 e ~2 durante as medições; os números abaixo são A/B repetidos, sem `perf`/`hyperfine` disponíveis.
+
+- [x] **Biblioteca de gravações (64.512 arquivos, 16 câmeras × 14 dias)**: `Scan` 288–508 ms (a frio ~1,15 s), `PlanCleanup` ~141–151 ms, `Delete` de 34.608 arquivos ~0,87–0,88 s. A limpeza não faz mais uma segunda varredura completa: o índice em memória é atualizado só com os arquivos apagados (~0,3–0,5 s a menos por limpeza).
+- [x] **Disco abaixo do mínimo**: varredura/limpeza imediata ao cruzar o limite e depois a cada `CleanupInterval` (5 min), em vez de a cada `SpaceCheckInterval` (1 min); o espaço livre continua sendo conferido a cada minuto e a gravação retoma assim que volta. Teste novo em `RecordingTests`.
+- [x] **Início da gravação**: sondagem RTSP 2 s/1 MB → 0,5 s/500 KB e progresso a cada 0,25 s com verificação a cada 250 ms. Em A/B limpo, primeiro andamento do FFmpeg: 3,53–3,73 s → 1,97–2,10 s; estado “Gravando” no FakeDvr: 1 canal 5,65 → 4,60 s, 4 canais 6,87 → 6,12 s (o restante é o próprio encoder do FakeDvr/FFmpeg).
+- [x] **Custo de gravação no FakeDvr**: 4 canais SD/HD, 12–15 s, CPU de bench+FFmpeg de gravação 10–22% de um núcleo (~5–11% da máquina de 2 vCPU; 100% = 1 núcleo), FakeDvr+encoders 12–26% (SD) e 26–47% (HD) de um núcleo, RSS do serviço de gravação+FFmpeg ~330 MB com 4 canais (~145 MB com 1); saída 4 SD 12 s ~1,0–1,4 MB e 4 HD 12 s ~1,9–2,8 MB. A gravação copia o fluxo, sem recodificar; o custo dominante é o DVR/encoder.
+- [x] **Abertura do app**: 64 `LiveTileView` criados na abertura custavam ~1,47 s; agora só os do layout em uso (4 no padrão) são criados, e os demais sob demanda ao trocar de layout (inclusive personalizado e segunda tela). Sob Xvfb, a janela ainda leva ~1,4–2,2 s para carregar o XAML e ~1 s para aparecer, e o renderer de teste usa software (`Desenho: processador`); a abertura completa medida ficou ~8–9 s até inicializar (o tempo total do processo, com Xvfb e o atraso de 900 ms da automação, ficou em ~12–13 s, com ruído de ~1–2 s entre execuções; a diferença direta medida foi a criação dos tiles, 64 vs. 4). Validar em Wayland/desktop real para separar o custo do Xvfb.
+- [x] **Aceleração**: opções sem driver forçado são testadas primeiro; se o VAAPI padrão inicia bem na placa, `i965`/`iHD` não são testados (nesta máquina, ~0,2–0,3 s e um FFmpeg a menos por abertura). Em Intel antiga, onde o padrão falha, os drivers forçados continuam sendo tentados.
+- [ ] Repetir estas medições em DVR real e em Wayland nativo (Xvfb usa desenho por software e o FakeDvr encoda o vídeo sintético, o que infla a abertura e o início da gravação); considerar reduzir o XAML da janela (~1,4–2,2 s) se a abertura real incomodar.
+
+## 7. Servidor — desempenho (medição local, 2026-12-27)
+
+O servidor usa o mesmo `DvrNext.Media` do app, então herda as otimizações de gravação: sondagem RTSP de 0,5 s, `-stats_period` de 0,25 s, limpeza sem segunda varredura e controle de varredura com disco baixo. O backfill não é exposto na interface do servidor; a compactação continua opt-in. A auditoria estática e as medições abaixo foram feitas com o servidor real + FakeDvr (2 vCPU, 1,8 GHz, 7,6 GiB) e uma biblioteca sintética de 23.040 arquivos (8 câmeras × 10 dias × 288/dia).
+
+- [x] **Linha do tempo e arquivos**: `RecordingLibrary.ScanDay`/`Days`/`Find` usam a pasta da câmera pelo sufixo `(dispositivo-canal)`, com queda para a leitura de todos os marcadores só quando a pasta foi renomeada; `Find` resolve um arquivo pelo horário exato sem varrer o dia; `SpansBetween` não varre o dia seguinte quando o fim é meia-noite. `ServerHost.RecordingFile` passou a usar `Find` (antes escaneava o dia inteiro a cada trecho de vídeo). Com aquecimento, `/api/admin/linha` caiu de ~26 ms para ~16 ms de mediana (~34 → ~19 ms de CPU por pedido), `/api/admin/arquivo` de ~4,8 ms para ~3,6 ms (~7,3 → ~5,0 ms de CPU) e `/api/admin/protegidos` de ~164 ms na primeira chamada para ~2,5 ms em cache de 5 s (invalidado ao proteger/desproteger).
+- [x] **Imagens ao vivo no rodízio**: `LiveImages` agora mantém o conversor por 3 s após a última tela sair, como o `LiveHub` já fazia com o vídeo; a troca de tela do rodízio não recria o FFmpeg de JPEG. O teste `Server_sends_pictures_only...` confirma que a conversão continua por um instante e depois para.
+- [x] **Polls do servidor**: `MotionLog.Read` não abre arquivo nem paga `FileNotFoundException` em dia sem movimento; `ServerUpdates.Read` usa opções estáticas e evita exceção quando `estado.json` não existe. `ServerUpdates.Read` e `MotionLog.Read` não mudam o formato público.
+- [x] **Medição do servidor (15 s de aquecimento, 15 s de janela)**: ocioso ~0,8% de um núcleo; 4 câmeras HD ao vivo ~9,0% de um núcleo (~4,5% da máquina de 2 vCPU), ~340 MB e 4 FFmpeg de cópia; gravação contínua de 4 HD ~4,0% de um núcleo e ~340 MB; gravação + 4 HD ao vivo compartilham a mesma conexão (4 FFmpeg em vez de 8) e ficam em ~4,9% de um núcleo; imagens em 4 câmeras ~11,4% de um núcleo, ~590 MB e 8 FFmpeg; análise de movimento em 4 câmeras ~8,5% de um núcleo, ~575 MB e 8 FFmpeg. O custo dos encoders do FakeDvr/FFmpeg fica fora desses números do servidor.
+- [ ] Validar no contêiner Proxmox com 1 GB de memória (especialmente imagens/movimento com 4+ câmeras, que ficaram em ~575–590 MB com os FFmpeg filhos) e em DVR real; considerar fundir as conversões de imagens/movimento ou usar a qualidade gravada quando o servidor gravar em SD, para reduzir conexões/processos.

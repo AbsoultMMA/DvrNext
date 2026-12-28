@@ -401,7 +401,7 @@ public partial class AppFlowTests
             vm.OptionRestore = false; vm.OptionGpu = false;
             vm.PanelWidth = 360;
             if (!OperatingSystem.IsWindows()) vm.OptionStartup = vm.StartupSupported;
-            vm.SaveOptionsCommand.Execute(null);
+            await vm.SaveOptionsCommand.ExecuteAsync(null);
             Assert.Equal("Ajustes salvos. As câmeras abertas serão lembradas ao fechar.", vm.OptionsMessage);
             using var store = DvrNextStore.Open(db);
             var saved = Preferences.Parse(store.GetSetting("preferences"));
@@ -445,7 +445,7 @@ public partial class AppFlowTests
             Assert.Equal("Nenhuma câmera ao vivo", vm.LiveSummary);
             Assert.True(vm.ShowStartCard); Assert.True(vm.ShowStatusBar);
             vm.GlobalQualityIndex = 2; // HD+
-            vm.SaveOptionsCommand.Execute(null);
+            await vm.SaveOptionsCommand.ExecuteAsync(null);
             using (var store = DvrNextStore.Open(db))
             {
                 var saved = Preferences.Parse(store.GetSetting("preferences"));
@@ -454,7 +454,7 @@ public partial class AppFlowTests
             }
             vm.GlobalQualityIndex = 3; // Auto
             vm.PanelWidth = 999;
-            vm.SaveOptionsCommand.Execute(null);
+            await vm.SaveOptionsCommand.ExecuteAsync(null);
             using (var store = DvrNextStore.Open(db))
             {
                 var saved = Preferences.Parse(store.GetSetting("preferences"));
@@ -519,7 +519,7 @@ public partial class AppFlowTests
             vm.SelectSlot(5);
             vm.PanelWidth = 120;
             vm.TogglePanelCommand.Execute(null);
-            vm.SaveOptionsCommand.Execute(null);
+            await vm.SaveOptionsCommand.ExecuteAsync(null);
             using (var store = DvrNextStore.Open(db))
             {
                 var saved = Preferences.Parse(store.GetSetting("preferences"));
@@ -531,7 +531,7 @@ public partial class AppFlowTests
                 store.SetSetting("preferences", saved.Serialize());
             }
             vm.PanelWidth = 999;
-            vm.SaveOptionsCommand.Execute(null);
+            await vm.SaveOptionsCommand.ExecuteAsync(null);
         }
         await using (var restored = NewVm(db, skipRestore: false))
         {
@@ -556,7 +556,7 @@ public partial class AppFlowTests
             Assert.Equal("system", vm.EffectiveTheme);
             Assert.Equal(["Sistema", "Claro", "Escuro"], vm.ThemeOptions);
             vm.OptionThemeIndex = 2;
-            vm.SaveOptionsCommand.Execute(null);
+            await vm.SaveOptionsCommand.ExecuteAsync(null);
             using (var store = DvrNextStore.Open(db))
                 Assert.Equal("dark", Preferences.Parse(store.GetSetting("preferences")).Theme);
             Assert.Equal("dark", vm.EffectiveTheme);
@@ -569,7 +569,7 @@ public partial class AppFlowTests
             Assert.Equal(2, vm.OptionThemeIndex);
             Assert.Equal("dark", vm.EffectiveTheme);
             vm.OptionThemeIndex = 1;
-            vm.SaveOptionsCommand.Execute(null);
+            await vm.SaveOptionsCommand.ExecuteAsync(null);
             Assert.Equal("light", vm.EffectiveTheme);
         }
         var options = new AppOptions(db, false, null, true, Theme: "dark");
@@ -578,7 +578,7 @@ public partial class AppFlowTests
         Assert.Equal(1, overridden.OptionThemeIndex);
         Assert.Equal("dark", overridden.EffectiveTheme);
         overridden.OptionThemeIndex = 2;
-        overridden.SaveOptionsCommand.Execute(null);
+        await overridden.SaveOptionsCommand.ExecuteAsync(null);
         Assert.Equal("dark", overridden.EffectiveTheme);
         using (var store = DvrNextStore.Open(db))
             Assert.Equal("dark", Preferences.Parse(store.GetSetting("preferences")).Theme);
@@ -599,7 +599,7 @@ public partial class AppFlowTests
             Assert.True(slot.ShowCameraTitle);
             vm.OptionShowCameraName = false;
             Assert.True(slot.ShowCameraTitle); // nada muda até salvar
-            vm.SaveOptionsCommand.Execute(null);
+            await vm.SaveOptionsCommand.ExecuteAsync(null);
             Assert.False(slot.ShowCameraTitle);
             Assert.All(vm.Slots, s => Assert.False(s.ShowCameraName));
             using (var store = DvrNextStore.Open(db))
@@ -658,7 +658,7 @@ public partial class AppFlowTests
         vm.OptionPreventSleep = false;
         vm.ShowViewCommand.Execute(null);
         Assert.True(vm.IsPhotoMessageVisible); Assert.Equal("Salvar agora", vm.ToastActionText);
-        vm.RunToastActionCommand.Execute(null);
+        await vm.RunToastActionCommand.ExecuteAsync(null);
         Assert.False(vm.HasUnsavedOptions); Assert.Equal("Ajustes salvos.", vm.PhotoMessage); Assert.Equal("", vm.ToastActionText);
         using var store = DvrNextStore.Open(db);
         Assert.False(Preferences.Parse(store.GetSetting("preferences")).PreventSleep);
@@ -713,21 +713,21 @@ public partial class AppFlowTests
         await using (var vm = await LoadedVmAsync(db))
         {
             var device = vm.Devices[0].Device;
-            vm.SaveCurrentViewCommand.Execute(null);
+            await vm.SaveCurrentViewCommand.ExecuteAsync(null);
             Assert.Equal("Digite um nome para a tela.", vm.ViewsMessage);
             vm.NewViewName = "Caixas";
-            vm.SaveCurrentViewCommand.Execute(null);
+            await vm.SaveCurrentViewCommand.ExecuteAsync(null);
             Assert.Equal("Abra pelo menos uma câmera antes de salvar.", vm.ViewsMessage);
             for (ushort i = 0; i < 4; i++) vm.AssignSlot(device, i, i);
             vm.ChooseLayoutCommand.Execute(0);
-            vm.SaveCurrentViewCommand.Execute(null);
+            await vm.SaveCurrentViewCommand.ExecuteAsync(null);
             Assert.Equal("1 câmera", Assert.Single(vm.SavedViews).Detail);
             vm.ChooseLayoutCommand.Execute(1);
-            vm.NewViewName = "Todas"; vm.SaveCurrentViewCommand.Execute(null);
-            vm.NewViewName = "todas"; vm.SaveCurrentViewCommand.Execute(null); // mesmo nome atualiza
+            vm.NewViewName = "Todas"; await vm.SaveCurrentViewCommand.ExecuteAsync(null);
+            vm.NewViewName = "todas"; await vm.SaveCurrentViewCommand.ExecuteAsync(null); // mesmo nome atualiza
             Assert.Equal(["Caixas", "Todas"], vm.SavedViews.Select(v => v.Name));
             // As opções gerais não podem apagar as telas.
-            vm.SaveOptionsCommand.Execute(null);
+            await vm.SaveOptionsCommand.ExecuteAsync(null);
             vm.Shutdown();
         }
         await using var again = await LoadedVmAsync(db);
@@ -740,9 +740,9 @@ public partial class AppFlowTests
         again.SavedViews[0].OpenCommand.Execute(null);
         Assert.Equal(1, again.LayoutSize);
         Assert.Equal(1, again.Slots.Count(s => s.IsAssigned));
-        again.SavedViews[0].DeleteCommand.Execute(null);
+        await again.SavedViews[0].DeleteCommand.ExecuteAsync(null);
         Assert.Equal(2, again.SavedViews.Count); // o primeiro clique só pergunta
-        again.SavedViews[0].DeleteCommand.Execute(null);
+        await again.SavedViews[0].DeleteCommand.ExecuteAsync(null);
         Assert.Equal("Todas", Assert.Single(again.SavedViews).Name);
     }
 
@@ -771,7 +771,7 @@ public partial class AppFlowTests
         vm.ShowViewCommand.Execute(null); Assert.False(vm.IsRotationPaused);
 
         // Ao salvar durante o rodízio, fica guardada a tela da pessoa.
-        vm.SaveOptionsCommand.Execute(null);
+        await vm.SaveOptionsCommand.ExecuteAsync(null);
         using (var store = DvrNextStore.Open(db))
             Assert.Equal(mine, Preferences.Parse(store.GetSetting("preferences")).View.Slots.Take(4).Select(s => s!.Channel));
 
@@ -928,9 +928,9 @@ public partial class AppFlowTests
             vm.TileExpanded = false;
             vm.Slots[2].Zoom = 2;
             Assert.Equal(LiveTarget.Full, vm.Slots[2].Target);
-            vm.OptionLiteModeIndex = 2; vm.SaveOptionsCommand.Execute(null);
+            vm.OptionLiteModeIndex = 2; await vm.SaveOptionsCommand.ExecuteAsync(null);
             Assert.Equal(0, vm.LiteLevel); Assert.Equal(new LiveTarget(640, 360), vm.Slots[0].Target);
-            vm.OptionLiteModeIndex = 1; vm.SaveOptionsCommand.Execute(null);
+            vm.OptionLiteModeIndex = 1; await vm.SaveOptionsCommand.ExecuteAsync(null);
             Assert.Equal(1, vm.LiteLevel);
             vm.Shutdown();
         }
@@ -1021,7 +1021,7 @@ public partial class AppFlowTests
         await using var vm = await LoadedVmAsync(TempDb());
         Assert.Equal(40, vm.DrawInterval.TotalMilliseconds);
         vm.OptionLiteModeIndex = 1;
-        vm.SaveOptionsCommand.Execute(null);
+        await vm.SaveOptionsCommand.ExecuteAsync(null);
         Assert.Equal(80, vm.DrawInterval.TotalMilliseconds);
         vm.TileExpanded = true;
         Assert.Equal(40, vm.DrawInterval.TotalMilliseconds);
@@ -1418,7 +1418,7 @@ public partial class AppFlowTests
             original.ChooseLayoutCommand.Execute(0);
             await PumpUntilAsync(() => hiddenOriginal.All(pid => !IsProcessAlive(pid)), 8000, "As câmeras ocultas deveriam parar de decodificar.");
             original.OptionRestore = true;
-            original.SaveOptionsCommand.Execute(null);
+            await original.SaveOptionsCommand.ExecuteAsync(null);
             using (var store = DvrNextStore.Open(db))
             {
                 var saved = Preferences.Parse(store.GetSetting("preferences"));
@@ -1648,7 +1648,7 @@ public partial class AppFlowTests
             Assert.True(vm.IsPhotoMessageVisible);
             Assert.False(vm.IsPhotoMessageError);
             Assert.Equal("Abrir pasta", vm.ToastActionText);
-            vm.RunToastActionCommand.Execute(null);
+            await vm.RunToastActionCommand.ExecuteAsync(null);
             Assert.Equal(folder, Assert.Single(picker.OpenedFolders));
             Assert.False(vm.IsPhotoMessageVisible);
             writer.Failure = new IOException("Disco cheio.");
@@ -1708,7 +1708,7 @@ public partial class AppFlowTests
 
             vm.SetSlotQuality(0, QualityMode.Sd);
             await PumpUntilAsync(() => vm.Slots[0].IsPlaying && vm.Slots[0].QualityLabel == "SD", 20000, "O tile 0 deveria voltar ao perfil SD.");
-            vm.SaveOptionsCommand.Execute(null);
+            await vm.SaveOptionsCommand.ExecuteAsync(null);
             using (var store = DvrNextStore.Open(db))
             {
                 var saved = Preferences.Parse(store.GetSetting("preferences"));
@@ -2602,7 +2602,7 @@ public partial class AppFlowTests
             await vm.InitializeAsync();
             Assert.True(vm.OptionPreventSleep); Assert.False(vm.OptionAutoReopen);
             vm.OptionAutoReopen = true; vm.OptionPreventSleep = false;
-            vm.SaveOptionsCommand.Execute(null);
+            await vm.SaveOptionsCommand.ExecuteAsync(null);
             using var store = DvrNextStore.Open(db);
             var saved = Preferences.Parse(store.GetSetting("preferences"));
             Assert.True(saved.AutoReopen); Assert.False(saved.PreventSleep);
@@ -2674,10 +2674,10 @@ public partial class AppFlowTests
         vm.ToggleTvModeCommand.Execute(null);
         await WaitLastSleepAsync(sleep, true, false);
         vm.OptionPreventSleep = false;
-        vm.SaveOptionsCommand.Execute(null);
+        await vm.SaveOptionsCommand.ExecuteAsync(null);
         await WaitLastSleepAsync(sleep, false, false);
         vm.OptionPreventSleep = true;
-        vm.SaveOptionsCommand.Execute(null);
+        await vm.SaveOptionsCommand.ExecuteAsync(null);
         await WaitLastSleepAsync(sleep, true, false);
         vm.StopAllSlotsCommand.Execute(null);
         await WaitLastSleepAsync(sleep, false, false);

@@ -18,6 +18,8 @@ public sealed class RtspCountingProxy : IVideoRelay
     private readonly string _upstreamHost;
     private readonly int _upstreamPort;
     private readonly string _localBase;
+    private readonly string _upstreamBase;
+    private readonly RtspCredentials? _credentials;
     private readonly Regex _authorityRewrite;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _acceptLoop;
@@ -32,14 +34,17 @@ public sealed class RtspCountingProxy : IVideoRelay
     public string Url { get; }
     public int Port { get; }
 
-    private RtspCountingProxy(TcpListener listener, Uri uri, string userInfo, string hostOnly, string pathAndQuery)
+    private RtspCountingProxy(TcpListener listener, Uri uri, RtspCredentials? credentials, string hostPort, string hostOnly, string pathAndQuery)
     {
         _listener = listener;
         _upstreamHost = uri.Host.Trim('[', ']');
         _upstreamPort = uri.Port > 0 ? uri.Port : 554;
+        _credentials = credentials;
         Port = ((IPEndPoint)listener.LocalEndpoint).Port;
         _localBase = $"rtsp://127.0.0.1:{Port}";
-        Url = $"rtsp://{userInfo}127.0.0.1:{Port}{pathAndQuery}";
+        _upstreamBase = $"rtsp://{hostPort}";
+        // O FFmpeg recebe só o endereço local, sem credenciais; o proxy responde ao desafio do DVR.
+        Url = $"{_localBase}{pathAndQuery}";
         _authorityRewrite = new Regex(@"rtsp://" + Regex.Escape(hostOnly) + @"(?::\d+)?(?=[/\s;?]|$)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         _sampleTimestamp = Stopwatch.GetTimestamp();
@@ -53,11 +58,13 @@ public sealed class RtspCountingProxy : IVideoRelay
         var scheme = upstreamUrl.IndexOf("://", StringComparison.Ordinal);
         if (scheme < 0) throw new ArgumentException("URL RTSP inválida.", nameof(upstreamUrl));
         var authorityStart = scheme + 3;
-        var pathStart = upstreamUrl.IndexOf('/', authorityStart);
-        var authorityEnd = pathStart < 0 ? upstreamUrl.Length : pathStart;
+        // A autoridade termina no primeiro '/', '?' ou '#'; URL sem caminho mas com query (rtsp://host?channel=1)
+        // precisa manter a query e ainda reconhecer o host para a reescrita.
+        var authorityEnd = upstreamUrl.IndexOfAny(['/', '?', '#'], authorityStart);
+        if (authorityEnd < 0) authorityEnd = upstreamUrl.Length;
         var authority = upstreamUrl[authorityStart..authorityEnd];
         var at = authority.LastIndexOf('@');
-        var userInfo = at >= 0 ? authority[..(at + 1)] : "";
+        var rawUserInfo = at > 0 ? authority[..at] : null;
         var hostPort = at >= 0 ? authority[(at + 1)..] : authority;
         var hostOnly = hostPort;
         if (hostOnly.StartsWith('['))
@@ -70,10 +77,10 @@ public sealed class RtspCountingProxy : IVideoRelay
             var colon = hostOnly.LastIndexOf(':');
             if (colon > 0) hostOnly = hostOnly[..colon];
         }
-        var pathAndQuery = pathStart < 0 ? "" : upstreamUrl[pathStart..];
+        var pathAndQuery = upstreamUrl[authorityEnd..];
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        return new RtspCountingProxy(listener, uri, userInfo, hostOnly, pathAndQuery);
+        return new RtspCountingProxy(listener, uri, RtspCredentials.FromUserInfo(rawUserInfo), hostPort, hostOnly, pathAndQuery);
     }
 
     /// <summary>Calcula o bitrate recebido desde a última amostra (kbps).</summary>
@@ -128,8 +135,10 @@ public sealed class RtspCountingProxy : IVideoRelay
                 var clientStream = client.GetStream();
                 var upstreamStream = upstream.GetStream();
                 var playing = new int[1];
-                var up = PumpClientAsync(clientStream, upstreamStream, linked.Token, playing);
-                var down = PumpServerAsync(upstreamStream, clientStream, linked.Token, playing);
+                var auth = new RtspAuthSession(_credentials);
+                using var upstreamGate = new SemaphoreSlim(1, 1);
+                var up = PumpClientAsync(clientStream, upstreamStream, linked.Token, playing, auth, upstreamGate);
+                var down = PumpServerAsync(upstreamStream, clientStream, linked.Token, playing, auth, upstreamGate);
                 _ = await Task.WhenAny(up, down).ConfigureAwait(false);
                 linked.Cancel();
                 try { await Task.WhenAll(up, down).ConfigureAwait(false); } catch { }
@@ -141,35 +150,94 @@ public sealed class RtspCountingProxy : IVideoRelay
         }
     }
 
-    private static async Task PumpClientAsync(Stream client, Stream server, CancellationToken ct, int[] playing)
+    private async Task PumpClientAsync(Stream client, Stream server, CancellationToken ct, int[] playing, RtspAuthSession auth, SemaphoreSlim upstreamGate)
     {
-        var buffer = new byte[16 * 1024];
-        var pattern = "PLAY "u8.ToArray();
-        var match = 0;
+        var first = new byte[1];
+        var one = new byte[1];
         while (true)
         {
             int read;
-            try { read = await client.ReadAsync(buffer, ct).ConfigureAwait(false); }
+            try { read = await client.ReadAsync(first, ct).ConfigureAwait(false); }
             catch { break; }
-            if (read <= 0) break;
-            if (playing[0] == 0)
+            if (read == 0) break;
+            if (first[0] == (byte)'$')
             {
-                for (var i = 0; i < read; i++)
+                // RTCP intercalado vindo do FFmpeg: repassa como está.
+                try
                 {
-                    if (buffer[i] == pattern[match])
-                    {
-                        match++;
-                        if (match == pattern.Length) { Volatile.Write(ref playing[0], 1); match = 0; break; }
-                    }
-                    else match = buffer[i] == pattern[0] ? 1 : 0;
+                    var rtpHead = new byte[3];
+                    if (!await RtspProxyProtocol.TryReadExactlyAsync(client, rtpHead, ct).ConfigureAwait(false)) break;
+                    var length = (rtpHead[1] << 8) | rtpHead[2];
+                    var body = new byte[length];
+                    if (length > 0 && !await RtspProxyProtocol.TryReadExactlyAsync(client, body, ct).ConfigureAwait(false)) break;
+                    await server.WriteAsync(first, ct).ConfigureAwait(false);
+                    await server.WriteAsync(rtpHead, ct).ConfigureAwait(false);
+                    if (body.Length > 0) await server.WriteAsync(body, ct).ConfigureAwait(false);
+                }
+                catch { break; }
+                continue;
+            }
+            // Requisição RTSP completa: cabeçalho até a linha em branco e corpo conforme Content-Length.
+            using var header = new MemoryStream(256);
+            header.WriteByte(first[0]);
+            var complete = false;
+            try
+            {
+                while (!complete)
+                {
+                    if (header.Length >= 65536) throw new IOException("Cabeçalho RTSP muito grande.");
+                    if (await client.ReadAsync(one, ct).ConfigureAwait(false) == 0) break;
+                    header.WriteByte(one[0]);
+                    complete = RtspProxyProtocol.EndsWithHeaderTerminator(header.GetBuffer(), (int)header.Length);
                 }
             }
-            try { await server.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false); }
+            catch { break; }
+            if (!complete) break;
+            var headerText = Encoding.UTF8.GetString(header.GetBuffer(), 0, (int)header.Length);
+            var bodyLength = RtspProxyProtocol.ContentLength(headerText);
+            if (bodyLength is < 0 or > 1048576) break;
+            var requestBody = bodyLength > 0 ? new byte[bodyLength] : [];
+            if (bodyLength > 0)
+            {
+                try
+                {
+                    if (!await RtspProxyProtocol.TryReadExactlyAsync(client, requestBody, ct).ConfigureAwait(false)) break;
+                }
+                catch { break; }
+            }
+            var isPlay = headerText.StartsWith("PLAY ", StringComparison.OrdinalIgnoreCase);
+            headerText = RewriteRequestTarget(headerText);
+            if (isPlay) Volatile.Write(ref playing[0], 1);
+            auth.Track(headerText, requestBody);
+            try
+            {
+                await upstreamGate.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    await server.WriteAsync(Encoding.UTF8.GetBytes(headerText), ct).ConfigureAwait(false);
+                    if (requestBody.Length > 0) await server.WriteAsync(requestBody, ct).ConfigureAwait(false);
+                }
+                finally { upstreamGate.Release(); }
+            }
             catch { break; }
         }
     }
 
-    private async Task PumpServerAsync(Stream server, Stream client, CancellationToken ct, int[] playing)
+    /// <summary>Troca a URI local da requisição pela do DVR (sem credenciais) antes de encaminhar.</summary>
+    private string RewriteRequestTarget(string headerText)
+    {
+        var lineEnd = headerText.IndexOf("\r\n", StringComparison.Ordinal);
+        if (lineEnd <= 0) return headerText;
+        var line = headerText[..lineEnd];
+        var space = line.IndexOf(' ');
+        if (space < 0) return headerText;
+        var start = space + 1;
+        while (start < line.Length && line[start] == ' ') start++;
+        if (start >= line.Length || !line.AsSpan(start).StartsWith(_localBase, StringComparison.OrdinalIgnoreCase)) return headerText;
+        return line[..start] + _upstreamBase + line[(start + _localBase.Length)..] + headerText[lineEnd..];
+    }
+
+    private async Task PumpServerAsync(Stream server, Stream client, CancellationToken ct, int[] playing, RtspAuthSession auth, SemaphoreSlim upstreamGate)
     {
         // Junta tudo o que já chegou e envia de uma vez, logo antes de esperar mais dados. Enviar pacote por pacote
         // acordava o FFmpeg centenas de vezes por segundo em cada câmera.
@@ -213,10 +281,26 @@ public sealed class RtspCountingProxy : IVideoRelay
             catch { break; }
             if (headerBytes.Length == 0) break;
             var headerText = Encoding.ASCII.GetString(headerBytes);
-            var bodyLength = ParseContentLength(headerText);
+            var bodyLength = RtspProxyProtocol.ContentLength(headerText);
             if (bodyLength is < 0 or > 1048576) break;
             var body = bodyLength > 0 ? await reader.ReadBytesAsync(bodyLength, ct).ConfigureAwait(false) : [];
             if (body is null) break;
+            if (RtspProxyProtocol.StatusCode(headerText) == 401 && auth.TryAuthorize(headerText) is { } retry)
+            {
+                // Responde ao desafio com a mesma requisição (CSeq/URI/corpo preservados) e descarta o 401.
+                try
+                {
+                    await upstreamGate.WaitAsync(ct).ConfigureAwait(false);
+                    try
+                    {
+                        await server.WriteAsync(retry.Header, ct).ConfigureAwait(false);
+                        if (retry.Body.Length > 0) await server.WriteAsync(retry.Body, ct).ConfigureAwait(false);
+                    }
+                    finally { upstreamGate.Release(); }
+                }
+                catch { break; }
+                continue;
+            }
             var newHeader = _authorityRewrite.Replace(headerText, _localBase);
             var bodyText = body.Length > 0 ? Encoding.UTF8.GetString(body) : "";
             var newBodyText = bodyText.Length > 0 ? _authorityRewrite.Replace(bodyText, _localBase) : bodyText;
@@ -229,6 +313,7 @@ public sealed class RtspCountingProxy : IVideoRelay
                 if (newBody.Length > 0) await output.WriteAsync(newBody, ct).ConfigureAwait(false);
             }
             catch { break; }
+            auth.Forget(headerText);
             if (playing[0] != 0) Count(headerBytes.Length + body.Length, playing);
         }
     }
@@ -236,18 +321,6 @@ public sealed class RtspCountingProxy : IVideoRelay
     private void Count(int bytes, int[] playing)
     {
         if (playing[0] != 0) Interlocked.Add(ref _totalBytes, bytes);
-    }
-
-    private static int ParseContentLength(string header)
-    {
-        foreach (var line in header.Split("\r\n"))
-        {
-            var colon = line.IndexOf(':');
-            if (colon <= 0) continue;
-            if (!line[..colon].Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase)) continue;
-            return int.TryParse(line[(colon + 1)..].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var length) ? length : -1;
-        }
-        return 0;
     }
 
     public async ValueTask DisposeAsync()

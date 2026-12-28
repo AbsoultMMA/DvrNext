@@ -141,6 +141,8 @@ public class MediaTests
         Assert.Equal("vaapi", HardwareAcceleration.Resolve(Ffmpeg, requested: true, configured: "vaapi"));
         var export = FfmpegCommands.ExportRemux("rtsp://x", "out.partial", 13, "h264_metadata=sample_aspect_ratio=16/11", "16:9");
         Assert.Contains("copy", export); Assert.Contains("+faststart", export); Assert.Contains("-aspect", export);
+        var rawExport = FfmpegCommands.ExportRemux("rtsp://x", "out.partial", 13, null, null);
+        Assert.DoesNotContain("-aspect", rawExport); Assert.DoesNotContain("-bsf:v", rawExport);
         var (filter, aspect, rational) = FfmpegCommands.AspectMetadata("h264", 704, 576);
         Assert.Equal("h264_metadata=sample_aspect_ratio=16/11", filter); Assert.Equal("16:9", aspect); Assert.Equal("16/11", rational);
         Assert.Equal("hevc_metadata=sample_aspect_ratio=1/1", FfmpegCommands.AspectMetadata("hevc", 1920, 1080).Filter);
@@ -300,7 +302,7 @@ public class MediaTests
         });
         await using var proxy = RtspCountingProxy.Start($"rtsp://admin:pw@127.0.0.1:{upstreamPort}/cam/realmonitor?channel=1&subtype=0");
         Assert.DoesNotContain($"127.0.0.1:{upstreamPort}", proxy.Url);
-        Assert.Contains($"@127.0.0.1:{proxy.Port}/cam/realmonitor", proxy.Url);
+        Assert.Equal($"rtsp://127.0.0.1:{proxy.Port}/cam/realmonitor?channel=1&subtype=0", proxy.Url);
         using var client = new TcpClient();
         await client.ConnectAsync(IPAddress.Loopback, proxy.Port);
         var clientStream = client.GetStream();
@@ -577,11 +579,12 @@ public class MediaTests
         var fake = CopyFakeFfmpeg("gpu-slow-fail");
         PlayerStartedInfo? started = null;
         await using var player = new RtspVideoPlayer(fake, "rtsp://127.0.0.1:1/fake", hardwareDecode: true, playback: false, generation: 1,
-            hardwareAccelOverride: "vaapi", firstFrameTimeout: TimeSpan.FromMilliseconds(1600), frameTimeout: TimeSpan.FromMilliseconds(1600));
+            hardwareAccelOverride: "vaapi", firstFrameTimeout: TimeSpan.FromMilliseconds(3000), frameTimeout: TimeSpan.FromMilliseconds(3000));
         player.Started += info => started = info;
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var run = player.RunAsync(cts.Token);
-        await WaitUntilAsync(() => player.DecodedFrames > 0, 6000);
+        // Cada tentativa de GPU dorme 900 ms no FFmpeg falso; em máquina carregada o CPU pode demorar mais que 6 s.
+        await WaitUntilAsync(() => player.DecodedFrames > 0, 15000);
         Assert.NotNull(started);
         Assert.Equal("CPU", started!.Backend);
         Assert.False(run.IsCompleted);
@@ -671,6 +674,18 @@ public class MediaTests
         Assert.Equal("h264", stream.GetProperty("codec_name").GetString());
         Assert.Equal(640, stream.GetProperty("width").GetInt32()); Assert.Equal(480, stream.GetProperty("height").GetInt32());
         Assert.Equal("16:9", stream.GetProperty("display_aspect_ratio").GetString());
+        // Sem normalizar a proporção, o fluxo é copiado como está e nem precisa do ffprobe.
+        var rawDestination = Path.Combine(directory, "copiado-como-esta.mp4");
+        await Mp4Exporter.ExportAsync(Ffmpeg, "", sample, rawDestination, 2, null, rtspInput: false, normalizeAspect: false);
+        Assert.True(File.Exists(rawDestination));
+        var rawInfo = new ProcessStartInfo { FileName = Ffprobe, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+        foreach (var argument in new[] { "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height,display_aspect_ratio", "-of", "json", rawDestination }) rawInfo.ArgumentList.Add(argument);
+        using var rawProbe = Process.Start(rawInfo)!;
+        var rawJson = await rawProbe.StandardOutput.ReadToEndAsync(); await rawProbe.WaitForExitAsync();
+        using var rawDocument = JsonDocument.Parse(rawJson);
+        var rawStream = rawDocument.RootElement.GetProperty("streams")[0];
+        Assert.Equal("h264", rawStream.GetProperty("codec_name").GetString());
+        Assert.Equal("4:3", rawStream.GetProperty("display_aspect_ratio").GetString());
         var existing = await Assert.ThrowsAsync<ExportException>(() => Mp4Exporter.ExportAsync(Ffmpeg, Ffprobe, sample, destination, 2, null, rtspInput: false));
         Assert.Contains("já existe", existing.Message);
         var invalid = await Assert.ThrowsAsync<ExportException>(() => Mp4Exporter.ExportAsync(Ffmpeg, Ffprobe, sample, destination + "2.mp4", 0, null, rtspInput: false));

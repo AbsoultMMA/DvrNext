@@ -271,10 +271,10 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                         if (detail.Length > 0) message = detail;
                         if (refused)
                         {
-                            PostIfCurrent(cts, () => { IsPlaying = false; Bitmap = null; ConnectionState = LiveSlotConnectionState.NoSignal; Status = message; LogSignalState(); });
+                            PostIfCurrent(cts, () => { IsPlaying = false; ClearPicture(); ConnectionState = LiveSlotConnectionState.NoSignal; Status = message; LogSignalState(); });
                             return;
                         }
-                        PostIfCurrent(cts, () => { IsPlaying = false; Bitmap = null; ConnectionState = LiveSlotConnectionState.NoSignal; Status = $"Sem sinal: {message}"; LogSignalState(); });
+                        PostIfCurrent(cts, () => { IsPlaying = false; ClearPicture(); ConnectionState = LiveSlotConnectionState.NoSignal; Status = $"Sem sinal: {message}"; LogSignalState(); });
                         _context.Manager.Connect(device);
                         var failures = Interlocked.Increment(ref _failures);
                         await WaitForCommonRetryAsync(failures, policy, ct).ConfigureAwait(false);
@@ -348,6 +348,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                         await UiDispatch.InvokeAsync(() =>
                         {
                             if (!ReferenceEquals(_cts, cts)) return;
+                            Bitmap = null;
                             _currentFrames = frames; _picture.Reset();
                             _proxy = session.Proxy;
                         });
@@ -413,13 +414,13 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                                 // O prazo para voltar ao HD conta daqui: num PC lento, a própria tentativa poderia gastá-lo sem o SD abrir.
                                 lastMainAttempt = Stopwatch.GetTimestamp();
                                 LogFailure("vp|" + ex.Kind + "|" + ex.Message, ex.Message, ex);
-                                PostIfCurrent(cts, () => { IsPlaying = false; Bitmap = null; ConnectionState = LiveSlotConnectionState.NoSignal; Status = "HD indisponível; abrindo SD."; LogSignalState(); });
+                                PostIfCurrent(cts, () => { IsPlaying = false; ClearPicture(); ConnectionState = LiveSlotConnectionState.NoSignal; Status = "HD indisponível; abrindo SD."; LogSignalState(); });
                                 continue;
                             }
                             if (ct.IsCancellationRequested) break;
                             var failures = Interlocked.Increment(ref _failures);
                             LogFailure("ended", "O stream de vídeo foi encerrado.");
-                            PostIfCurrent(cts, () => { IsPlaying = false; Bitmap = null; ConnectionState = LiveSlotConnectionState.NoSignal; Status = "Sem sinal · reconectando: O stream de vídeo foi encerrado."; LogSignalState(); });
+                            PostIfCurrent(cts, () => { IsPlaying = false; ClearPicture(); ConnectionState = LiveSlotConnectionState.NoSignal; Status = "Sem sinal · reconectando: O stream de vídeo foi encerrado."; LogSignalState(); });
                             await WaitForCommonRetryAsync(failures, policy, ct).ConfigureAwait(false);
                         }
                         finally
@@ -437,7 +438,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                     LogFailure("vp|" + ex.Kind + "|" + ex.Message, ex.Message, ex);
                     if (ex.Kind == VideoFailureKind.Authentication)
                     {
-                        PostIfCurrent(cts, () => { IsPlaying = false; Bitmap = null; ConnectionState = LiveSlotConnectionState.NoSignal; Status = ex.Message; LogSignalState(); });
+                        PostIfCurrent(cts, () => { IsPlaying = false; ClearPicture(); ConnectionState = LiveSlotConnectionState.NoSignal; Status = ex.Message; LogSignalState(); });
                         return;
                     }
                     if (ex.SlowRetry)
@@ -447,7 +448,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                         continue;
                     }
                     var failures = Interlocked.Increment(ref _failures);
-                    PostIfCurrent(cts, () => { IsPlaying = false; Bitmap = null; ConnectionState = LiveSlotConnectionState.NoSignal; Status = $"Sem sinal · reconectando: {ex.Message}"; LogSignalState(); });
+                    PostIfCurrent(cts, () => { IsPlaying = false; ClearPicture(); ConnectionState = LiveSlotConnectionState.NoSignal; Status = $"Sem sinal · reconectando: {ex.Message}"; LogSignalState(); });
                     await WaitForCommonRetryAsync(failures, policy, ct).ConfigureAwait(false);
                     continue;
                 }
@@ -534,7 +535,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
     private bool StillRegistered(Device device, ushort channel, CancellationTokenSource cts)
     {
         if (_context.IsRegistered is null || _context.IsRegistered(device.Id, channel)) return true;
-        PostIfCurrent(cts, () => { IsPlaying = false; Bitmap = null; ConnectionState = LiveSlotConnectionState.NoSignal; Status = "Canal removido do cadastro."; LogSignalState(); });
+        PostIfCurrent(cts, () => { IsPlaying = false; ClearPicture(); ConnectionState = LiveSlotConnectionState.NoSignal; Status = "Canal removido do cadastro."; LogSignalState(); });
         return false;
     }
 
@@ -597,7 +598,7 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
         Interlocked.Increment(ref _failures);
         var baseDelay = policy.SlowRetryDelay(slowFailures);
         var minutes = Math.Max(1, (int)Math.Round(baseDelay.TotalMinutes, MidpointRounding.AwayFromZero));
-        PostIfCurrent(cts, () => { IsPlaying = false; Bitmap = null; ConnectionState = LiveSlotConnectionState.NoSignal; Status = $"{reason} Nova tentativa em {minutes} min."; LogSignalState(); });
+        PostIfCurrent(cts, () => { IsPlaying = false; ClearPicture(); ConnectionState = LiveSlotConnectionState.NoSignal; Status = $"{reason} Nova tentativa em {minutes} min."; LogSignalState(); });
         await Task.Delay(policy.AddJitter(baseDelay), ct).ConfigureAwait(false);
     }
 
@@ -677,5 +678,20 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
     }
 
     private volatile bool _disposed;
-    public void Dispose() { _disposed = true; CancelInternal(); }
+    public void Dispose()
+    {
+        _disposed = true;
+        CancelInternal();
+        Bitmap = null;
+        _currentFrames = null;
+        _picture.Dispose();
+    }
+
+    /// <summary>Solta a imagem exibida e o buffer antigo; chamar na thread da interface.</summary>
+    private void ClearPicture()
+    {
+        Bitmap = null;
+        _currentFrames = null;
+        _picture.Reset();
+    }
 }

@@ -1,9 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # Execução automática desligada para não gastar minutos do GitHub Actions; use o botão "Run workflow" quando precisar.
   workflow_dispatch:
 
 jobs:

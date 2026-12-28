@@ -24,6 +24,8 @@ public sealed class RecordingSettings
     [JsonPropertyName("compact_after_days")] public int CompactAfterDays { get; set; }
     /// <summary>Procurar movimento no próprio arquivo quando o DVR não informar. Pesa no processador.</summary>
     [JsonPropertyName("compact_analyze")] public bool CompactAnalyze { get; set; } = true;
+    /// <summary>Completar do DVR os trechos que faltam na gravação local dos últimos N dias; 0 desliga.</summary>
+    [JsonPropertyName("backfill_days")] public int BackfillDays { get; set; }
     [JsonPropertyName("keep_in_tray")] public bool KeepInTray { get; set; } = true;
     [JsonPropertyName("cameras")] public List<RecordingCamera> Cameras { get; set; } = [];
 
@@ -44,6 +46,7 @@ public sealed class RecordingSettings
         SegmentMinutes = Math.Clamp(SegmentMinutes, 1, 60);
         RetentionDays = Math.Clamp(RetentionDays, 0, 3650);
         CompactAfterDays = Math.Clamp(CompactAfterDays, 0, 3650);
+        BackfillDays = Math.Clamp(BackfillDays, 0, 365);
         MaxGb = Math.Clamp(MaxGb, 0, 1_000_000);
         MinFreeGb = Math.Clamp(MinFreeGb, MinimumFreeGbFloor, 1_000_000);
         Cameras = (Cameras ?? []).Where(c => c is not null).GroupBy(c => (c.Device, c.Channel)).Select(g => g.Last()).ToList();

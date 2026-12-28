@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -27,6 +28,9 @@ public sealed class ServerConfig
     public string PasswordHash { get; set; } = "";
     public List<TvAccess> Tvs { get; set; } = [];
     public List<TvView> Views { get; set; } = [];
+    /// <summary>Na página /tv sem tela fixa, troca sozinha de tela a cada RotateSeconds.</summary>
+    public bool RotateViews { get; set; }
+    public int RotateSeconds { get; set; } = 30;
     public List<ServerUser> Users { get; set; } = [];
     public List<SavedSession> Sessions { get; set; } = [];
     /// <summary>A posição é o número da câmera no app do Windows. Só cresce: um número nunca passa para outra câmera.</summary>
@@ -62,7 +66,9 @@ public sealed partial class ServerState : IAsyncDisposable
         _recording = RecordingLibrary.FirstSettings(_store.GetSetting(RecordingSettings.StoreKey), options.RecordingsDirectory);
         _recording.Folder = options.RecordingsDirectory;
         _devices = _store.List();
-        Access = new AccessControl(_config, SaveConfig);
+        ServerConfigSanitizer.Normalize(_config, _devices, plainSecrets: false);
+        ServerConfigSanitizer.NormalizeRecording(_recording, _devices);
+        Access = new AccessControl(_config, () => SaveConfig());
         var ffmpeg = _ffmpeg;
         try { CleanClips(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         Recorder = new RecordingService(id => _store.Password(id), () => ffmpeg.Value, options.RtspPort, shareLive: true, memoryPath: Path.Combine(options.DataDirectory, "gravacao.json"));
@@ -126,10 +132,21 @@ public sealed partial class ServerState : IAsyncDisposable
     public List<Device> Devices { get { lock (_gate) return [.. _devices]; } }
     public List<TvView> Views { get { lock (_gate) return [.. _config.Views.Select(CopyView)]; } }
     private static TvView CopyView(TvView view) => view with { Cameras = [.. view.Cameras] };
+    public (bool Active, int Seconds) Rotation { get { lock (_gate) return (_config.RotateViews, _config.RotateSeconds); } }
+    public void SaveRotation(bool active, int seconds)
+    {
+        if (seconds is < 10 or > 3600) throw new ServerException("Intervalo do rodízio: use de 10 a 3600 segundos.");
+        lock (_gate) { _config.RotateViews = active; _config.RotateSeconds = seconds; }
+        SaveConfig();
+    }
     public AlertSettings Alerts { get { lock (_gate) return _config.Alerts.Clone(); } }
     public RecordingSettings Recording { get { lock (_gate) return _recording.Clone(); } }
 
-    private void SaveConfig() { lock (_gate) _store.SetSetting("server", Access.Locked(() => JsonSerializer.Serialize(_config))); KeepCopy(changed: true); }
+    private void SaveConfig(bool keepCopy = true)
+    {
+        lock (_gate) _store.SetSetting("server", Access.Locked(() => JsonSerializer.Serialize(_config)));
+        if (keepCopy) KeepCopy(changed: true);
+    }
 
     private async Task<string> UrlAsync(LiveKey key, CancellationToken ct)
     {
@@ -187,7 +204,7 @@ public sealed partial class ServerState : IAsyncDisposable
                     if (visitor.Allows(device.Id, channel.Number)) result.Add(new Channel((ushort)number, devices.Count > 1 ? $"{device.Config.Name} · {channel.Name}" : channel.Name));
                 }
         }
-        if (changed) SaveConfig();
+        if (changed) SaveConfig(keepCopy: false);
         return result;
     }
 
@@ -210,19 +227,27 @@ public sealed partial class ServerState : IAsyncDisposable
         if (password.Length == 0 && (current is null || current.Config.Address != address || current.Config.Port != port || current.Config.Username != username))
             throw new ServerException("Digite a senha do DVR.");
         var draft = new DeviceDraft { Name = name, Address = address, Port = port, Username = username, Manufacturer = manufacturer };
+        var probePassword = password;
+        if (probePassword.Length == 0)
+        {
+            try { probePassword = _store.Password(current!.Id); }
+            catch (InvalidOperationException) { throw new ServerException("DVR não encontrado.", 404); }
+        }
         List<Channel> channels;
-        try { (channels, _) = await DeviceProbe.ProbeAsync(draft, password.Length > 0 ? password : _store.Password(current!.Id), ct).ConfigureAwait(false); }
+        try { (channels, _) = await DeviceProbe.ProbeAsync(draft, probePassword, ct).ConfigureAwait(false); }
         catch (Exception ex) when (ex is ProtocolException or DeviceValidationException) { throw new ServerException(ex.Message); }
         catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException) { throw new ServerException("Não foi possível conectar ao DVR."); }
         draft.Channels = channels;
         lock (_gate)
         {
+            if (current is not null && _devices.All(d => d.Id != current.Id)) throw new ServerException("DVR não encontrado.", 404);
             try
             {
                 if (current is null) _store.InsertBatch([NewDevice.Create(draft, password)]);
                 else _store.Update(current.Id, NewDevice.Create(draft, password));
             }
             catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 19) { throw new ServerException("Este DVR já está cadastrado."); }
+            catch (InvalidOperationException) when (current is not null) { throw new ServerException("DVR não encontrado.", 404); }
             catch (DeviceValidationException ex) { throw new ServerException(ex.Message); }
             _devices = _store.List();
         }
@@ -238,20 +263,25 @@ public sealed partial class ServerState : IAsyncDisposable
         List<NewDevice> devices;
         try { devices = DeviceTransfer.Import(text, password); }
         catch (DeviceTransferException ex) { throw new ServerException(ex.Message); }
-        var added = 0;
+        var added = 0; Exception? failure = null;
         lock (_gate)
         {
-            foreach (var device in devices)
+            try
             {
-                // Cloud/P2P não funciona no servidor, e um servidor não assiste por outro.
-                if (device.Config.Connection != ConnectionMode.Address || device.Config.IsServer) continue;
-                try { _store.InsertBatch([device]); added++; }
-                catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 19) { }
+                foreach (var device in devices)
+                {
+                    // Cloud/P2P não funciona no servidor, e um servidor não assiste por outro.
+                    if (device.Config.Connection != ConnectionMode.Address || device.Config.IsServer) continue;
+                    try { _store.InsertBatch([device]); added++; }
+                    catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 19) { }
+                }
             }
-            _devices = _store.List();
+            catch (Exception ex) { failure = ex; }
+            finally { _devices = _store.List(); }
         }
         KeepCopy(changed: true);
         Recorder.UpdateDevices(Devices);
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
         return (added, devices.Count - added);
     }
 
@@ -336,7 +366,7 @@ public sealed partial class ServerState : IAsyncDisposable
     public string SaveView(string? slug, string name, int columns, bool hd, List<ViewCamera> cameras, bool images = false)
     {
         name = name.Trim();
-        if (name.Length is 0 or > 60) throw new ServerException("Informe um nome de até 60 letras.");
+        if (name.Length is 0 or > 60 || name.Any(char.IsControl)) throw new ServerException("Informe um nome de até 60 letras.");
         cameras = [.. cameras.Distinct()];
         if (cameras.Any(c => c is null)) throw new ServerException("Lista de câmeras inválida.", 400);
         if (cameras.Count is 0 or > 64) throw new ServerException("Escolha de 1 a 64 câmeras.");
@@ -403,6 +433,7 @@ public sealed partial class ServerState : IAsyncDisposable
     }
 
     public List<RecordingFile> Recordings(long device, ushort channel, DateOnly day) => RecordingLibrary.ScanDay(_options.RecordingsDirectory, device, channel, day);
+    public RecordingFile? FindRecording(long device, ushort channel, DateTime start) => RecordingLibrary.Find(_options.RecordingsDirectory, device, channel, start);
     public List<DateOnly> RecordingDays(long device, ushort channel) => RecordingLibrary.Days(_options.RecordingsDirectory, device, channel);
 
     /// <summary>Gravações que têm imagem entre os dois horários, inclusive a que começou na véspera e virou a noite.</summary>
@@ -417,12 +448,23 @@ public sealed partial class ServerState : IAsyncDisposable
         if (spans.Count == 0) throw new ServerException("Não há gravação nesse trecho.");
         try { foreach (var span in spans) RecordingLibrary.SetProtected(span.File, on); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new ServerException("Não foi possível alterar a proteção na pasta de gravações."); }
+        lock (_gate) _protectedRanges = null;
         Recorder.ApplySettings(Recording);
         return spans.Count;
     }
 
     /// <summary>Protegidos de todas as câmeras, juntando arquivos seguidos num período só.</summary>
     public List<(long Device, ushort Channel, DateTime From, DateTime To, long Bytes)> ProtectedRanges()
+    {
+        // Abrir a aba Gravações consulta isto; varrer a biblioteca inteira a cada abertura custa caro.
+        lock (_gate) if (_protectedRanges is { } cached && Environment.TickCount64 - cached.At < 5000) return cached.Ranges;
+        var result = ComputeProtectedRanges();
+        lock (_gate) _protectedRanges = (Environment.TickCount64, result);
+        return result;
+    }
+    private (long At, List<(long Device, ushort Channel, DateTime From, DateTime To, long Bytes)> Ranges)? _protectedRanges;
+
+    private List<(long Device, ushort Channel, DateTime From, DateTime To, long Bytes)> ComputeProtectedRanges()
     {
         var result = new List<(long, ushort, DateTime, DateTime, long)>();
         foreach (var camera in RecordingLibrary.Scan(_options.RecordingsDirectory).GroupBy(f => (f.Device, f.Channel)))
@@ -521,7 +563,7 @@ public sealed class AccessControl
 {
     private sealed record Pairing(string SecretHash, string Code, DateTime Expires) { public string? ApprovedName { get; set; } }
     private sealed class Attempts { public int Failures; public DateTime Until; }
-    private const int Iterations = 210_000;
+    private const int Iterations = 210_000, MaxIterations = 1_000_000;
     private static readonly TimeSpan SessionTime = TimeSpan.FromHours(12);
     /// <summary>Sem usar por este tempo, o aparelho que ficou conectado precisa entrar de novo.</summary>
     private static readonly TimeSpan KeptTime = TimeSpan.FromDays(30);
@@ -633,12 +675,26 @@ public sealed class AccessControl
     private static bool IsAdminName(string name) => SameName(name, "admin");
     private static bool SameName(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
+    private static bool TryReadHash(string? stored, out int iterations, out byte[] salt, out byte[] hash)
+    {
+        iterations = 0; salt = []; hash = [];
+        var parts = (stored ?? "").Split('.');
+        if (parts.Length != 3 || !int.TryParse(parts[0], out iterations) || iterations is < 1 or > MaxIterations) return false;
+        try
+        {
+            salt = Convert.FromHexString(parts[1]); hash = Convert.FromHexString(parts[2]);
+            return salt.Length == 16 && hash.Length == 32;
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException) { return false; }
+    }
+
+    internal static bool IsValidHash(string? stored) => TryReadHash(stored, out _, out _, out _);
+
     private static bool Verify(string password, string stored)
     {
-        var parts = stored.Split('.');
-        if (parts.Length != 3) return false;
-        var computed = Rfc2898DeriveBytes.Pbkdf2(password, Convert.FromHexString(parts[1]), int.Parse(parts[0]), HashAlgorithmName.SHA256, 32);
-        return CryptographicOperations.FixedTimeEquals(computed, Convert.FromHexString(parts[2]));
+        if (!TryReadHash(stored, out var iterations, out var salt, out var hash)) return false;
+        var computed = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, 32);
+        return CryptographicOperations.FixedTimeEquals(computed, hash);
     }
 
     private void CheckPassword(string password, string address, int status)
@@ -780,10 +836,12 @@ public sealed class AccessControl
 
     public void ApprovePairing(string code, string name)
     {
+        if ((name ?? "").Any(char.IsControl)) throw new ServerException("Nome da TV inválido.");
         lock (_gate)
         {
             var pairing = _pairings.FirstOrDefault(p => p.Code == code.Trim() && p.Expires > DateTime.UtcNow) ?? throw new ServerException("Código não encontrado. Confira o número na TV.");
-            pairing.ApprovedName = name.Trim() is { Length: > 0 } given ? given[..Math.Min(given.Length, 60)] : "TV";
+            var given = (name ?? "").Trim();
+            pairing.ApprovedName = given.Length > 0 ? given[..Math.Min(given.Length, 60)] : "TV";
         }
     }
 

@@ -20,6 +20,7 @@ public sealed partial class ServerFileRelay : IAsyncDisposable
     private readonly string _path = "/" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16)) + ".mp4";
     private readonly Task _loop;
     private volatile ProtocolException? _failure;
+    private long _attempt;
 
     public string Url { get; }
     /// <summary>Motivo dado pelo servidor quando o arquivo não abriu.</summary>
@@ -50,7 +51,7 @@ public sealed partial class ServerFileRelay : IAsyncDisposable
                 {
                     using (client)
                         try { await ServeAsync(client).ConfigureAwait(false); }
-                        catch (ProtocolException ex) { _failure = ex; }
+                        catch (ProtocolException) { }
                         catch (Exception ex) when (ex is IOException or SocketException or HttpRequestException or OperationCanceledException) { }
                 }));
             }
@@ -78,7 +79,7 @@ public sealed partial class ServerFileRelay : IAsyncDisposable
         }
         if (!request.StartsWith($"GET {_path} ", StringComparison.Ordinal)) return;
         var range = RangeHeader().Match(request) is { Success: true } match ? match.Groups[1].Value : null;
-        using var source = await _open(range, _cts.Token).ConfigureAwait(false);
+        using var source = await OpenAsync(range).ConfigureAwait(false);
         var head = new StringBuilder(source.StatusCode == HttpStatusCode.PartialContent ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n");
         head.Append("Content-Type: video/mp4\r\nAccept-Ranges: bytes\r\nConnection: close\r\n");
         if (source.Content.Headers.ContentLength is { } size) head.Append(CultureInfo.InvariantCulture, $"Content-Length: {size}\r\n");
@@ -86,6 +87,23 @@ public sealed partial class ServerFileRelay : IAsyncDisposable
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head.Append("\r\n").ToString()), _cts.Token).ConfigureAwait(false);
         await using var video = await source.Content.ReadAsStreamAsync(_cts.Token).ConfigureAwait(false);
         await video.CopyToAsync(stream, _cts.Token).ConfigureAwait(false);
+    }
+
+    /// <summary>Abre a gravação e guarda o motivo da recusa só enquanto esta for a tentativa mais recente.</summary>
+    private async Task<HttpResponseMessage> OpenAsync(string? range)
+    {
+        var attempt = Interlocked.Increment(ref _attempt);
+        try
+        {
+            var source = await _open(range, _cts.Token).ConfigureAwait(false);
+            if (attempt == Volatile.Read(ref _attempt)) _failure = null;
+            return source;
+        }
+        catch (ProtocolException ex)
+        {
+            if (attempt == Volatile.Read(ref _attempt)) _failure = ex;
+            throw;
+        }
     }
 
     public async ValueTask DisposeAsync()

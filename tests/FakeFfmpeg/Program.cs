@@ -6,6 +6,8 @@ using System.Text.RegularExpressions;
 var processName = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "FakeFfmpeg");
 var mode = processName.StartsWith("fake-ffmpeg-", StringComparison.OrdinalIgnoreCase) ? processName["fake-ffmpeg-".Length..].ToLowerInvariant() : "live";
 var cliArgs = Environment.GetCommandLineArgs().Skip(1).ToArray();
+// Sondagem de métodos de aceleração: não é uma conexão e não deve gerar log nem ficar presa gerando quadros.
+if (cliArgs.Contains("-hwaccels")) { Console.WriteLine("Hardware acceleration methods:"); return 0; }
 // Teste de dispositivo de GPU: não é uma conexão, então responde sem registrar nada.
 if (cliArgs.Contains("-init_hw_device") && cliArgs.Contains("lavfi")) return 0;
 // Vídeo de amostra para comparar placa e processador: não gera, então não há medição.

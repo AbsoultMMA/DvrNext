@@ -244,8 +244,10 @@ internal sealed class LiveStream
     {
         if (_recording?.Invoke(Key, true) is { } feed) { await PlayFeedAsync(feed, onPlaying, ct).ConfigureAwait(false); return; }
         var source = await _url(Key, ct).ConfigureAwait(false);
+        // O FFmpeg recebe só o endereço local do proxy; as credenciais ficam fora da linha de comando.
+        await using var proxy = RtspCountingProxy.Start(source);
         var info = new ProcessStartInfo { FileName = _ffmpegPath(), UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var argument in FfmpegCommands.LiveFragments(source)) info.ArgumentList.Add(argument);
+        foreach (var argument in FfmpegCommands.LiveFragments(proxy.Url)) info.ArgumentList.Add(argument);
         Process process;
         try { process = FfmpegProcess.Start(info); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { throw new MediaException("Não foi possível iniciar o FFmpeg."); }

@@ -7,13 +7,15 @@ public static class ExportName
     public static string Component(string value, string fallback)
     {
         var builder = new StringBuilder();
-        var length = 0;
+        // Limita por bytes UTF-8, não por unidades UTF-16: emojis e acentos contam mais de um byte no nome do arquivo.
+        var bytes = 0;
         foreach (var rune in value.Trim().EnumerateRunes())
         {
             var isForbidden = Rune.IsControl(rune) || (rune.IsBmp && "<>:\"/\\|?*".Contains((char)rune.Value));
             var text = isForbidden ? "-" : rune.ToString();
-            length += text.Length;
-            if (length > 80) break;
+            var size = isForbidden ? 1 : Encoding.UTF8.GetByteCount(text);
+            if (bytes + size > 80) break;
+            bytes += size;
             builder.Append(text);
         }
         var textValue = builder.ToString().Trim(' ', '.', '-');

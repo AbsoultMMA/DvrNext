@@ -15,6 +15,7 @@ public sealed partial class MainWindowViewModel
     private bool _secondScreenWanted;
     private bool _inTray;
     private bool _screensKnown;
+    private Task _secondScreenWrite = Task.CompletedTask;
 
     /// <summary>Há outro monitor ligado além do que mostra a janela principal.</summary>
     [ObservableProperty] private bool _hasSecondScreen;
@@ -59,10 +60,20 @@ public sealed partial class MainWindowViewModel
     {
         _secondScreenWanted = wanted;
         ApplySecondScreen();
+        var previous = _secondScreenWrite;
+        _secondScreenWrite = PersistSecondScreenAsync(previous, wanted);
+    }
+
+    private async Task PersistSecondScreenAsync(Task previous, bool wanted)
+    {
+        try { await previous.ConfigureAwait(false); } catch { }
         try
         {
-            using var store = DvrNextStore.Open(_options.DatabasePath);
-            store.SetSetting(SecondScreenKey, wanted ? "1" : "0");
+            await Task.Run(() =>
+            {
+                using var store = DvrNextStore.Open(_options.DatabasePath);
+                store.SetSetting(SecondScreenKey, wanted ? "1" : "0");
+            }).ConfigureAwait(false);
         }
         catch (Exception ex) { AppLog.Warn("Não foi possível lembrar o segundo monitor.", ex); }
     }

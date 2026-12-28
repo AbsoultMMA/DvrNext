@@ -17,7 +17,7 @@
 
   async function carregar(outroDia, manter) {
     if (!el('gv-camera').value) { trechos = movimento = []; vazio('Adicione um DVR para gravar e assistir.'); desenhar(); return; }
-    const vez = ++carga, pedido = outroDia || dia || el('gv-dia').value || new Date().toLocaleDateString('sv-SE');
+    const vez = ++carga, pedido = outroDia || dia || el('gv-dia').value || window.hojeServidor || new Date().toLocaleDateString('sv-SE');
     const r = await pedir('GET', `/api/admin/linha?${base()}&dia=${pedido}`);
     if (vez !== carga) return;
     hoje = r.hoje;

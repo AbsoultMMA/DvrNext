@@ -59,13 +59,13 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     private double _bitrateKbps;
     private bool _outputSection;
     private bool _unsupportedCodec;
-    private string _codec = "";
+    private volatile string _codec = "";
     private int _sourceWidth;
     private int _sourceHeight;
-    private string _backend = "CPU";
+    private volatile string _backend = "CPU";
     private HardwareChoice? _choice;
     private bool _hasNextChoice;
-    private bool _gpuInUse;
+    private volatile bool _gpuInUse;
     private volatile bool _gpuRefused;
 
     public VideoFrameBuffer Frames { get; } = new();
@@ -186,8 +186,12 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
         {
             throw new MediaException("Não foi possível iniciar o FFmpeg. Verifique se o executável está disponível.");
         }
-        _process = process;
         Interlocked.Exchange(ref _killRequested, 0);
+        _process = process;
+        try
+        {
+        // Pedido de descarte durante a abertura do processo: ele não pode continuar vivo depois.
+        if (_disposed) TryKill(process);
         using var registration = ct.Register(() => TryKill(process));
         var stderrTask = PumpStderrAsync(process);
         var stdoutTask = PumpStdoutAsync(process, ct);
@@ -236,6 +240,22 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
         try { exitCode = process.ExitCode; } catch { exitCode = -1; }
         if (_playback && exitCode == 0 && stdoutError is null or TaskCanceledException) return;
         throw MapFailure(exitCode);
+        }
+        finally
+        {
+            if (ReferenceEquals(_process, process)) _process = null;
+            try
+            {
+                if (!process.HasExited)
+                {
+                    try { process.Kill(entireProcessTree: true); } catch { }
+                    try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch { }
+                }
+                if (process.HasExited) FfmpegProcess.Untrack(process);
+            }
+            catch { }
+            process.Dispose();
+        }
     }
 
     /// <summary>Encerra somente o processo deste jogador quando o vídeo ao vivo para de produzir quadros.</summary>
@@ -291,8 +311,6 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
                     }
                     continue;
                 }
-                Remember(line);
-                TrackGpuUse(process, line);
                 if (line.StartsWith("out_time_us=", StringComparison.Ordinal))
                 {
                     if (long.TryParse(line[12..].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var microseconds))
@@ -313,7 +331,9 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
                     if (stats.BitrateKbps is { } bitrate) Volatile.Write(ref _bitrateKbps, bitrate);
                     continue;
                 }
-                if (line.StartsWith("progress=", StringComparison.Ordinal)) continue;
+                if (IsProgressOrStatsLine(line)) continue;
+                Remember(line);
+                TrackGpuUse(process, line);
                 if (line.StartsWith("Output #0", StringComparison.Ordinal)) { _outputSection = true; continue; }
                 if (line.Contains("Stream #0:", StringComparison.Ordinal) && line.Contains("Video:", StringComparison.Ordinal))
                 {
@@ -437,6 +457,8 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     /// <summary>Traduz as últimas linhas do FFmpeg para um motivo de falha; usado pelo player e pela gravação.</summary>
     internal static VideoPipelineException ClassifyFailure(string text, int exitCode, bool playback)
     {
+        // Linhas de progresso/estatística (por exemplo "frame= 401") não podem virar "401 Unauthorized"/"404 Not Found".
+        text = string.Join("\n", text.Split('\n').Where(line => !IsProgressOrStatsLine(line)));
         // Algumas versões do FFmpeg rejeitam opções antes de abrir o RTSP ("Option ... not found").
         // Classificar isso como 404 do DVR confundia o usuário; trate primeiro como falha de configuração.
         if (Regex.IsMatch(text, @"Option .* not found|Option not found|Unrecognized option", RegexOptions.IgnoreCase))
@@ -458,6 +480,23 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
         if (exitCode == 0 && !playback)
             return new VideoPipelineException(VideoFailureKind.Other, "O stream de vídeo foi encerrado.", 0);
         return new VideoPipelineException(VideoFailureKind.Other, $"Falha no pipeline de vídeo (código {exitCode}).", exitCode);
+    }
+
+    /// <summary>Linhas de progresso/estatística do FFmpeg; os números delas não são códigos de erro do DVR.</summary>
+    internal static bool IsProgressOrStatsLine(string line)
+    {
+        var text = line.Trim();
+        return text.StartsWith("frame=", StringComparison.Ordinal)
+            || text.StartsWith("fps=", StringComparison.Ordinal)
+            || text.StartsWith("bitrate=", StringComparison.Ordinal)
+            || text.StartsWith("size=", StringComparison.Ordinal)
+            || text.StartsWith("total_size=", StringComparison.Ordinal)
+            || text.StartsWith("out_time", StringComparison.Ordinal)
+            || text.StartsWith("dup_frames=", StringComparison.Ordinal)
+            || text.StartsWith("drop_frames=", StringComparison.Ordinal)
+            || text.StartsWith("speed=", StringComparison.Ordinal)
+            || text.StartsWith("progress=", StringComparison.Ordinal)
+            || text.StartsWith("stream_", StringComparison.Ordinal);
     }
 
     /// <summary>Extrai frame/fps/bitrate das linhas de estatística/progresso do FFmpeg.</summary>

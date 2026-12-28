@@ -1,6 +1,7 @@
 'use strict';
 const el = id => document.getElementById(id);
 let painel = null, aba = 'dvrs', editandoDvr = null, editandoTela = null, editandoUsuario = null, ordem = [], relogio = 0, configurado = true;
+var hojeServidor = '';
 
 function criar(tag, texto, classe) { const e = document.createElement(tag); if (texto !== undefined) e.textContent = texto; if (classe) e.className = classe; return e; }
 function botao(texto, acao) { const b = criar('button', texto); b.type = 'button'; b.onclick = () => executar(b, acao); return b; }
@@ -74,6 +75,7 @@ function desenharFormularios() {
   if (soAssiste()) return;
   desenharAvisos();
   const g = painel.gravacao, f = el('form-gravacao').elements;
+  if (painel.rodizio) { const fr = el('form-rodizio').elements; fr.ativo.checked = !!painel.rodizio.ativo; fr.segundos.value = String(painel.rodizio.segundos); }
   f.dias.value = g.dias; f.maximoGb.value = g.maximoGb; f.livreGb.value = g.livreGb; f.compactarDias.value = g.compactarDias; f.compactarAnalisar.checked = g.compactarAnalisar; el('pasta').textContent = g.pasta;
   const hora = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   el('cameras-gravacao').replaceChildren(...canais().map(c => {
@@ -198,7 +200,8 @@ function mostrarAbas() {
   el('gv-proteger').hidden = el('gv-desproteger').hidden = el('gv-area-protegidos').hidden = soAssiste();
 }
 async function abrirPainel() {
-  papel = (await pedir('GET', '/api/estado')).papel;
+  const estado = await pedir('GET', '/api/estado');
+  papel = estado.papel; if (estado.hoje) hojeServidor = estado.hoje;
   await atualizar(true); mostrarAbas(); aba = soAssiste() ? 'cameras' : painel.aparencia.start;
   el('acesso').hidden = true; el('topo').hidden = false; el('barra').hidden = soAssiste(); document.body.className = 'dentro'; mostrarAba(aba); document.dispatchEvent(new Event('aba'));
   await seguirLink();
@@ -237,6 +240,11 @@ aoEnviar('form-tela', async form => {
   const f = form.elements;
   const r = await pedir('POST', '/api/admin/tela', { slug: editandoTela, nome: f.nome.value, colunas: Number(f.colunas.value), hd: !!f.hd.value, imagens: f.imagens.checked, cameras: ordem.map(separar) });
   await atualizar(); editarTela(null); dizer(`Tela salva. Abra ${location.host}/tv/${r.slug} na TV.`);
+});
+aoEnviar('form-rodizio', async form => {
+  const f = form.elements;
+  await pedir('POST', '/api/admin/rodizio', { ativo: f.ativo.checked, segundos: Number(f.segundos.value) });
+  await atualizar(); dizer('Rodízio salvo.');
 });
 aoEnviar('form-tv', async form => { const f = form.elements; await pedir('POST', '/api/admin/tv', { codigo: f.codigo.value, nome: f.nome.value }); form.reset(); dizer('TV autorizada. Ela abre em alguns segundos.'); setTimeout(() => painel && atualizar().catch(() => { }), 4000); });
 aoEnviar('form-usuario', async form => {
@@ -308,7 +316,8 @@ setInterval(() => { if (painel && !document.hidden) atualizar().catch(e => dizer
 (async () => {
   try {
     const e = await pedir('GET', '/api/estado');
-    el('versao').textContent = e.versao; el('fonte').href = e.fonte; configurado = e.configurado; aplicarAparencia({ name: e.nome, theme: e.tema, color: e.cor });
+    el('versao').textContent = e.versao; el('fonte').href = e.fonte; configurado = e.configurado; hojeServidor = e.hoje || hojeServidor; aplicarAparencia({ name: e.nome, theme: e.tema, color: e.cor });
     if (e.papel === 'admin' || e.papel === 'user') await abrirPainel(); else abrirAcesso();
   } catch (e) { dizer(e.message, true); }
 })();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { });

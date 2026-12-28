@@ -39,19 +39,38 @@ public sealed class AesFileCredentialProtector : ICredentialProtector, IDisposab
 
     private static byte[] LoadOrCreateKey(string path)
     {
-        if (File.Exists(path))
-        {
-            var existing = File.ReadAllBytes(path);
-            if (existing.Length != 32) throw new InvalidOperationException("Chave local de credenciais inválida.");
-            if (!OperatingSystem.IsWindows()) RestrictPermissions(path);
-            return existing;
-        }
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        if (File.Exists(path)) return ReadKey(path);
+        var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        Directory.CreateDirectory(folder);
         var key = RandomNumberGenerator.GetBytes(32);
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using (var stream = new FileStream(path, options)) stream.Write(key);
-        return key;
+        // Grava num temporário e só então promove: uma queda no meio da escrita não deixa a chave pela metade.
+        var temporary = Path.Combine(folder, $".credential-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var stream = new FileStream(temporary, options)) { stream.Write(key); stream.Flush(flushToDisk: true); }
+            try { File.Move(temporary, path, overwrite: false); return key; }
+            catch (IOException) when (File.Exists(path)) { Array.Clear(key); return ReadKey(path); }
+        }
+        catch
+        {
+            Array.Clear(key);
+            throw;
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private static byte[] ReadKey(string path)
+    {
+        var existing = File.ReadAllBytes(path);
+        if (existing.Length != 32) throw new InvalidOperationException("Chave local de credenciais inválida.");
+        if (!OperatingSystem.IsWindows()) RestrictPermissions(path);
+        return existing;
     }
 
     private static void RestrictPermissions(string path)

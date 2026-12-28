@@ -311,7 +311,8 @@ public sealed class RtspServer : IAsyncDisposable
 
     private static (int Channel, int Subtype) ParseStream(string url, int channelCount)
     {
-        var channel = 1; var subtype = 1;
+        // Playback sem subtype devolve o vídeo principal, como no DVR; ao vivo sem subtype fica o secundário.
+        var channel = 1; var subtype = url.Contains("/playback", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
         var q = url.IndexOf('?');
         if (q >= 0)
         {

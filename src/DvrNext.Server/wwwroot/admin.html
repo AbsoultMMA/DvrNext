@@ -4,7 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DvrNext · Administração</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/png" href="/icone-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icone-180.png">
+<meta name="theme-color" content="#101418">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DvrNext">
 <link rel="stylesheet" href="/admin.css">
 </head>
 <body>
@@ -72,6 +78,18 @@
     <h1>Telas</h1>
     <p class="dica">Cada tela tem um endereço para abrir na TV.</p>
     <div id="lista-telas"></div>
+    <form id="form-rodizio">
+      <h2>Rodízio na TV</h2>
+      <p class="linha-topo">
+        <label class="marca"><input type="checkbox" name="ativo"> Trocar de tela sozinha a cada</label>
+        <select name="segundos" aria-label="Intervalo do rodízio">
+          <option value="10">10 segundos</option><option value="15">15 segundos</option><option value="30">30 segundos</option>
+          <option value="60">1 minuto</option><option value="120">2 minutos</option><option value="300">5 minutos</option>
+        </select>
+      </p>
+      <p class="dica">Na página <b>/tv</b>, sem endereço de uma tela, a TV passa sozinha pelas telas liberadas. Para fixar uma tela, abra o endereço dela.</p>
+      <button class="principal">Salvar rodízio</button>
+    </form>
     <form id="form-tela">
       <h2 id="titulo-tela">Criar tela</h2>
       <div class="campos">

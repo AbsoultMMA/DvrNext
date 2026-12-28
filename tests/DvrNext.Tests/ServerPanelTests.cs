@@ -38,7 +38,27 @@ public partial class AppFlowTests
         Assert.Equal(1, server.State.Images.Count);
         Assert.False(Assert.Single(server.State.Hub.Streams).Key.Hd);
         first.Abort(); second.Abort();
+        // O conversor fica vivo um instante depois da última tela, para o rodízio/reconexão não recriar o FFmpeg.
+        await Task.Delay(300);
+        Assert.Equal(1, server.State.Images.Count);
         await WaitUntilAsync(() => server.State.Images.Count == 0);
+    }
+
+    [Fact]
+    public async Task Server_protects_and_unprotects_recording_ranges()
+    {
+        await using var server = await RunningServer.StartAsync();
+        var loja = server.State.Devices.Single(d => d.Config.Name == "Loja").Id;
+        var day = new DateTime(2026, 12, 24, 8, 0, 0);
+        RecordingTests.AddRecording(server.Options.RecordingsDirectory, day, 60, device: loja);
+        var (admin, _, _) = await server.LoginAsync("admin", "senha-admin");
+        var range = new { device = loja, channel = 0, inicio = "2026-12-24T08:00:00", fim = "2026-12-24T08:01:00", proteger = true };
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/api/admin/proteger", range)).StatusCode);
+        Assert.Single((await admin.GetFromJsonAsync<JsonElement>("/api/admin/protegidos")).EnumerateArray());
+        Assert.Single((await admin.GetFromJsonAsync<JsonElement>("/api/admin/protegidos")).EnumerateArray());
+        var off = new { device = loja, channel = 0, inicio = "2026-12-24T08:00:00", fim = "2026-12-24T08:01:00", proteger = false };
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/api/admin/proteger", off)).StatusCode);
+        Assert.Empty((await admin.GetFromJsonAsync<JsonElement>("/api/admin/protegidos")).EnumerateArray());
     }
 
     [Fact]

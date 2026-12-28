@@ -21,7 +21,14 @@ public sealed class Preferences
     public static Preferences Parse(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return new Preferences();
-        return JsonSerializer.Deserialize<Preferences>(json) ?? new Preferences();
+        var preferences = JsonSerializer.Deserialize<Preferences>(json) ?? new Preferences();
+        // JSON válido com "view":null ou "slots":null chega aqui sem erro e quebraria a inicialização.
+        preferences.View ??= new ViewPreferences();
+        preferences.View.Slots ??= [];
+        preferences.Theme ??= "system";
+        preferences.LiteMode ??= "auto";
+        preferences.Updates ??= UpdateModes.Notify;
+        return preferences;
     }
 
     public string Serialize() => JsonSerializer.Serialize(this);
@@ -46,7 +53,7 @@ public sealed class ViewPreferences
     {
         get
         {
-            var index = Quality ?? Slots.FirstOrDefault(s => s is not null)?.Quality ?? 1;
+            var index = Quality ?? Slots?.FirstOrDefault(s => s is not null)?.Quality ?? 1;
             return QualityModes.FromSavedIndex(index);
         }
     }

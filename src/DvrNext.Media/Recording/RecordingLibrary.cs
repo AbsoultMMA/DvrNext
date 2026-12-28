@@ -32,6 +32,7 @@ public static partial class RecordingLibrary
     /// <summary>Arquivo vazio ao lado do vídeo. Fica no disco, e não no banco, para a proteção valer mesmo se o cadastro se perder.</summary>
     private const string KeepExtension = ".keep";
     private const string MixedExtension = ".misto";
+    private static readonly object FileGate = new();
 
     [GeneratedRegex(@"^\d{2}-\d{2}-\d{2}\.mp4$")]
     private static partial Regex FileNameFormat();
@@ -102,9 +103,8 @@ public static partial class RecordingLibrary
     public static List<RecordingFile> ScanDay(string root, long device, ushort channel, DateOnly day)
     {
         var result = new List<RecordingFile>();
-        foreach (var (folder, info) in CameraFolders(root))
+        foreach (var (folder, info) in CameraFolders(root, device, channel))
         {
-            if (info.Device != device || info.Channel != channel) continue;
             var directory = new DirectoryInfo(Path.Combine(folder.FullName, day.ToString(DayFormat, CultureInfo.InvariantCulture)));
             if (!directory.Exists || directory.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
             ReadDay(directory, day.ToDateTime(TimeOnly.MinValue), info, result);
@@ -113,11 +113,41 @@ public static partial class RecordingLibrary
         return result;
     }
 
+    /// <summary>Um arquivo pelo início exato, sem varrer o dia inteiro (usado ao servir cada trecho ao navegador).</summary>
+    public static RecordingFile? Find(string root, long device, ushort channel, DateTime start)
+    {
+        try
+        {
+            var day = DateOnly.FromDateTime(start);
+            var name = start.ToString("HH-mm-ss", CultureInfo.InvariantCulture) + ".mp4";
+            foreach (var (folder, info) in CameraFolders(root, device, channel))
+            {
+                var dayDirectory = new DirectoryInfo(Path.Combine(folder.FullName, day.ToString(DayFormat, CultureInfo.InvariantCulture)));
+                if (!dayDirectory.Exists || dayDirectory.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                var path = Path.Combine(dayDirectory.FullName, name);
+                var file = new FileInfo(path);
+                if (!file.Exists) continue;
+                if (file.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                if (OperatingSystem.IsWindows() && start > DateTime.Now.AddHours(-3)) file.Refresh();
+                var written = file.LastWriteTime;
+                return new RecordingFile(file.FullName, info.Device, info.Channel, start, file.Length)
+                {
+                    Protected = File.Exists(KeepPath(path)), Compacted = File.Exists(MixedPath(path)), Written = written,
+                };
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        return null;
+    }
+
     /// <summary>Gravações que têm imagem entre os dois horários, inclusive a que começou na véspera e virou a noite.</summary>
     public static List<RecordingSpan> SpansBetween(string root, long device, ushort channel, DateTime from, DateTime to, TimeSpan segment)
     {
         var files = new List<RecordingFile>();
-        for (var day = DateOnly.FromDateTime(from).AddDays(-1); day <= DateOnly.FromDateTime(to); day = day.AddDays(1)) files.AddRange(ScanDay(root, device, channel, day));
+        // Um arquivo que começa exatamente em `to` ou depois não entra; se `to` é meia-noite, o dia seguinte inteiro é dispensável.
+        var last = DateOnly.FromDateTime(to);
+        if (to.TimeOfDay == TimeSpan.Zero) last = last.AddDays(-1);
+        for (var day = DateOnly.FromDateTime(from).AddDays(-1); day <= last; day = day.AddDays(1)) files.AddRange(ScanDay(root, device, channel, day));
         return [.. Spans(files, segment).Where(s => s.End > from && s.File.Start < to)];
     }
 
@@ -128,47 +158,64 @@ public static partial class RecordingLibrary
         {
             if (file.Extension == KeepExtension) { kept.Add(Path.GetFileNameWithoutExtension(file.Name)); continue; }
             if (file.Extension == MixedExtension) { mixed.Add(Path.GetFileNameWithoutExtension(file.Name)); continue; }
-            if (!FileNameFormat().IsMatch(file.Name) || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-            if (TimeSpan.TryParseExact(file.Name.AsSpan(0, 8), @"hh\-mm\-ss", CultureInfo.InvariantCulture, out var time)) videos.Add((file, time));
+            try
+            {
+                if (!FileNameFormat().IsMatch(file.Name) || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                if (TimeSpan.TryParseExact(file.Name.AsSpan(0, 8), @"hh\-mm\-ss", CultureInfo.InvariantCulture, out var time)) videos.Add((file, time));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         foreach (var (file, time) in videos)
         {
-            // No Windows, a listagem da pasta traz tamanho e hora antigos de um arquivo ainda aberto.
-            if (OperatingSystem.IsWindows() && date + time > DateTime.Now.AddHours(-3)) file.Refresh();
-            if (!file.Exists) continue;
-            result.Add(new RecordingFile(file.FullName, info.Device, info.Channel, date + time, file.Length) { Protected = kept.Contains(Path.GetFileNameWithoutExtension(file.Name)), Compacted = mixed.Contains(Path.GetFileNameWithoutExtension(file.Name)), Written = file.LastWriteTime });
+            try
+            {
+                // No Windows, a listagem da pasta traz tamanho e hora antigos de um arquivo ainda aberto.
+                if (OperatingSystem.IsWindows() && date + time > DateTime.Now.AddHours(-3)) file.Refresh();
+                // Length e LastWriteTime usam o mesmo stat; um arquivo que sumiu no meio da varredura é ignorado.
+                var length = file.Length; var written = file.LastWriteTime;
+                result.Add(new RecordingFile(file.FullName, info.Device, info.Channel, date + time, length) { Protected = kept.Contains(Path.GetFileNameWithoutExtension(file.Name)), Compacted = mixed.Contains(Path.GetFileNameWithoutExtension(file.Name)), Written = written });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
 
     private static string MixedPath(string video) => Path.ChangeExtension(video, MixedExtension);
 
-    public static void MarkCompacted(RecordingFile file) => File.WriteAllBytes(MixedPath(file.Path), []);
+    public static void MarkCompacted(RecordingFile file)
+    {
+        lock (FileGate) File.WriteAllBytes(MixedPath(file.Path), []);
+    }
 
     /// <summary>Troca o vídeo pela versão reduzida, a menos que ele tenha sido protegido ou apagado enquanto ela era feita.</summary>
     public static bool ReplaceWithCompacted(RecordingFile file, string reduced)
     {
-        if (File.Exists(KeepPath(file.Path)) || !File.Exists(file.Path)) return false;
-        File.Move(reduced, file.Path, overwrite: true);
-        MarkCompacted(file);
-        return true;
+        lock (FileGate)
+        {
+            if (File.Exists(KeepPath(file.Path)) || !File.Exists(file.Path)) return false;
+            File.Move(reduced, file.Path, overwrite: true);
+            File.WriteAllBytes(MixedPath(file.Path), []);
+            return true;
+        }
     }
 
     private static string KeepPath(string video) => Path.ChangeExtension(video, KeepExtension);
 
     public static void SetProtected(RecordingFile file, bool on)
     {
-        if (!on) File.Delete(KeepPath(file.Path));
-        else if (File.Exists(file.Path)) File.WriteAllBytes(KeepPath(file.Path), []);
+        lock (FileGate)
+        {
+            if (!on) File.Delete(KeepPath(file.Path));
+            else if (File.Exists(file.Path)) File.WriteAllBytes(KeepPath(file.Path), []);
+        }
     }
 
     /// <summary>Dias em que a câmera tem alguma gravação, em ordem.</summary>
     public static List<DateOnly> Days(string root, long device, ushort channel)
     {
         var days = new SortedSet<DateOnly>();
-        foreach (var (folder, info) in CameraFolders(root))
-            if (info.Device == device && info.Channel == channel)
-                foreach (var (day, date) in DayFolders(folder))
-                    if (day.EnumerateFiles("*.mp4").Any(f => FileNameFormat().IsMatch(f.Name))) days.Add(DateOnly.FromDateTime(date));
+        foreach (var (folder, _) in CameraFolders(root, device, channel))
+            foreach (var (day, date) in DayFolders(folder))
+                if (day.EnumerateFiles("*.mp4").Any(f => FileNameFormat().IsMatch(f.Name))) days.Add(DateOnly.FromDateTime(date));
         return [.. days];
     }
 
@@ -220,15 +267,31 @@ public static partial class RecordingLibrary
     /// <summary>Apaga os arquivos planejados e devolve quantos e quantos bytes saíram; falhas são registradas e ignoradas.</summary>
     public static (int Count, long Bytes) Delete(IEnumerable<RecordingFile> files)
     {
+        return Delete(files, out _);
+    }
+
+    /// <summary>Apaga os arquivos planejados e devolve também os que saíram, para quem mantém um índice não varrer tudo de novo.</summary>
+    public static (int Count, long Bytes) Delete(IEnumerable<RecordingFile> files, out List<RecordingFile> removed)
+    {
+        var deleted = new List<RecordingFile>();
         var count = 0; long bytes = 0; string? firstError = null; var failures = 0;
         foreach (var file in files)
         {
-            // Pode ter sido protegido depois que o plano foi feito.
-            if (File.Exists(KeepPath(file.Path))) continue;
-            try { File.Delete(file.Path); count++; bytes += file.Bytes; File.Delete(MixedPath(file.Path)); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failures++; firstError ??= ex.Message; }
+            lock (FileGate)
+            {
+                // Pode ter sido protegido depois que o plano foi feito; a proteção usa a mesma trava.
+                if (File.Exists(KeepPath(file.Path))) continue;
+                try
+                {
+                    File.Delete(file.Path); count++; bytes += file.Bytes; deleted.Add(file);
+                    try { File.Delete(MixedPath(file.Path)); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failures++; firstError ??= ex.Message; }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failures++; firstError ??= ex.Message; }
+            }
         }
         if (failures > 0) AppLog.Warn($"Gravação: {failures} arquivo(s) não puderam ser apagados na limpeza. Primeiro erro: {firstError}");
+        removed = deleted;
         return (count, bytes);
     }
 
@@ -244,14 +307,32 @@ public static partial class RecordingLibrary
             }
     }
 
-    private static IEnumerable<(DirectoryInfo Folder, RecordingFolderInfo Info)> CameraFolders(string root)
+    private static IEnumerable<(DirectoryInfo Folder, RecordingFolderInfo Info)> CameraFolders(string root, long? device = null, ushort? channel = null)
     {
         var directory = new DirectoryInfo(root);
         if (!directory.Exists) yield break;
-        foreach (var folder in directory.EnumerateDirectories())
+        var folders = directory.EnumerateDirectories().ToList();
+        // O nome da pasta termina com " (dispositivo-canal)" (canal começando em 1): com um alvo, só o marcador dela é lido.
+        if (device is { } wantedDevice && channel is { } wantedChannel)
+        {
+            var suffix = $" ({wantedDevice}-{wantedChannel + 1})";
+            var found = false;
+            foreach (var folder in folders)
+            {
+                if (!folder.Name.EndsWith(suffix, StringComparison.Ordinal)) continue;
+                if (folder.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                if (ReadMarker(folder.FullName) is { } info && info.Device == wantedDevice && info.Channel == wantedChannel)
+                {
+                    found = true; yield return (folder, info);
+                }
+            }
+            // Pasta renomeada à mão: mantém a descoberta antiga, lendo os marcadores.
+            if (found) yield break;
+        }
+        foreach (var folder in folders)
         {
             if (folder.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
-            if (ReadMarker(folder.FullName) is { } info) yield return (folder, info);
+            if (ReadMarker(folder.FullName) is { } info && (device is null || info.Device == device) && (channel is null || info.Channel == channel)) yield return (folder, info);
         }
     }
 

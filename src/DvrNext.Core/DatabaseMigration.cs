@@ -18,21 +18,38 @@ public static class DatabaseMigration
 
         string? backup = null;
         var hadDestination = File.Exists(destination);
+        var directory = Path.GetDirectoryName(destination);
+        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        var temporary = destination + ".migrate-" + Guid.NewGuid().ToString("N") + ".tmp";
+        string? backupTemporary = null;
+        var touchedDestination = false;
         try
         {
-            var directory = Path.GetDirectoryName(destination);
-            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+            // O backup do destino só ganha o nome final depois de estar inteiro.
             if (hadDestination)
             {
                 backup = NextBackupPath(destination);
-                CopyDatabase(destination, backup);
+                backupTemporary = backup + ".tmp";
+                CopyDatabase(destination, backupTemporary);
+                File.Move(backupTemporary, backup, overwrite: false);
+                backupTemporary = null;
             }
-            CopyDatabase(source, destination);
+            // A cópia da origem é feita num arquivo novo: o destino só é trocado quando ela está completa.
+            CopyDatabase(source, temporary);
+            touchedDestination = true;
+            TryDelete(destination + "-wal"); TryDelete(destination + "-shm"); TryDelete(destination + "-journal");
+            File.Move(temporary, destination, overwrite: true);
+            temporary = null;
         }
         catch
         {
-            TryDelete(destination); TryDelete(destination + "-wal"); TryDelete(destination + "-shm");
-            if (hadDestination && backup is not null) { try { CopyDatabase(backup, destination); } catch (Exception restoreError) { AppLog.Error("Não foi possível restaurar o backup do banco após falha na migração.", restoreError); } }
+            if (temporary is not null) TryDelete(temporary);
+            if (backupTemporary is not null) TryDelete(backupTemporary);
+            if (touchedDestination && hadDestination && backup is not null)
+            {
+                TryDelete(destination + "-wal"); TryDelete(destination + "-shm"); TryDelete(destination + "-journal");
+                try { CopyDatabase(backup, destination); } catch (Exception restoreError) { AppLog.Error("Não foi possível restaurar o backup do banco após falha na migração.", restoreError); }
+            }
             throw;
         }
 

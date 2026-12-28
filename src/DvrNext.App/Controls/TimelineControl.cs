@@ -184,6 +184,8 @@ public sealed class TimelineControl : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        Focus();
         if (!IsReady || ChannelNames is not { Count: > 0 } names) return;
         var point = e.GetPosition(this);
         var slot = (int)(point.Y / RowHeight);

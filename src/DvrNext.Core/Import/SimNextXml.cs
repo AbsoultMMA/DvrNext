@@ -108,7 +108,8 @@ public static class SimNextXml
                 Channels = channels,
             };
             config.NormalizeSerials();
-            config.Validate();
+            try { config.Validate(); }
+            catch (DeviceValidationException ex) { throw new ImportException(ex.Message); }
             var encrypted = Text(item, "EncryptedPassword");
             if (encrypted.Length == 0) encrypted = Text(item, "ExportEncryptedPassword");
             var password = encrypted.Length == 0 ? "" : DecryptPassword(encrypted, key);
@@ -152,7 +153,6 @@ public static class SimNextXml
             using var stringReader = new StringReader(xml);
             using var reader = XmlReader.Create(stringReader, settings);
             var rootSeen = false;
-            var depth = 0;
             while (reader.Read())
             {
                 if (reader.NodeType == XmlNodeType.DocumentType) throw new ImportException("XML com DTD não é aceito.");
@@ -163,21 +163,11 @@ public static class SimNextXml
                         if (reader.Depth != 0 || reader.LocalName != "ExportableSystemData")
                             throw new ImportException("Selecione um XML exportado pelo SIM Next.");
                         rootSeen = true;
-                        depth = 1;
                     }
-                    else
-                    {
-                        depth = reader.Depth + 1;
-                        if (depth > 64) throw new ImportException("XML excede 64 níveis.");
-                    }
-                }
-                else if (reader.NodeType == XmlNodeType.EndElement)
-                {
-                    depth--;
+                    else if (reader.Depth + 1 > 64) throw new ImportException("XML excede 64 níveis.");
                 }
             }
             if (!rootSeen) throw new ImportException("Selecione um XML exportado pelo SIM Next.");
-            if (depth != 0) throw new ImportException("XML incompleto.");
         }
         catch (ImportException) { throw; }
         catch (XmlException ex)

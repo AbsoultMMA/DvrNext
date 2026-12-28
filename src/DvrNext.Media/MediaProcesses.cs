@@ -174,6 +174,12 @@ public static class FfmpegProcess
         catch { }
     }
 
+    /// <summary>Remove do acompanhamento ao descartar o processo, caso o evento de saída ainda não tenha chegado.</summary>
+    internal static void Untrack(Process process)
+    {
+        try { Active.TryRemove(process.Id, out _); } catch { }
+    }
+
     /// <summary>Quantidade de processos FFmpeg/ffprobe ainda vivos, para a linha de saúde.</summary>
     public static int ActiveCount
     {

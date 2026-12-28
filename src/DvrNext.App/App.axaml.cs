@@ -271,7 +271,7 @@ public partial class App : Application
                 vm.ToggleTvModeCommand.Execute(null);
                 break;
             case "views":
-                vm.NewViewName = "Entrada"; vm.SaveCurrentViewCommand.Execute(null); vm.NewViewName = "Caixas"; vm.SaveCurrentViewCommand.Execute(null);
+                vm.NewViewName = "Entrada"; await vm.SaveCurrentViewCommand.ExecuteAsync(null); vm.NewViewName = "Caixas"; await vm.SaveCurrentViewCommand.ExecuteAsync(null);
                 vm.OpenViewsCommand.Execute(null); break;
             case "layout": vm.OpenLayoutChooserCommand.Execute(null); break;
             case "layout-custom":

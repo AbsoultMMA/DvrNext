@@ -6,13 +6,15 @@ Revisão feita na versão 0.27.0 (2026-12-22).
 
 - No Windows as senhas são protegidas com DPAPI (`DataProtectionScope.CurrentUser`), compatível com o banco do SIMNeo.
 - Fora do Windows usa-se AES-256-GCM com chave local `credential.key` criada com permissão `600`; a permissão é
-  reforçada ao abrir uma chave existente.
+  reforçada ao abrir uma chave existente. A chave é escrita num arquivo temporário e promovida de forma atômica;
+  uma queda no meio da criação não deixa chave parcial.
 - A limitação da chave local (não usa Secret Service/libsecret/Keychain) é mostrada na tela Câmeras e no README.
 - Mensagens de erro do pipeline de vídeo não incluem usuário/senha; as linhas do stderr do FFmpeg são sanitizadas
   (`rtsp://***@`) antes de classificar falhas.
-- **Risco residual:** o pipeline chama o FFmpeg como processo filho com a URL RTSP completa nos argumentos; o
-  usuário do sistema (ou um processo com o mesmo UID) consegue ver a senha em `ps`/gerenciador de processos. Uma
-  evolução futura é usar autenticação via proxy local ou descritor de arquivo para não expor a URL em `argv`.
+- O FFmpeg recebe apenas a URL de um proxy RTSP local (`rtsp://127.0.0.1:<porta>/...`, sem usuário e senha). O proxy
+  guarda as credenciais em memória e responde ao desafio do DVR (Basic ou Digest MD5/MD5-sess e SHA-256/SHA-256-sess, com ou sem `qop=auth`)
+  nas conexões ao vivo, reprodução, exportação, teste de canais, gravação local e transmissão do servidor. A senha não
+  aparece mais em `argv`/`ps`; quem tem o mesmo UID ainda poderia ler a memória do processo, como em qualquer cliente.
 
 ## Rede e mídia
 
@@ -22,6 +24,10 @@ Revisão feita na versão 0.27.0 (2026-12-22).
   classificados separadamente para não serem confundidos com “Stream não encontrado”.
 - O FFmpeg/ffprobe são localizados por caminho explícito (`DVRNEXT_FFMPEG`/`DVRNEXT_FFPROBE`), pasta `ffmpeg/` do
   app ou `PATH`; o pacote Linux inclui FFmpeg 8.1 LGPL verificado pelo SHA-256 do `tar.gz`.
+- O `ServerClient` aplica prazo também à leitura do corpo das respostas curtas e mantém no máximo 64 sessões em cache;
+  senhas recusadas pelo servidor saem do cache.
+- Os proxies RTSP locais não autenticam sem desafio: repassam a resposta `401` ao FFmpeg quando não há credenciais, o
+  desafio não é suportado ou as tentativas acabam, e usam Digest quando o DVR oferece os dois métodos.
 
 ## Importação SIM Next
 
@@ -33,7 +39,8 @@ Revisão feita na versão 0.27.0 (2026-12-22).
 - SQLite em modo WAL com `busy_timeout = 3000`; o DvrNext impede duas instâncias próprias no mesmo banco via
   `SingleInstanceGuard`. O SIMNeo original não usa esse lock; evitar abrir os dois simultaneamente no mesmo arquivo.
 - `--migrate-db` valida o banco de origem (SQLite, `user_version` 1–5, tabelas `devices`/`channels`) e cria backup
-  do destino antes de substituir.
+  do destino antes de substituir. A cópia nova e o backup são feitos em arquivos temporários e promovidos só depois
+  de completos; falha antes da troca deixa o destino original intacto.
 - A pasta `copias`, ao lado do banco, guarda as 7 últimas cópias diárias e uma de cada formato anterior. As senhas continuam cifradas
   nelas, com a mesma proteção do banco: a cópia só abre com o mesmo usuário do Windows ou com o mesmo `credential.key`, e um equipamento
   excluído ainda aparece nas cópias antigas até elas serem trocadas.
@@ -61,6 +68,13 @@ Revisão feita na versão 0.27.0 (2026-12-22).
 - Pedidos que mudam algo e o vídeo só são aceitos vindos da própria página (cabeçalho `Origin`).
 - A senha do DVR nunca é enviada ao navegador, e precisa ser digitada de novo ao mudar o IP, a porta ou o usuário.
 - O serviço roda com um usuário próprio, sem privilégios.
+- O cadastro carregado do banco e o de uma cópia restaurada passam por saneamento antes de valer: listas e câmeras
+  nulas são descartadas, hashes PBKDF2 precisam ter formato válido e no máximo 1 milhão de iterações, e nomes de tela/TV
+  com caracteres de controle são recusados. Cópia com hash de administrador inválido é recusada antes de trocar o banco.
+  Câmeras de tela/conta/avisos referentes a canais inexistentes deixam de valer.
+  **Proxy reverso:** por padrão o servidor só confia em cabeçalhos `Forwarded` de proxies no loopback (nada muda em LAN direta).
+  Para nginx/Caddy no mesmo computador, defina `DVR_NEXT_TRUST_PROXY=1`; não habilite com proxy em outra máquina sem
+  configurar os proxies confiáveis do ASP.NET, porque o IP real deixaria de ser usado para limites de tentativas.
 - A chave do robô do Telegram e a senha do e-mail ficam cifradas com a chave local do servidor e nunca voltam para a página. A chave do robô não aparece nos registros.
 - O aviso de movimento com foto manda a imagem da câmera ao Telegram ou ao e-mail escolhido. Vem desligado, e a foto pode ser desligada à parte. O servidor não a grava no disco. O texto dos últimos 100 avisos fica no banco do servidor.
 - O link no aviso leva o endereço do servidor na rede local, o número da câmera e o horário, sem nenhuma chave: quem o abrir ainda precisa entrar. Deixar o endereço vazio desliga o link.

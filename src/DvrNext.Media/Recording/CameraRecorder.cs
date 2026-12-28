@@ -26,6 +26,8 @@ public sealed record RecordingPolicy
     public TimeSpan SpaceCheckInterval { get; init; } = TimeSpan.FromMinutes(1);
     public TimeSpan CleanupInterval { get; init; } = TimeSpan.FromMinutes(5);
     public TimeSpan CompactInterval { get; init; } = TimeSpan.FromMinutes(10);
+    /// <summary>De quanto em quanto tempo procurar no DVR os trechos que faltam na gravação local.</summary>
+    public TimeSpan BackfillInterval { get; init; } = TimeSpan.FromMinutes(30);
     /// <summary>A análise de movimento cede a vez para gravar e assistir; num computador cheio, ela espera.</summary>
     public System.Diagnostics.ProcessPriorityClass AnalysisPriority { get; init; } = System.Diagnostics.ProcessPriorityClass.BelowNormal;
     /// <summary>Tempo sem gravar, quando deveria, até virar aviso.</summary>
@@ -100,12 +102,14 @@ public sealed class CameraRecorder : IAsyncDisposable
         var folder = RecordingLibrary.Prepare(_root, _info, _now());
         var url = await _url(ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
+        // O FFmpeg recebe só o endereço local do proxy; as credenciais ficam fora da linha de comando.
+        await using var proxy = RtspCountingProxy.Start(url);
         var startInfo = new ProcessStartInfo
         {
             FileName = _ffmpegPath(), WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
         };
-        foreach (var argument in FfmpegCommands.RecordSegments(url, RecordingLibrary.SegmentPattern, _segmentSeconds, live: Feed is not null)) startInfo.ArgumentList.Add(argument);
+        foreach (var argument in FfmpegCommands.RecordSegments(proxy.Url, RecordingLibrary.SegmentPattern, _segmentSeconds, live: Feed is not null)) startInfo.ArgumentList.Add(argument);
         Process process;
         try { process = FfmpegProcess.Start(startInfo); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -148,7 +152,8 @@ public sealed class CameraRecorder : IAsyncDisposable
         var lastFrames = 0L;
         var lastChange = Stopwatch.GetTimestamp();
         var preparedFor = _now().Date;
-        var poll = TimeSpan.FromMilliseconds(Math.Clamp(_policy.StallTimeout.TotalMilliseconds / 20, 20, 1000));
+        // No máximo 250 ms: com 1 s, o primeiro andamento do FFmpeg podia esperar quase 1 s para aparecer na tela.
+        var poll = TimeSpan.FromMilliseconds(Math.Clamp(_policy.StallTimeout.TotalMilliseconds / 20, 20, 250));
         while (true)
         {
             if (await Task.WhenAny(exit, Task.Delay(poll, ct)).ConfigureAwait(false) == exit) return null;

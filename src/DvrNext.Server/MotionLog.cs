@@ -78,9 +78,11 @@ public sealed partial class MotionLog(string recordings, Func<bool> usable)
         var found = new List<MotionSpan>(); var midnight = day.ToDateTime(TimeOnly.MinValue);
         lock (_gate)
         {
+            var path = FileOf(camera, day);
             try
             {
-                foreach (var line in File.ReadLines(FileOf(camera, day)))
+                // Dia sem movimento é o caso comum: não abre arquivo nem paga uma exceção por poll.
+                if (File.Exists(path)) foreach (var line in File.ReadLines(path))
                     // Uma linha cortada por uma queda de energia é ignorada.
                     if (line.Length == 17 && TimeOnly.TryParseExact(line.AsSpan(0, 8), TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var from)
                         && TimeOnly.TryParseExact(line.AsSpan(9), TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var to) && to >= from)

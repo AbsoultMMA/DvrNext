@@ -77,13 +77,23 @@ public static class HardwareAcceleration
     public static IReadOnlyList<HardwareChoice> WorkingChoices(string ffmpegPath, string? configured = null)
     {
         var all = Choices(ffmpegPath, configured);
+        // Primeiro as opções sem driver forçado. Num computador em que o VAAPI padrão funciona, não vale esperar
+        // o teste de um i965/iHD que seria descartado de qualquer forma logo abaixo.
+        var primary = all.Where(c => c.LibvaDriver is null).ToList();
+        var variants = all.Where(c => c.LibvaDriver is not null).ToList();
         // Cada teste abre um processo que quase só espera o driver; juntos, a primeira câmera aparece antes.
-        if (all.Count > 1) Parallel.ForEach(all, c => DeviceError(ffmpegPath, c));
-        var working = all.Where(c => DeviceError(ffmpegPath, c) is null && !IsRejected(c)).ToList();
+        if (primary.Count > 1) Parallel.ForEach(primary, c => DeviceError(ffmpegPath, c));
+        var working = new HashSet<HardwareChoice>(primary.Where(c => DeviceError(ffmpegPath, c) is null && !IsRejected(c)));
+        // Só testa os drivers forçados nas placas em que o padrão não funcionou (ou em todas, se nada funcionou).
+        var failed = working.Count == 0
+            ? variants
+            : [.. variants.Where(c => primary.Any(p => p.Device == c.Device && DeviceError(ffmpegPath, p) is not null))];
+        if (failed.Count > 1) Parallel.ForEach(failed, c => DeviceError(ffmpegPath, c));
+        foreach (var choice in failed.Where(c => DeviceError(ffmpegPath, c) is null && !IsRejected(c))) working.Add(choice);
         if (working.Count == 0 && all.Count > 0 && (configured ?? Environment.GetEnvironmentVariable("DVRNEXT_HWACCEL"))?.Trim().ToLowerInvariant() is not (null or "" or "auto"))
             return [all[0]];
         // Se a libva já funciona sozinha numa placa, repetir com o driver forçado não acrescenta nada.
-        return working.Where(c => c.LibvaDriver is null || !working.Contains(c with { LibvaDriver = null })).ToList();
+        return [.. all.Where(c => working.Contains(c) && (c.LibvaDriver is null || !working.Contains(c with { LibvaDriver = null })))];
     }
 
     /// <summary>A GPU não decodificou este vídeo. Pula a opção por um tempo, a menos que ela já tenha funcionado em outro.</summary>
@@ -145,6 +155,8 @@ public static class HardwareAcceleration
             if (!process.WaitForExit(5000))
             {
                 try { process.Kill(entireProcessTree: true); } catch { }
+                try { process.WaitForExit(2000); } catch { }
+                try { Task.WhenAll(stdout, stderr).Wait(TimeSpan.FromSeconds(2)); } catch { }
                 return "o driver não respondeu em 5 s";
             }
             var error = stderr.GetAwaiter().GetResult().Trim();
@@ -236,6 +248,8 @@ public static class HardwareAcceleration
             if (!process.WaitForExit(4000))
             {
                 try { process.Kill(entireProcessTree: true); } catch { }
+                try { process.WaitForExit(2000); } catch { }
+                try { Task.WhenAll(stdout, stderr).Wait(TimeSpan.FromSeconds(2)); } catch { }
                 return [];
             }
             return ParseHwaccels(stdout.GetAwaiter().GetResult() + "\n" + stderr.GetAwaiter().GetResult());

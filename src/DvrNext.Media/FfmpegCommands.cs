@@ -68,14 +68,15 @@ public static class FfmpegCommands
         return args;
     }
 
-    public static List<string> ExportRemux(string url, string partialPath, int durationSeconds, string? metadataFilter, string aspect, bool rtspInput = true)
+    public static List<string> ExportRemux(string url, string partialPath, int durationSeconds, string? metadataFilter, string? aspect, bool rtspInput = true)
     {
         var args = new List<string> { "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-nostats" };
         AddInputOptions(args, false, rtspInput);
         args.Add("-i"); args.Add(url);
         args.AddRange(new[] { "-map", "0:v:0", "-an", "-sn", "-dn", "-c:v", "copy", "-t", durationSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         if (!string.IsNullOrEmpty(metadataFilter)) args.AddRange(new[] { "-bsf:v", metadataFilter });
-        args.AddRange(new[] { "-aspect", aspect, "-movflags", "+faststart", "-f", "mp4", "-progress", "pipe:1", "-stats_period", "0.1", partialPath });
+        if (!string.IsNullOrEmpty(aspect)) args.AddRange(new[] { "-aspect", aspect });
+        args.AddRange(new[] { "-movflags", "+faststart", "-f", "mp4", "-progress", "pipe:1", "-stats_period", "0.1", partialPath });
         return args;
     }
 
@@ -91,7 +92,9 @@ public static class FfmpegCommands
         args.AddRange(new[] { "-map", "0:v:0", "-an", "-sn", "-dn", "-c:v", "copy",
             "-f", "segment", "-segment_time", segmentSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "-segment_format", "mp4", "-segment_format_options", "movflags=+frag_keyframe+empty_moov+default_base_moof:flush_packets=1",
-            "-reset_timestamps", "1", "-strftime", "1", "-progress", live ? "pipe:2" : "pipe:1", "-stats_period", "1", pattern });
+            // 0,25 s: o primeiro andamento chega em ~1,2 s em vez de ~2,2 s (medido no DVR sintético),
+            // então a gravação aparece como "Gravando" cerca de 1 s mais cedo.
+            "-reset_timestamps", "1", "-strftime", "1", "-progress", live ? "pipe:2" : "pipe:1", "-stats_period", "0.25", pattern });
         // Segunda saída da mesma conexão: o vídeo ao vivo das TVs. O andamento passa para a saída de erros.
         if (live) args.AddRange(LiveOutput);
         return args;
@@ -141,7 +144,9 @@ public static class FfmpegCommands
         {
             // -timeout é a opção do demuxer RTSP (microssegundos). -rw_timeout foi removida no FFmpeg 8
             // e provocava "Option rw_timeout not found" antes mesmo de conectar ao DVR.
-            args.AddRange(new[] { "-rtsp_transport", "tcp", "-allowed_media_types", "video", "-timeout", "8000000", "-analyzeduration", "2000000", "-probesize", "1000000" });
+            // 0,5 s/500 KB de sondagem bastam para H.264/H.265 e iniciam a gravação/ao vivo uns 2 s mais rápido
+            // que os 2 s/1 MB anteriores (medido no DVR sintético: 1,2 s contra 3,45 s até o primeiro quadro).
+            args.AddRange(new[] { "-rtsp_transport", "tcp", "-allowed_media_types", "video", "-timeout", "8000000", "-analyzeduration", "500000", "-probesize", "500000" });
         }
         args.AddRange(new[] { "-threads", "2" });
         if (hardwareDecode)

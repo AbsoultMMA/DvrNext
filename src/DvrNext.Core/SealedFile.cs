@@ -24,7 +24,7 @@ internal static class SealedFile
     public static byte[] Open(string format, string text, string password)
     {
         var file = JsonSerializer.Deserialize<Envelope>(text);
-        if (file is not { Salt: not null, Nonce.Length: 12, Tag.Length: 16, Dados: not null } || file.Formato != format) throw new JsonException();
+        if (file is not { Salt: not null, Nonce: { Length: 12 }, Tag: { Length: 16 }, Dados: not null } || file.Formato != format) throw new JsonException();
         var plain = new byte[file.Dados.Length];
         using (var aes = new AesGcm(Key(password, file.Salt), 16)) aes.Decrypt(file.Nonce, file.Dados, file.Tag, plain);
         return plain;

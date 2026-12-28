@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -97,9 +98,11 @@ public sealed partial class RecordingViewModel : ObservableObject, IAsyncDisposa
     [ObservableProperty] private string _maxGb = "";
     [ObservableProperty] private string _minFreeGb = "";
     [ObservableProperty] private string _compactDays = "";
+    [ObservableProperty] private string _backfillDays = "0";
     [ObservableProperty] private bool _compactAnalyze = true;
     [ObservableProperty] private bool _keepInTray = true;
     [ObservableProperty] private string _message = "";
+    [ObservableProperty] private string _backfillText = "";
     [ObservableProperty] private string _storageText = "";
     [ObservableProperty][NotifyPropertyChangedFor(nameof(HasStorageProblem))] private string _storageProblem = "";
     [ObservableProperty][NotifyPropertyChangedFor(nameof(HasClockProblem))] private string _clockProblem = "";
@@ -115,6 +118,35 @@ public sealed partial class RecordingViewModel : ObservableObject, IAsyncDisposa
     public bool TraySupported => OperatingSystem.IsWindows();
     /// <summary>Fechar a janela deve só escondê-la: há câmera para gravar e a opção está ligada.</summary>
     public bool ShouldKeepInTray => TraySupported && _saved.KeepInTray && (IsActive || _saved.Cameras.Any(c => c.Mode != RecordingMode.Off && Rows.Any(r => r.Device == c.Device && r.Channel == c.Channel)));
+    /// <summary>Algum campo ou câmera da página Gravar está diferente do que foi salvo.</summary>
+    public bool HasUnsavedChanges
+    {
+        get
+        {
+            var folder = Folder.Trim().Trim('"');
+            if ((folder.Length > 0 ? folder : RecordingSettings.DefaultFolder()) != _saved.EffectiveFolder()) return true;
+            if (!Number(RetentionDays, 0, 3650, out var days) || days != _saved.RetentionDays) return true;
+            if (!Number(MaxGb, 0, 1_000_000, out var max) || max != _saved.MaxGb) return true;
+            if (!Number(MinFreeGb, RecordingSettings.MinimumFreeGbFloor, 1_000_000, out var free) || free != _saved.MinFreeGb) return true;
+            if (!Number(CompactDays, 0, 3650, out var compact) || compact != _saved.CompactAfterDays) return true;
+            if (!Number(BackfillDays, 0, 365, out var backfill) || backfill != _saved.BackfillDays) return true;
+            if (CompactAnalyze != _saved.CompactAnalyze || KeepInTray != _saved.KeepInTray) return true;
+            var saved = new Dictionary<(long Device, ushort Channel), RecordingCamera>();
+            foreach (var camera in _saved.Cameras) saved[(camera.Device, camera.Channel)] = camera;
+            foreach (var row in Rows)
+            {
+                if (row.ToCamera() is not { } camera) return true;
+                if (saved.Remove((row.Device, row.Channel), out var stored))
+                {
+                    if (!SameCamera(camera, stored)) return true;
+                }
+                else if (!IsDefaultCamera(camera)) return true;
+            }
+            return false;
+        }
+    }
+    /// <summary>Mensagem da página: validação/salvamento na frente do aviso de mudanças não salvas.</summary>
+    public string Notice => Message.Length > 0 ? Message : HasUnsavedChanges ? "Há mudanças que ainda não foram salvas." : "";
 
     public void Initialize(RecordingSettings settings, IReadOnlyList<Device> devices)
     {
@@ -124,6 +156,7 @@ public sealed partial class RecordingViewModel : ObservableObject, IAsyncDisposa
         SyncRows(devices);
         _service.Apply(_saved, devices);
         OnPropertyChanged(nameof(ShouldKeepInTray));
+        RaiseUnsavedChanged(false);
     }
 
     public void UpdateDevices(IReadOnlyList<Device> devices)
@@ -140,11 +173,14 @@ public sealed partial class RecordingViewModel : ObservableObject, IAsyncDisposa
     public void DeviceChanged(long device) => _service.RestartDevice(device);
 
     /// <summary>Esquece as câmeras do equipamento excluído. Os vídeos ficam.</summary>
-    public void DeviceDeleted(long device)
+    public async Task DeviceDeleted(long device)
     {
         if (_saved.Cameras.RemoveAll(c => c.Device == device) == 0) return;
+        var snapshot = _saved.Clone();
         _service.ApplySettings(_saved);
-        try { Persist(_saved); } catch (Exception ex) { AppLog.Warn("Não foi possível atualizar a configuração de gravação.", ex); }
+        try { await Task.Run(() => Persist(snapshot)); }
+        catch (Exception ex) { AppLog.Warn("Não foi possível atualizar a configuração de gravação.", ex); }
+        RaiseUnsavedChanged(false);
     }
 
     private void LoadFields()
@@ -154,6 +190,7 @@ public sealed partial class RecordingViewModel : ObservableObject, IAsyncDisposa
         MaxGb = _saved.MaxGb.ToString(CultureInfo.InvariantCulture);
         MinFreeGb = _saved.MinFreeGb.ToString(CultureInfo.InvariantCulture);
         CompactDays = _saved.CompactAfterDays.ToString(CultureInfo.InvariantCulture);
+        BackfillDays = _saved.BackfillDays.ToString(CultureInfo.InvariantCulture);
         CompactAnalyze = _saved.CompactAnalyze;
         KeepInTray = _saved.KeepInTray;
     }
@@ -170,12 +207,14 @@ public sealed partial class RecordingViewModel : ObservableObject, IAsyncDisposa
                 {
                     row = new RecordingRowViewModel(device.Id, channel.Number);
                     row.Load(SavedCamera(device.Id, channel.Number));
+                    row.PropertyChanged += OnRowPropertyChanged;
                 }
                 row.DeviceName = device.Config.Name; row.ChannelName = channel.Name;
                 Rows.Add(row);
             }
         ApplySnapshot(_service.Snapshot);
         OnPropertyChanged(nameof(HasNoRows));
+        RaiseUnsavedChanged(false);
     }
 
     private RecordingCamera? SavedCamera(long device, ushort channel) => _saved.Cameras.FirstOrDefault(c => c.Device == device && c.Channel == channel);
@@ -201,6 +240,7 @@ public sealed partial class RecordingViewModel : ObservableObject, IAsyncDisposa
         if (snapshot.Compaction.Files > 0) parts.Add($"{snapshot.Compaction.SavedBytes / gb:0.0} GB economizados na compactação desde a abertura");
         if (snapshot.RemainingDays is { } days) parts.Add($"cabem cerca de {days:0.#} dias neste ritmo");
         StorageText = string.Join(" · ", parts);
+        BackfillText = snapshot.Backfill.Message.Length > 0 ? snapshot.Backfill.Message : _saved.BackfillDays > 0 ? "Procurando falhas…" : "Desligado.";
         if (snapshot.HasProblem != _hadProblem)
         {
             _hadProblem = snapshot.HasProblem;
@@ -229,6 +269,14 @@ public sealed partial class RecordingViewModel : ObservableObject, IAsyncDisposa
 
     [RelayCommand] private void ConfirmClock() { ClockProblem = ""; _service.ConfirmClock(); }
     [RelayCommand] private void AcceptDisk() => _service.AcceptDisk();
+
+    [RelayCommand]
+    private void BackfillNow()
+    {
+        if (_saved.BackfillDays <= 0) { Message = "Ative “Completar falhas do DVR (dias)” e salve para completar falhas."; return; }
+        Message = "";
+        _service.BackfillNow();
+    }
 
     [RelayCommand]
     private void RecordAll() { foreach (var row in Rows) row.ModeIndex = (int)RecordingMode.Continuous; }
@@ -301,6 +349,7 @@ public sealed partial class RecordingViewModel : ObservableObject, IAsyncDisposa
         _service.ApplySettings(_saved);
         ApplySnapshot(_service.Snapshot);
         OnPropertyChanged(nameof(ShouldKeepInTray));
+        RaiseUnsavedChanged(false);
     }
 
     private RecordingSettings? BuildSettings()
@@ -311,8 +360,10 @@ public sealed partial class RecordingViewModel : ObservableObject, IAsyncDisposa
         if (!Number(MaxGb, 0, 1_000_000, out var maximum)) { Message = "Tamanho máximo: use um número em GB, ou 0 para não limitar."; return null; }
         if (!Number(MinFreeGb, RecordingSettings.MinimumFreeGbFloor, 1_000_000, out var free)) { Message = $"Espaço livre mínimo: use {RecordingSettings.MinimumFreeGbFloor} GB ou mais."; return null; }
         if (!Number(CompactDays, 0, 3650, out var compact)) { Message = "Compactar depois de: use um número de 0 a 3650 dias."; return null; }
+        if (!Number(BackfillDays, 0, 365, out var backfill)) { Message = "Completar falhas do DVR: use um número de 0 a 365 dias."; return null; }
         var next = _saved.Clone();
         next.CompactAfterDays = compact; next.CompactAnalyze = CompactAnalyze;
+        next.BackfillDays = backfill;
         next.Folder = folder == RecordingSettings.DefaultFolder() ? "" : folder;
         next.RetentionDays = days; next.MaxGb = maximum; next.MinFreeGb = free; next.KeepInTray = KeepInTray;
         foreach (var row in Rows)
@@ -327,6 +378,40 @@ public sealed partial class RecordingViewModel : ObservableObject, IAsyncDisposa
 
     private static bool Number(string text, int minimum, int maximum, out int value) =>
         int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out value) && value >= minimum && value <= maximum;
+
+    private static bool SameCamera(RecordingCamera current, RecordingCamera saved) =>
+        current.Mode == saved.Mode && current.Hd == saved.Hd && current.Days == saved.Days
+        && current.StartMinute == saved.StartMinute && current.EndMinute == saved.EndMinute;
+
+    private static bool IsDefaultCamera(RecordingCamera camera) =>
+        camera.Mode == RecordingMode.Off && camera.Hd && camera.Days == RecordingCamera.EveryDay
+        && camera.StartMinute == 18 * 60 && camera.EndMinute == 6 * 60;
+
+    partial void OnFolderChanged(string value) => OnEditableFieldChanged();
+    partial void OnRetentionDaysChanged(string value) => OnEditableFieldChanged();
+    partial void OnMaxGbChanged(string value) => OnEditableFieldChanged();
+    partial void OnMinFreeGbChanged(string value) => OnEditableFieldChanged();
+    partial void OnCompactDaysChanged(string value) => OnEditableFieldChanged();
+    partial void OnBackfillDaysChanged(string value) => OnEditableFieldChanged();
+    partial void OnCompactAnalyzeChanged(bool value) => OnEditableFieldChanged();
+    partial void OnKeepInTrayChanged(bool value) => OnEditableFieldChanged();
+    partial void OnMessageChanged(string value) => OnPropertyChanged(nameof(Notice));
+
+    private void OnEditableFieldChanged() => RaiseUnsavedChanged(true);
+
+    private void OnRowPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (nameof(RecordingRowViewModel.ModeIndex) or nameof(RecordingRowViewModel.QualityIndex)
+            or nameof(RecordingRowViewModel.DayIndex) or nameof(RecordingRowViewModel.Start) or nameof(RecordingRowViewModel.End))) return;
+        OnEditableFieldChanged();
+    }
+
+    private void RaiseUnsavedChanged(bool clearMessage)
+    {
+        if (clearMessage && Message.Length > 0) Message = "";
+        OnPropertyChanged(nameof(HasUnsavedChanges));
+        OnPropertyChanged(nameof(Notice));
+    }
 
     private void Persist(RecordingSettings settings)
     {

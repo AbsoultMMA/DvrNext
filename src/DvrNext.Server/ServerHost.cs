@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.WebSockets;
 using System.Reflection;
 using System.Text.Json;
+using Microsoft.AspNetCore.HttpOverrides;
 using DvrNext.Core;
 using DvrNext.Media;
 using DvrNext.Media.Live;
@@ -33,6 +34,7 @@ public static class ServerHost
     private sealed record ApproveBody(string Codigo, string Nome);
     private sealed record DeviceBody(long? Id, string Nome, string Endereco, int Porta, string Usuario, string Senha, string Fabricante);
     private sealed record ViewBody(string? Slug, string Nome, int Colunas, bool Hd, List<ViewCamera> Cameras, bool Imagens = false);
+    private sealed record RotationBody(bool Ativo, int Segundos);
     private sealed record RecordingBody(int Dias, int MaximoGb, int LivreGb, int CompactarDias, bool CompactarAnalisar, bool Confirmado, List<RecordingCamera> Cameras);
 
     private static Dictionary<string, (byte[], string)> LoadFiles()
@@ -42,7 +44,7 @@ public static class ServerHost
         {
             using var stream = assembly.GetManifestResourceStream(n)!;
             var data = new byte[stream.Length]; stream.ReadExactly(data);
-            return (data, Path.GetExtension(n) switch { ".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".css" => "text/css; charset=utf-8", ".mp4" => "video/mp4", _ => "text/plain; charset=utf-8" });
+            return (data, Path.GetExtension(n) switch { ".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".css" => "text/css; charset=utf-8", ".mp4" => "video/mp4", ".png" => "image/png", ".webmanifest" => "application/manifest+json; charset=utf-8", _ => "text/plain; charset=utf-8" });
         });
     }
 
@@ -59,17 +61,22 @@ public static class ServerHost
         });
         builder.Services.Configure<HostOptions>(h => h.ShutdownTimeout = TimeSpan.FromSeconds(8));
         builder.Services.Configure<RouteHandlerOptions>(r => r.ThrowOnBadRequest = true);
-        builder.Services.AddSingleton(new ServerState(options));
+        // Atrás de um proxy confiável (nginx/Caddy), quem informa o IP e o HTTPS reais é o cabeçalho Forwarded.
+        var trust = Environment.GetEnvironmentVariable("DVR_NEXT_TRUST_PROXY");
+        var trustProxy = string.Equals(trust, "1", StringComparison.Ordinal) || string.Equals(trust, "true", StringComparison.OrdinalIgnoreCase);
+        if (trustProxy) builder.Services.Configure<ForwardedHeadersOptions>(o => o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost);
+        // Fábrica (e não instância pronta): o DI cria e descarta o ServerState, esperando o encerramento de Hub/Images.
+        builder.Services.AddSingleton(_ => new ServerState(options));
         var app = builder.Build();
+        if (trustProxy) app.UseForwardedHeaders();
         var state = app.Services.GetRequiredService<ServerState>();
-        app.Lifetime.ApplicationStopping.Register(() => { _ = state.Images.DisposeAsync().AsTask(); _ = state.Hub.DisposeAsync().AsTask(); });
 
         // Precisa vir antes da checagem de origem, que só reconhece o pedido de vídeo depois deste passo.
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15), KeepAliveTimeout = TimeSpan.FromSeconds(30) });
         app.Use(async (http, next) =>
         {
             var headers = http.Response.Headers;
-            headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+            headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
             headers.XContentTypeOptions = "nosniff"; headers["Referrer-Policy"] = "no-referrer"; headers.CacheControl = "no-store";
             try
             {
@@ -91,7 +98,7 @@ public static class ServerHost
         app.MapGet("/admin", () => Page("admin.html"));
         app.MapGet("/tv/{slug?}", () => Page("tv.html"));
         app.MapGet("/licenca", () => Page("LICENSE"));
-        foreach (var name in Files.Keys.Where(n => n.EndsWith(".js", StringComparison.Ordinal) || n.EndsWith(".css", StringComparison.Ordinal) || n.EndsWith(".mp4", StringComparison.Ordinal))) app.MapGet("/" + name, () => Page(name));
+        foreach (var name in Files.Keys.Where(n => n.EndsWith(".js", StringComparison.Ordinal) || n.EndsWith(".css", StringComparison.Ordinal) || n.EndsWith(".mp4", StringComparison.Ordinal) || n.EndsWith(".png", StringComparison.Ordinal) || n.EndsWith(".webmanifest", StringComparison.Ordinal))) app.MapGet("/" + name, () => Page(name));
 
         string Token(HttpContext http) => http.Request.Cookies[Cookie] ?? "";
         string Address(HttpContext http) => http.Connection.RemoteIpAddress?.ToString() ?? "?";
@@ -111,7 +118,7 @@ public static class ServerHost
         void SetCookie(HttpContext http, string token, TimeSpan? age) => http.Response.Cookies.Append(Cookie, token,
             new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = http.Request.IsHttps, Path = "/", MaxAge = age });
 
-        app.MapGet("/api/estado", (HttpContext http) => Results.Json(new { versao = Version, nome = state.Panel.Name, tema = state.Panel.Theme, cor = state.Panel.Color, configurado = !state.NeedsPassword, papel = state.Access.RoleOf(Token(http)).ToString().ToLowerInvariant(), fonte = options.SourceUrl }));
+        app.MapGet("/api/estado", (HttpContext http) => Results.Json(new { versao = Version, nome = state.Panel.Name, tema = state.Panel.Theme, cor = state.Panel.Color, configurado = !state.NeedsPassword, papel = state.Access.RoleOf(Token(http)).ToString().ToLowerInvariant(), fonte = options.SourceUrl, hoje = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }));
         app.MapPost("/api/configurar", (HttpContext http, SetupBody body) => { SetCookie(http, state.Access.Setup(body.Senha ?? ""), null); return Ok(); });
         app.MapPost("/api/entrar", (HttpContext http, LoginBody body) => { SetCookie(http, state.Access.Login(body.Usuario ?? "", body.Senha ?? "", Address(http), body.Manter), body.Manter ? KeptCookie : null); return Ok(); });
         app.MapPost("/api/sair", (HttpContext http) => { state.Access.Logout(Token(http)); http.Response.Cookies.Delete(Cookie); return Ok(); });
@@ -124,6 +131,7 @@ public static class ServerHost
             return Results.Json(new { autorizada = token is not null });
         });
         app.MapGet("/api/tv/telas", (HttpContext http) => { var visitor = Need(http, Role.Tv); return Results.Json(state.ViewsFor(visitor).Select(v => new { v.Slug, v.Name, Total = v.Cameras.Count }), Web); });
+        app.MapGet("/api/tv/rodizio", (HttpContext http) => { Need(http, Role.Tv); var rotation = state.Rotation; return Results.Json(new { ativo = rotation.Active, segundos = rotation.Seconds }, Web); });
         app.MapGet("/api/tv/tela/{slug}", (HttpContext http, string slug) =>
         {
             var visitor = Need(http, Role.Tv);
@@ -232,11 +240,12 @@ public static class ServerHost
         });
         admin.MapPost("/aparencia", (PanelSettings b) => { state.SavePanel(b); return Ok(); });
         admin.MapPost("/atualizacao/modo", (UpdateBody b) => { state.UpdateMode = b.Modo ?? ""; return Ok(); });
-        admin.MapPost("/atualizacao/procurar", async () => { await state.Updates.CheckAsync(); return Ok(); });
+        admin.MapPost("/atualizacao/procurar", async () => { if (!await state.Updates.CheckAsync()) throw new ServerException("Já existe uma procura em andamento. Tente de novo em instantes.", 409); return Ok(); });
         admin.MapPost("/atualizacao/instalar", () => { state.Updates.Install(); return Ok(); });
         admin.MapDelete("/dvr/{id:long}", (long id) => { state.DeleteDevice(id); return Ok(); });
         admin.MapPost("/tela", (ViewBody b) => Results.Json(new { slug = state.SaveView(b.Slug, b.Nome ?? "", b.Colunas, b.Hd, b.Cameras ?? [], b.Imagens) }));
         admin.MapDelete("/tela/{slug}", (string slug) => { state.DeleteView(slug); return Ok(); });
+        admin.MapPost("/rodizio", (RotationBody b) => { state.SaveRotation(b.Ativo, b.Segundos); return Ok(); });
         admin.MapPost("/tv", (ApproveBody b) => { state.Access.ApprovePairing(b.Codigo ?? "", b.Nome ?? ""); return Ok(); });
         admin.MapDelete("/tv/{id}", (string id) => { state.Access.RevokeTv(id); return Ok(); });
         admin.MapPost("/usuario", (UserBody b) => { state.SaveUser(b.Id, b.Nome ?? "", b.Senha ?? "", b.Todas, b.Gravacoes, b.Cameras ?? []); return Ok(); });
@@ -312,7 +321,7 @@ public static class ServerHost
     /// <summary>O caminho vem sempre da lista de gravações, nunca do pedido.</summary>
     private static IResult RecordingFile(ServerState state, long device, ushort channel, DateTime start, string? download)
     {
-        var file = state.Recordings(device, channel, DateOnly.FromDateTime(start)).FirstOrDefault(f => f.Start == start) ?? throw new ServerException("Gravação não encontrada.", 404);
+        var file = state.FindRecording(device, channel, start) ?? throw new ServerException("Gravação não encontrada.", 404);
         FileStream stream;
         try { stream = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new ServerException("Gravação não encontrada.", 404); }
@@ -432,6 +441,7 @@ public static class ServerHost
                 }),
             }),
             telas = state.Views,
+            rodizio = new { ativo = state.Rotation.Active, segundos = state.Rotation.Seconds },
             tvs = state.Access.Tvs.Select(t => new { t.Id, nome = t.Name, desde = t.Created.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) }),
             // O resumo da senha não sai do servidor.
             usuarios = state.Access.Users.Select(u => new { u.Id, nome = u.Name, todas = u.AllCameras, gravacoes = u.Recordings, u.Cameras }),

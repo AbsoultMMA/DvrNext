@@ -187,16 +187,34 @@ public sealed class UpdateSwap(string source, string target)
                 File.Move(Path.Combine(New, file), Folder(current)); _placed.Add(file);
             }
         }
-        catch { Undo(); throw; }
+        catch
+        {
+            // O erro original precisa chegar a quem chamou, mesmo que o desfazer também falhe em algum arquivo.
+            try { Undo(); } catch { }
+            throw;
+        }
     }
 
     public void Undo()
     {
         var rejected = Path.Combine(_work, "recusado");
-        foreach (var file in Enumerable.Reverse(_placed)) File.Move(Path.Combine(target, file), Folder(Path.Combine(rejected, file)), overwrite: true);
-        foreach (var file in Enumerable.Reverse(_moved)) File.Move(Path.Combine(Old, file), Path.Combine(target, file));
-        _placed.Clear(); _moved.Clear();
-        Clean(target);
+        var failures = new List<Exception>();
+        var remainingPlaced = new List<string>();
+        var remainingMoved = new List<string>();
+        foreach (var file in Enumerable.Reverse(_placed))
+        {
+            try { File.Move(Path.Combine(target, file), Folder(Path.Combine(rejected, file)), overwrite: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failures.Add(ex); remainingPlaced.Add(file); }
+        }
+        foreach (var file in Enumerable.Reverse(_moved))
+        {
+            try { File.Move(Path.Combine(Old, file), Path.Combine(target, file)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failures.Add(ex); remainingMoved.Add(file); }
+        }
+        _placed.Clear(); _placed.AddRange(remainingPlaced);
+        _moved.Clear(); _moved.AddRange(remainingMoved);
+        if (failures.Count == 0) Clean(target);
+        else throw new IOException("Não foi possível desfazer a troca de arquivos por completo.", failures[0]);
     }
 
     /// <summary>Apaga a cópia anterior. O que ainda estiver em uso fica para a próxima vez.</summary>

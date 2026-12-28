@@ -22,6 +22,7 @@ public sealed class DeviceSessionManager : IAsyncDisposable
         public string Message { get; set; } = "";
         public string Detail { get; set; } = "";
         public bool AuthenticationBlocked { get; set; }
+        public bool CtsDisposed { get; set; }
     }
 
     private readonly object _gate = new();
@@ -53,18 +54,22 @@ public sealed class DeviceSessionManager : IAsyncDisposable
     {
         DeviceStateChange change;
         Entry entry;
+        Entry? previous = null;
         lock (_gate)
         {
             if (_entries.TryGetValue(device.Id, out var existing))
             {
                 if (existing.State is DeviceConnectionState.Connecting or DeviceConnectionState.Online or DeviceConnectionState.Reconnecting) return;
                 if (existing.AuthenticationBlocked && !userInitiated) return;
-                existing.Cts.Cancel();
+                previous = existing;
+                CancelCts(existing);
             }
             entry = new Entry { Device = device, Cts = new CancellationTokenSource(), State = DeviceConnectionState.Connecting, Message = "Conectando ao equipamento…" };
             _entries[device.Id] = entry;
             change = new DeviceStateChange(device.Id, entry.State, entry.Message);
         }
+        // Se o loop antigo ainda estiver terminando, o finally dele descarta o CTS.
+        if (previous is { Loop: null or { IsCompleted: true } }) DisposeCts(previous);
         StateChanged?.Invoke(change);
         entry.Loop = Task.Run(() => RunAsync(entry));
     }
@@ -75,13 +80,33 @@ public sealed class DeviceSessionManager : IAsyncDisposable
         lock (_gate)
         {
             _entries.Remove(id, out entry);
-            entry?.Cts.Cancel();
+            if (entry is not null) CancelCts(entry);
         }
         StateChanged?.Invoke(new DeviceStateChange(id, DeviceConnectionState.Offline, "Equipamento desconectado."));
         if (entry?.Loop is { } loop)
         {
             try { await loop.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch { }
         }
+        if (entry is not null && entry.Loop is (null or { IsCompleted: true })) DisposeCts(entry);
+    }
+
+    private void CancelCts(Entry entry)
+    {
+        lock (_gate)
+        {
+            if (entry.CtsDisposed) return;
+            try { entry.Cts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    private void DisposeCts(Entry entry)
+    {
+        lock (_gate)
+        {
+            if (entry.CtsDisposed) return;
+            entry.CtsDisposed = true;
+        }
+        try { entry.Cts.Dispose(); } catch { }
     }
 
     private void Publish(Entry entry, DeviceConnectionState state, string message, string detail = "")
@@ -174,6 +199,10 @@ public sealed class DeviceSessionManager : IAsyncDisposable
             Publish(entry, DeviceConnectionState.Error, FriendlyError.Text(ex), FriendlyError.Technical(ex));
             RemoveEntry(entry);
         }
+        finally
+        {
+            DisposeCts(entry);
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -184,8 +213,8 @@ public sealed class DeviceSessionManager : IAsyncDisposable
             entries = [.. _entries.Values];
             _entries.Clear();
         }
-        foreach (var entry in entries) entry.Cts.Cancel();
+        foreach (var entry in entries) CancelCts(entry);
         try { await Task.WhenAll(entries.Where(e => e.Loop is not null).Select(e => e.Loop!)).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch { }
-        foreach (var entry in entries) entry.Cts.Dispose();
+        foreach (var entry in entries) if (entry.Loop is (null or { IsCompleted: true })) DisposeCts(entry);
     }
 }

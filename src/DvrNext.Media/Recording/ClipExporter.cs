@@ -76,6 +76,9 @@ public static class ClipExporter
                 if (!chunk.IsInit) return sawInit;
                 sawInit = Mp4Fragments.VideoDescription(chunk.Data);
             }
+            // MP4 comum (como um trecho copiado do DVR): o moov vem antes do mdat e o leitor de fragmentos termina sem
+            // devolver mdat; o cabeçalho lido já basta para conferir o formato.
+            return sawInit;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or MediaException) { }
         return null;

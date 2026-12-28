@@ -261,6 +261,7 @@
                 </StackPanel>
               </StackPanel>
               <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                <Button Classes="action" Content="{Binding Playback.LocalProtectionLabel}" Command="{Binding Playback.ToggleLocalProtectionCommand}" IsVisible="{Binding Playback.CanProtectLocal}" ToolTip.Tip="A limpeza automática não apaga as gravações protegidas" AutomationProperties.Name="Proteger ou desproteger as gravações deste período" />
                 <Button Classes="action" Command="{Binding SavePlaybackPhotoCommand}" IsEnabled="{Binding Playback.CanSavePhoto}" ToolTip.Tip="Salvar imagem da gravação no horário exibido (S)" AutomationProperties.Name="Salvar foto da gravação">
                   <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconPhoto}" Shape="{StaticResource IconPhotoShape}" /><TextBlock Text="Salvar foto" VerticalAlignment="Center" /></StackPanel>
                 </Button>
@@ -459,6 +460,15 @@
                       </StackPanel>
                     </WrapPanel>
                     <TextBlock Text="As gravações mais antigas são apagadas sozinhas quando vencem ou quando falta espaço. Use 0 para não limitar. Uma câmera a 4 Mbps ocupa cerca de 43 GB por dia." Classes="label" TextWrapping="Wrap" />
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="Completar falhas do DVR (dias)" Classes="label" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBox Classes="field" Text="{Binding BackfillDays, Mode=TwoWay}" Width="130" HorizontalAlignment="Left" AutomationProperties.Name="Completar falhas do DVR nos últimos dias" ToolTip.Tip="0 desliga" />
+                        <Button Classes="action" Content="Completar agora" Command="{Binding BackfillNowCommand}" AutomationProperties.Name="Completar falhas agora" ToolTip.Tip="Procura no DVR os trechos que faltam e copia agora" />
+                      </StackPanel>
+                      <TextBlock Text="{Binding BackfillText}" Classes="label" TextWrapping="Wrap" />
+                      <TextBlock Text="Copia do DVR os trechos que faltam na gravação local dos últimos N dias, só nos horários em que a câmera deveria estar gravando aqui. Respeita a retenção, o tamanho máximo e o espaço livre mínimo." Classes="label" TextWrapping="Wrap" />
+                    </StackPanel>
                     <CheckBox Content="Ao fechar a janela, continuar gravando na bandeja" IsChecked="{Binding KeepInTray, Mode=TwoWay}" IsVisible="{Binding TraySupported}" AutomationProperties.Name="Continuar gravando na bandeja ao fechar a janela" />
                     <Expander Header="Avançado (T.I.)" HorizontalAlignment="Stretch">
                       <StackPanel Spacing="12">
@@ -480,7 +490,7 @@
             </ScrollViewer>
             <Grid Grid.Row="2" ColumnDefinitions="Auto,*" Margin="0,16,0,0">
               <Button Classes="action accent" Content="Salvar" Command="{Binding LocalRecording.SaveCommand}" MinWidth="96" />
-              <TextBlock Grid.Column="1" Text="{Binding LocalRecording.Message}" Classes="label" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0,0,0" />
+              <TextBlock Grid.Column="1" Text="{Binding LocalRecording.Notice}" Classes="label" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0,0,0" />
             </Grid>
           </Grid>
           <Grid Classes="page" VerticalAlignment="Top" RowDefinitions="Auto,*,Auto" IsVisible="{Binding IsOptionsPage}">
@@ -610,7 +620,7 @@
         </Border>
       </Grid>
     </Grid>
-    <Border x:Name="PhotoToast" Classes="photoToast" Classes.error="{Binding IsPhotoMessageError}" IsVisible="{Binding IsPhotoMessageVisible}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" MaxWidth="760" Padding="16,8" CornerRadius="6" BoxShadow="0 4 14 0 #55000000" IsHitTestVisible="{Binding ToastActionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" AutomationProperties.Name="{Binding PhotoMessage}" ToolTip.Tip="{Binding PhotoMessage}">
+    <Border x:Name="PhotoToast" Classes="photoToast" Classes.error="{Binding IsPhotoMessageError}" IsVisible="{Binding IsPhotoMessageVisible}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" MaxWidth="760" Padding="16,8" CornerRadius="6" BoxShadow="0 4 14 0 #55000000" IsHitTestVisible="{Binding ToastActionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" AutomationProperties.Name="{Binding PhotoMessage}" AutomationProperties.LiveSetting="Assertive" ToolTip.Tip="{Binding PhotoMessage}">
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock Text="{Binding PhotoMessage}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
         <Button Grid.Column="1" Classes="action accent" Margin="16,0,0,0" Content="{Binding ToastActionText}" Command="{Binding RunToastActionCommand}" IsVisible="{Binding ToastActionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />

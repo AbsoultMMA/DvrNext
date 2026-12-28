@@ -100,7 +100,7 @@ public sealed class MotionWatch(LiveHub hub, Func<string> ffmpegPath, Action<Liv
                         var frame = new byte[MotionDetector.Width * MotionDetector.Height];
                         while (await output.ReadAtLeastAsync(frame, frame.Length, throwOnEndOfStream: false).ConfigureAwait(false) == frame.Length)
                             if (motion.Add(frame) && !ct.IsCancellationRequested) moved(key);
-                    });
+                    }, System.Diagnostics.ProcessPriorityClass.BelowNormal);
                 }
                 if (converter is null) continue;
                 try { await converter.WriteAsync(chunk.Data, ct).ConfigureAwait(false); }

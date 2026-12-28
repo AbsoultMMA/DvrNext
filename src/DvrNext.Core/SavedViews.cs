@@ -28,6 +28,7 @@ public sealed class SavedViewSettings
     {
         var value = string.IsNullOrWhiteSpace(json) ? new SavedViewSettings() : JsonSerializer.Deserialize<SavedViewSettings>(json) ?? new SavedViewSettings();
         value.Views = [.. (value.Views ?? []).Where(v => v is { View: not null } && !string.IsNullOrWhiteSpace(v.Name)).Take(MaxViews)];
+        foreach (var view in value.Views) view.View.Slots ??= [];
         if (!Intervals.Contains(value.RotateSeconds)) value.RotateSeconds = 15;
         return value;
     }

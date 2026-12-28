@@ -11,8 +11,10 @@ public sealed record LiveImage(byte[]? Jpeg, string Status = "");
 /// Vídeo ao vivo como sequência de fotos, para a TV que não consegue tocar tantos vídeos juntos ou não abre o formato da
 /// câmera. Usa a mesma conexão do <see cref="LiveHub"/> e divide uma conversão entre todas as telas da mesma câmera.
 /// </summary>
-public sealed class LiveImages(LiveHub hub, Func<string> ffmpegPath) : IAsyncDisposable
+public sealed class LiveImages(LiveHub hub, Func<string> ffmpegPath, TimeSpan? linger = null) : IAsyncDisposable
 {
+    /// <summary>Mantém a conversão após a última tela sair, para a troca de tela do rodízio não recriar o FFmpeg.</summary>
+    private readonly TimeSpan _linger = linger ?? TimeSpan.FromSeconds(3);
     private readonly object _gate = new();
     private readonly Dictionary<LiveKey, ImageStream> _streams = [];
     private bool _disposed;
@@ -25,23 +27,40 @@ public sealed class LiveImages(LiveHub hub, Func<string> ffmpegPath) : IAsyncDis
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_streams.TryGetValue(key, out var stream)) _streams[key] = stream = new ImageStream(hub.Subscribe(key), ffmpegPath);
+            if (!_streams.TryGetValue(key, out var stream))
+            {
+                ImageStream? created = null;
+                created = new ImageStream(hub.Subscribe(key), ffmpegPath, _linger, () => Expire(key, created!));
+                stream = created;
+                _streams[key] = stream;
+                // O DVR foi alterado ou o servidor está fechando: quem chegar depois começa uma conversão nova.
+                // A continuação é registrada uma vez por conversão, e não a cada tela que chega.
+                var started = stream;
+                _ = started.Completion.ContinueWith(_ => Expire(key, started), TaskScheduler.Default);
+            }
             var viewer = new LiveImageSubscription(this, key, stream);
             stream.Add(viewer);
-            // O DVR foi alterado ou o servidor está fechando: quem chegar depois começa uma conversão nova.
-            _ = stream.Completion.ContinueWith(_ => { lock (_gate) if (_streams.TryGetValue(key, out var current) && ReferenceEquals(current, stream)) _streams.Remove(key); }, TaskScheduler.Default);
             return viewer;
         }
     }
 
     internal void Remove(LiveImageSubscription viewer, LiveKey key, ImageStream stream)
     {
+        lock (_gate) stream.Remove(viewer);
+    }
+
+    /// <summary>Remove a conversão só se ainda for a atual e ninguém tiver entrado durante a espera.</summary>
+    private void Expire(LiveKey key, ImageStream stream)
+    {
+        var stop = false;
         lock (_gate)
         {
-            if (!stream.Remove(viewer)) return;
-            if (_streams.TryGetValue(key, out var current) && ReferenceEquals(current, stream)) _streams.Remove(key);
+            if (_streams.TryGetValue(key, out var current) && ReferenceEquals(current, stream) && stream.ViewerCount == 0)
+            {
+                _streams.Remove(key); stop = true;
+            }
         }
-        stream.Stop();
+        if (stop) stream.Stop();
     }
 
     public async ValueTask DisposeAsync()
@@ -75,16 +94,46 @@ internal sealed class ImageStream
     private readonly CancellationTokenSource _cts = new();
     private readonly LiveSubscription _source;
     private readonly Func<string> _ffmpegPath;
+    private readonly TimeSpan _linger;
+    private readonly Action _expire;
+    private CancellationTokenSource? _lingerCts;
     private LiveImage _last = new(null, "Conectando…");
     private bool _ended;
 
-    public ImageStream(LiveSubscription source, Func<string> ffmpegPath) { _source = source; _ffmpegPath = ffmpegPath; Completion = Task.Run(RunAsync); }
+    public ImageStream(LiveSubscription source, Func<string> ffmpegPath, TimeSpan linger, Action expire)
+    {
+        _source = source; _ffmpegPath = ffmpegPath; _linger = linger; _expire = expire; Completion = Task.Run(RunAsync);
+    }
     public Task Completion { get; }
+    public int ViewerCount { get { lock (_gate) return _viewers.Count; } }
 
-    public void Add(LiveImageSubscription viewer) { lock (_gate) { _viewers.Add(viewer); viewer.Push(_last); if (_ended) viewer.Complete(); } }
-    /// <summary>Verdadeiro quando saiu a última tela.</summary>
-    public bool Remove(LiveImageSubscription viewer) { lock (_gate) return _viewers.Remove(viewer) && _viewers.Count == 0; }
-    public void Stop() => _cts.Cancel();
+    public void Add(LiveImageSubscription viewer) { lock (_gate) { _viewers.Add(viewer); CancelLinger(); viewer.Push(_last); if (_ended) viewer.Complete(); } }
+    /// <summary>Ao sair a última tela, espera um pouco antes de encerrar, como o vídeo ao vivo faz.</summary>
+    public void Remove(LiveImageSubscription viewer)
+    {
+        lock (_gate)
+        {
+            if (!_viewers.Remove(viewer) || _viewers.Count > 0) return;
+            CancelLinger();
+            var linger = _lingerCts = new CancellationTokenSource();
+            _ = Task.Run(async () =>
+            {
+                try { await Task.Delay(_linger, linger.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
+                lock (_gate) { if (_viewers.Count > 0) return; _lingerCts = null; }
+                linger.Dispose();
+                _expire();
+            });
+        }
+    }
+    public void Stop() { lock (_gate) CancelLinger(); _cts.Cancel(); }
+    private void CancelLinger()
+    {
+        if (_lingerCts is not { } linger) return;
+        _lingerCts = null;
+        try { linger.Cancel(); } catch (ObjectDisposedException) { }
+        linger.Dispose();
+    }
     private void Publish(LiveImage image) { lock (_gate) { _last = image; foreach (var viewer in _viewers) viewer.Push(image); } }
 
     private async Task RunAsync()
@@ -98,7 +147,7 @@ internal sealed class ImageStream
                 if (chunk.IsInit)
                 {
                     if (converter is not null) await converter.DisposeAsync().ConfigureAwait(false);
-                    converter = new LiveConverter(_ffmpegPath(), FfmpegCommands.LiveImages(), async output => { await foreach (var jpeg in JpegFrames.ReadAsync(output).ConfigureAwait(false)) Publish(new(jpeg)); });
+                    converter = new LiveConverter(_ffmpegPath(), FfmpegCommands.LiveImages(), async output => { await foreach (var jpeg in JpegFrames.ReadAsync(output).ConfigureAwait(false)) Publish(new(jpeg)); }, ProcessPriorityClass.BelowNormal);
                 }
                 if (converter is null) continue;
                 // Se a conversão morreu, encerra: a página se conecta de novo e começa outra.
@@ -124,11 +173,16 @@ internal sealed class LiveConverter : IAsyncDisposable
     private readonly Task _reading, _errors;
     private volatile string _error = "";
 
-    public LiveConverter(string ffmpeg, IEnumerable<string> arguments, Func<Stream, Task> read)
+    public LiveConverter(string ffmpeg, IEnumerable<string> arguments, Func<Stream, Task> read, ProcessPriorityClass? priority = null)
     {
         var info = new ProcessStartInfo { FileName = ffmpeg, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         _process = FfmpegProcess.Start(info);
+        if (priority is { } nice)
+        {
+            try { _process.PriorityClass = nice; }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+        }
         _reading = Task.Run(async () =>
         {
             try { await read(_process.StandardOutput.BaseStream).ConfigureAwait(false); }

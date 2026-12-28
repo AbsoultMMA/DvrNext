@@ -98,6 +98,7 @@ static async Task HandleAsync(TcpClient client, string[] names)
                     response["params"] = new JsonObject { ["table"] = table };
                 }
                 else if (method is "global.keepAlive" or "mediaFileFind.close" or "mediaFileFind.destroy") { }
+                else if (method == "global.getCurrentTime") response["params"] = new JsonObject { ["time"] = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}" };
                 else if (method == "mediaFileFind.factory.create") response["result"] = 42;
                 else if (method == "mediaFileFind.findFile") recordingSent = false;
                 else if (method == "mediaFileFind.findNextFile" && !recordingSent)

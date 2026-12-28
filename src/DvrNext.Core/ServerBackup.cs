@@ -25,11 +25,11 @@ public static class ServerBackup
 
     public static ServerBackupContent Import(string text, string password)
     {
+        byte[]? plain = null;
         try
         {
-            var plain = SealedFile.Open(Format, text, password);
+            plain = SealedFile.Open(Format, text, password);
             var content = JsonSerializer.Deserialize<ServerBackupContent>(plain);
-            Array.Clear(plain);
             if (content is not { Devices: not null, Server: not null, Recording: not null } || content.Devices.Any(d => d is not { Id: > 0, Config: not null, Password: not null }) || content.Devices.DistinctBy(d => d.Id).Count() != content.Devices.Count) throw new JsonException();
             foreach (var device in content.Devices) device.Config.Validate();
             return content;
@@ -37,5 +37,6 @@ public static class ServerBackup
         catch (JsonException) { throw new DeviceTransferException("Este arquivo não é uma cópia de servidor do DvrNext."); }
         catch (CryptographicException) { throw new DeviceTransferException("Senha errada ou arquivo danificado."); }
         catch (DeviceValidationException ex) { throw new DeviceTransferException(ex.Message); }
+        finally { if (plain is not null) Array.Clear(plain); }
     }
 }

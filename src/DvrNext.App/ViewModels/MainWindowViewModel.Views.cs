@@ -6,7 +6,7 @@ using DvrNext.Core;
 
 namespace DvrNext.App.ViewModels;
 
-public sealed partial class SavedViewItem(SavedView view, Action<SavedViewItem> open, Action<SavedViewItem> delete) : ObservableObject
+public sealed partial class SavedViewItem(SavedView view, Action<SavedViewItem> open, Func<SavedViewItem, Task> delete) : ObservableObject
 {
     /// <summary>O primeiro clique pergunta; o segundo exclui.</summary>
     [ObservableProperty] private bool _askDelete;
@@ -14,7 +14,12 @@ public sealed partial class SavedViewItem(SavedView view, Action<SavedViewItem> 
     public string Name => View.Name;
     public string Detail => View.View.Slots.Count(s => s is not null) is var n && n == 1 ? "1 câmera" : $"{n} câmeras";
     [RelayCommand] private void Open() => open(this);
-    [RelayCommand] private void Delete() { if (AskDelete) delete(this); else AskDelete = true; }
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task Delete()
+    {
+        if (AskDelete) await delete(this);
+        else AskDelete = true;
+    }
 }
 
 /// <summary>Telas salvas com nome e rodízio de câmeras.</summary>
@@ -22,6 +27,7 @@ public sealed partial class MainWindowViewModel
 {
     private static readonly TimeSpan RotationSkipTime = TimeSpan.FromMinutes(5);
     private SavedViewSettings _views = new();
+    private Task _viewsWrite = Task.CompletedTask;
     private ViewPreferences? _rotationHome;
     private CancellationTokenSource? _rotationCts;
     private int _rotationPosition;
@@ -56,14 +62,14 @@ public sealed partial class MainWindowViewModel
     {
         if (value < 0 || value >= SavedViewSettings.Intervals.Count || _views.RotateSeconds == SavedViewSettings.Intervals[value]) return;
         _views.RotateSeconds = SavedViewSettings.Intervals[value];
-        StoreViews();
+        _ = StoreViewsAsync();
     }
     partial void OnRotationSourceIndexChanged(int value)
     {
         if (value < 0 || _views.RotateViews == (value == 1)) return;
         if (IsRotating) StopRotation(restore: true);
         _views.RotateViews = value == 1;
-        StoreViews();
+        _ = StoreViewsAsync();
     }
 
     private void LoadViews(SavedViewSettings settings)
@@ -77,19 +83,38 @@ public sealed partial class MainWindowViewModel
     private void RefreshSavedViews()
     {
         SavedViews.Clear();
-        foreach (var view in _views.Views) SavedViews.Add(new SavedViewItem(view, OpenSavedView, DeleteSavedView));
+        foreach (var view in _views.Views) SavedViews.Add(new SavedViewItem(view, OpenSavedView, DeleteSavedViewAsync));
         OnPropertyChanged(nameof(HasNoSavedViews));
     }
 
-    private bool StoreViews()
+    /// <summary>Grava as telas em segundo plano, em ordem; o chamador que precisa do resultado aguarda a Task.</summary>
+    private Task<bool> StoreViewsAsync()
     {
+        var json = _views.Serialize();
+        var previous = _viewsWrite;
+        var write = PersistViewsAsync(previous, json);
+        _viewsWrite = write;
+        return write;
+    }
+
+    private async Task<bool> PersistViewsAsync(Task previous, string json)
+    {
+        try { await previous.ConfigureAwait(false); } catch { }
         try
         {
-            using var store = DvrNextStore.Open(_options.DatabasePath);
-            store.SetSetting(SavedViewSettings.StoreKey, _views.Serialize());
+            await Task.Run(() =>
+            {
+                using var store = DvrNextStore.Open(_options.DatabasePath);
+                store.SetSetting(SavedViewSettings.StoreKey, json);
+            }).ConfigureAwait(false);
             return true;
         }
-        catch (Exception ex) { ViewsMessage = "Não foi possível salvar."; AppLog.Warn("Não foi possível salvar as telas.", ex); return false; }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Não foi possível salvar as telas.", ex);
+            UiDispatch.Post(() => ViewsMessage = "Não foi possível salvar.");
+            return false;
+        }
     }
 
     // ---------- Telas salvas ----------
@@ -104,10 +129,11 @@ public sealed partial class MainWindowViewModel
 
     [RelayCommand] private void CloseViews() => IsViewsOpen = false;
 
-    [RelayCommand]
-    private void SaveCurrentView()
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task SaveCurrentView()
     {
-        var name = NewViewName.Trim();
+        var typedName = NewViewName;
+        var name = typedName.Trim();
         if (name.Length == 0) { ViewsMessage = "Digite um nome para a tela."; return; }
         if (name.Length > SavedViewSettings.MaxNameLength) name = name[..SavedViewSettings.MaxNameLength].Trim();
         if (ActiveVideos == 0) { ViewsMessage = "Abra pelo menos uma câmera antes de salvar."; return; }
@@ -120,8 +146,8 @@ public sealed partial class MainWindowViewModel
         if (existing is not null) existing.View = view;
         else _views.Views.Add(new SavedView { Name = name, View = view });
         RefreshSavedViews();
-        if (!StoreViews()) return;
-        NewViewName = "";
+        if (!await StoreViewsAsync()) return;
+        if (NewViewName == typedName) NewViewName = "";
         ViewsMessage = existing is null ? $"Tela “{name}” salva." : $"Tela “{name}” atualizada.";
     }
 
@@ -134,12 +160,12 @@ public sealed partial class MainWindowViewModel
         IsViewsOpen = false;
     }
 
-    private void DeleteSavedView(SavedViewItem item)
+    private async Task DeleteSavedViewAsync(SavedViewItem item)
     {
         if (!_views.Views.Remove(item.View)) return;
         if (IsRotating && _views.RotateViews && _views.Views.Count < 2) StopRotation(restore: true);
         RefreshSavedViews();
-        if (StoreViews()) ViewsMessage = $"Tela “{item.Name}” excluída.";
+        if (await StoreViewsAsync()) ViewsMessage = $"Tela “{item.Name}” excluída.";
     }
 
     /// <summary>Monta uma tela inteira sem reiniciar as câmeras que já estão no lugar certo.</summary>
@@ -197,7 +223,7 @@ public sealed partial class MainWindowViewModel
         IsViewsOpen = false;
         StartRotation();
         _views.Rotate = true;
-        StoreViews();
+        _ = StoreViewsAsync();
     }
 
     private void StartRotation()
@@ -221,7 +247,7 @@ public sealed partial class MainWindowViewModel
         _rotationHome = null;
         IsRotating = false;
         _views.Rotate = false;
-        StoreViews();
+        _ = StoreViewsAsync();
         ViewsMessage = "";
         if (restore && home is not null) ApplyView(home);
         AppLog.Info("Rodízio desligado.");

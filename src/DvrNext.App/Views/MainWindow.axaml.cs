@@ -42,7 +42,6 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         SetupKeyboard();
-        for (var i = 0; i < Layouts.Capacity; i++) Mosaic.Children.Add(new LiveTileView());
         DataContextChanged += OnDataContextChanged;
         Opened += OnWindowOpened;
         Mosaic.SizeChanged += (_, e) => ReportLiveArea(e.NewSize);
@@ -76,6 +75,7 @@ public partial class MainWindow : Window
         if (_vm is not null) { _vm.PropertyChanged -= OnViewModelPropertyChanged; _vm.Devices.CollectionChanged -= OnDevicesChanged; }
         _vm = DataContext as MainWindowViewModel;
         if (_vm is null) return;
+        EnsureTiles(_vm.LayoutSize);
         _vm.PropertyChanged += OnViewModelPropertyChanged;
         _vm.Devices.CollectionChanged += OnDevicesChanged;
         for (var i = 0; i < Mosaic.Children.Count && i < _vm.Slots.Count; i++) Mosaic.Children[i].DataContext = _vm.Slots[i];
@@ -91,8 +91,17 @@ public partial class MainWindow : Window
         if (e.PropertyName is nameof(MainWindowViewModel.IsPanelVisible) or nameof(MainWindowViewModel.Page)) ApplyPanelVisibility();
         if (e.PropertyName == nameof(MainWindowViewModel.IsTvMode)) ApplyTvMode();
         if (e.PropertyName == nameof(MainWindowViewModel.IsSecondScreenOpen)) ApplySecondScreen();
-        if (e.PropertyName == nameof(MainWindowViewModel.LayoutSize)) _second?.SyncTiles();
+        if (e.PropertyName == nameof(MainWindowViewModel.LayoutSize)) { EnsureTiles(_vm?.LayoutSize ?? 0); _second?.SyncTiles(); }
         if (e.PropertyName == nameof(MainWindowViewModel.HasSecondScreen)) FitToolbar();
+    }
+
+    /// <summary>Cria só as posições do formato em uso: as demais nunca aparecem com 4 câmeras e custavam até ~1,4 s ao abrir.</summary>
+    private void EnsureTiles(int count)
+    {
+        if (_vm is null) return;
+        var limit = Math.Clamp(count, 1, Math.Min(Layouts.Capacity, _vm.Slots.Count));
+        while (Mosaic.Children.Count < limit)
+            Mosaic.Children.Add(new LiveTileView { DataContext = _vm.Slots[Mosaic.Children.Count] });
     }
 
     private void OnWindowOpened(object? sender, EventArgs e)

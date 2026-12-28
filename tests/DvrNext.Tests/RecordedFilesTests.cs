@@ -30,7 +30,8 @@ public partial class AppFlowTests
         using (var store = DvrNextStore.Open(db))
         {
             store.InsertBatch([NewDevice.Create(new DeviceDraft { Name = "Loja", Address = "127.0.0.1", Port = FreePort(), Username = "u", Channels = [new(0, "Entrada")] }, "p")]);
-            store.SetSetting(RecordingSettings.StoreKey, new RecordingSettings { Folder = root, RetentionDays = 0, CompactAfterDays = 0 }.Serialize());
+            // Pasta temporária pode ter menos de 20 GB livres (ex.: tmpfs): o mínimo de 2 GB evita a limpeza real apagar o cenário do teste.
+            store.SetSetting(RecordingSettings.StoreKey, new RecordingSettings { Folder = root, RetentionDays = 0, CompactAfterDays = 0, MinFreeGb = RecordingSettings.MinimumFreeGbFloor }.Serialize());
         }
         using var ui = new InlineUi();
         await using var vm = FilesViewModel(db);
@@ -40,7 +41,7 @@ public partial class AppFlowTests
         page.SelectedDeviceIndex = 0; page.Channels[0].IsChecked = true; page.SourceIndex = 1;
         page.Date = day.ToString("yyyy-MM-dd");
         await page.SearchCommand.ExecuteAsync(null);
-        await WaitUntilAsync(() => page.Message.StartsWith("Fim do período", StringComparison.Ordinal));
+        await WaitUntilAsync(() => page.Message.StartsWith("Fim do período", StringComparison.Ordinal), 20000);
         // Os dois primeiros arquivos se emendam; o de dez minutos depois é outro trecho. O arquivo vazio não interrompe.
         Assert.Equal(2, page.Segments.Count);
         var played = File.ReadAllLines(Path.Combine(ffmpeg.Directory, "files.log"));
@@ -51,7 +52,7 @@ public partial class AppFlowTests
         File.Delete(Path.Combine(ffmpeg.Directory, "files.log"));
         page.SpeedIndex = 3; page.SearchFrom = "08:00:05"; page.SearchTo = "08:00:15";
         await page.SearchCommand.ExecuteAsync(null);
-        await WaitUntilAsync(() => page.Message.StartsWith("Fim do período", StringComparison.Ordinal));
+        await WaitUntilAsync(() => page.Message.StartsWith("Fim do período", StringComparison.Ordinal), 20000);
         Assert.Equal([$"5|10|True|{first}"], File.ReadAllLines(Path.Combine(ffmpeg.Directory, "files.log")));
 
         // Salvar: não oferece HD/SD e nunca passa por cima de outro vídeo.

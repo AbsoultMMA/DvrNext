@@ -170,26 +170,44 @@ public sealed partial class DeviceFormViewModel : ObservableObject
         var (draft, snapshot, error) = ReadProbeInput();
         if (error is not null || draft is null || snapshot is null) { ProbeMessage = error ?? "Confira os dados do equipamento."; return; }
         var password = Password;
-        if (password.Length == 0 && EditId is { } existingId)
-        {
-            try { password = _owner.GetPassword(existingId) ?? ""; }
-            catch (Exception ex) { AppLog.Warn("Não foi possível ler a senha do dispositivo para o teste.", ex); ProbeMessage = FriendlyError.Text(ex); return; }
-        }
+        var existingId = EditId;
         var cts = new CancellationTokenSource();
+        var probeToken = cts.Token;
         _probeCts = cts;
         TestingDevice = true;
         ProbeMessage = "Testando a conexão e procurando as câmeras…";
         try
         {
-            var result = await Task.Run(() => DeviceProbe.ProbeAsync(draft, password, cts.Token), cts.Token);
+            string? passwordError = null;
+            List<Channel>? probedChannels = null;
+            var probedRoute = "";
+            await Task.Run(async () =>
+            {
+                var pass = password;
+                if (pass.Length == 0 && existingId is { } id)
+                {
+                    try { pass = _owner.GetPassword(id) ?? ""; }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn("Não foi possível ler a senha do dispositivo para o teste.", ex);
+                        passwordError = FriendlyError.Text(ex);
+                        return;
+                    }
+                }
+                var probed = await DeviceProbe.ProbeAsync(draft, pass, probeToken).ConfigureAwait(false);
+                probedChannels = probed.Channels;
+                probedRoute = probed.Route;
+            }, probeToken);
             if (_probeCts != cts || !IsOpen) return;
             TestingDevice = false;
+            if (passwordError is not null) { ProbeMessage = passwordError; return; }
+            if (probedChannels is null) { ProbeMessage = "Confira os dados do equipamento."; return; }
             var (_, current, _) = ReadProbeInput();
             if (current != snapshot) { _testedInput = null; _testedChannels = null; ProbeMessage = "Os dados foram alterados. Teste a conexão novamente."; return; }
             _testedInput = snapshot;
-            _testedChannels = result.Channels;
-            ChannelCount = result.Channels.Count.ToString(CultureInfo.InvariantCulture);
-            ProbeMessage = DeviceProbe.Message(result.Channels.Count, result.Route);
+            _testedChannels = probedChannels;
+            ChannelCount = probedChannels.Count.ToString(CultureInfo.InvariantCulture);
+            ProbeMessage = DeviceProbe.Message(probedChannels.Count, probedRoute);
         }
         catch (OperationCanceledException)
         {
@@ -257,8 +275,9 @@ public sealed partial class DeviceFormViewModel : ObservableObject
         catch (DeviceValidationException ex) { _owner.Status = ex.Message; return; }
         var newDevice = NewDevice.Create(draft, Password);
         var editingId = EditId;
+        var saved = await _owner.SaveDeviceAsync(editingId, newDevice);
+        if (!saved) return;
         CancelProbe();
         IsOpen = false; Password = "";
-        await _owner.SaveDeviceAsync(editingId, newDevice);
     }
 }

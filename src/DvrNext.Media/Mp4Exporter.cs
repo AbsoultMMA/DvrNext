@@ -7,13 +7,17 @@ namespace DvrNext.Media;
 
 public sealed class ExportException(string message) : Exception(message);
 
-/// <summary>Exporta o trecho RTSP para MP4 sem recodificar, normalizando a proporção exibida para 16:9.</summary>
+/// <summary>
+/// Exporta o trecho RTSP para MP4 sem recodificar. Por padrão normaliza a proporção exibida para 16:9;
+/// com <c>normalizeAspect: false</c> copia o fluxo como está, para o arquivo ficar igual às gravações locais
+/// (mesmo cabeçalho de vídeo, então dá para juntar os dois no mesmo corte).
+/// </summary>
 public static class Mp4Exporter
 {
     private static long _sequence;
     private static readonly Regex CredentialsInUrl = new(@"rtsp://[^\s@/]+@", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    public static async Task ExportAsync(string ffmpegPath, string ffprobePath, string url, string destination, int durationSeconds, IProgress<int>? progress = null, CancellationToken ct = default, bool rtspInput = true)
+    public static async Task ExportAsync(string ffmpegPath, string ffprobePath, string url, string destination, int durationSeconds, IProgress<int>? progress = null, CancellationToken ct = default, bool rtspInput = true, bool normalizeAspect = true)
     {
         if (durationSeconds is <= 0 or > 86400) throw new ExportException("Intervalo inválido para exportação.");
         string fullDestination;
@@ -28,9 +32,13 @@ public static class Mp4Exporter
         var published = false;
         try
         {
-            var (codec, width, height) = await ProbeAsync(ffprobePath, url, rtspInput, ct).ConfigureAwait(false);
-            if (codec is not ("h264" or "hevc")) throw new ExportException("O stream não contém vídeo H.264/H.265 compatível.");
-            var (filter, aspect, _) = FfmpegCommands.AspectMetadata(codec, width, height);
+            string? filter = null, aspect = null;
+            if (normalizeAspect)
+            {
+                var (codec, width, height) = await ProbeAsync(ffprobePath, url, rtspInput, ct).ConfigureAwait(false);
+                if (codec is not ("h264" or "hevc")) throw new ExportException("O stream não contém vídeo H.264/H.265 compatível.");
+                (filter, aspect, _) = FfmpegCommands.AspectMetadata(codec, width, height);
+            }
             var state = new ProgressState();
             var startInfo = new ProcessStartInfo
             {
@@ -95,6 +103,8 @@ public static class Mp4Exporter
         catch (OperationCanceledException)
         {
             TryKill(process);
+            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch { }
+            try { await Task.WhenAll(outputTask, errorTask).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch { }
             if (ct.IsCancellationRequested) throw;
             throw new ExportException("Tempo limite ao consultar o vídeo para exportação.");
         }

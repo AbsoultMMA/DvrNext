@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace DvrNext.Media.Live;
 
@@ -90,7 +91,26 @@ public static class Mp4Fragments
     {
         var entry = Find(init, "moov", "trak", "mdia", "minf", "stbl", "stsd");
         // stsd: 8 bytes de versão e contagem, mais os 78 bytes fixos da entrada de vídeo.
-        return entry.Length >= 16 + 78 ? entry.ToArray() : null;
+        if (entry.Length < 16 + 78) return null;
+        // Uma entrada só. Cada uma começa em 8 e tem tamanho próprio; as caixas internas vêm depois dos 78 bytes fixos.
+        if (BinaryPrimitives.ReadUInt32BigEndian(entry[4..]) != 1) return entry.ToArray();
+        var entrySize = BinaryPrimitives.ReadUInt32BigEndian(entry[8..]);
+        if (entrySize < 86 || 8L + entrySize > entry.Length) return entry.ToArray();
+        var start = 8 + 8 + 78; var end = 8 + (int)entrySize;
+        var kept = new List<byte>(entry.Length);
+        kept.AddRange(entry[..start].ToArray());
+        for (var at = start; at < end;)
+        {
+            if (at + 8 > end) return entry.ToArray();
+            var size = BinaryPrimitives.ReadUInt32BigEndian(entry[at..]);
+            if (size < 8 || at + size > end) return entry.ToArray();
+            // btrt só informa taxa de bits e muda de um arquivo para outro; não impede juntar os vídeos.
+            if (TypeOf(entry, at + 4) != "btrt") kept.AddRange(entry.Slice(at, (int)size).ToArray());
+            at += (int)size;
+        }
+        if (kept.Count == entry.Length) return entry.ToArray();
+        BinaryPrimitives.WriteUInt32BigEndian(CollectionsMarshal.AsSpan(kept)[8..], (uint)(kept.Count - 8));
+        return kept.ToArray();
     }
 
     /// <summary>Tipo que o navegador usa para dizer se consegue abrir o vídeo.</summary>

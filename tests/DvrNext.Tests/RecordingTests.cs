@@ -3,6 +3,7 @@ using DvrNext.App.Services;
 using DvrNext.App.ViewModels;
 using DvrNext.Core;
 using DvrNext.Media;
+using DvrNext.Media.Live;
 using DvrNext.Media.Recording;
 
 namespace DvrNext.Tests;
@@ -163,6 +164,73 @@ public class RecordingTests
     }
 
     [Fact]
+    public async Task Clip_export_includes_a_regular_mp4_like_a_backfilled_gap()
+    {
+        var root = TempFolder(); var ffmpeg = AppFlowTests.CopyFakeFfmpeg("live"); var output = Path.Combine(root, "corte.mp4");
+        var midnight = new DateTime(2026, 12, 24);
+        var fragmented = AddRecording(root, midnight, 60);
+        static byte[] Box(string type, params byte[] body) => [0, 0, 0, (byte)(8 + body.Length), .. System.Text.Encoding.ASCII.GetBytes(type), .. body];
+        var folder = RecordingLibrary.Prepare(root, new RecordingFolderInfo(1, 0, "Loja d'Ana", "Entrada"), midnight);
+        var regular = Path.Combine(folder, "2026-12-24", "00-01-00.mp4");
+        var description = new byte[94]; description[0] = 1;
+        var init = Box("moov", Box("trak", Box("mdia", Box("minf", Box("stbl", Box("stsd", description))))));
+        // MP4 comum (moov antes do mdat), como o trecho copiado do DVR para completar uma falha.
+        File.WriteAllBytes(regular, [.. Box("ftyp", new byte[8]), .. init, .. Box("mdat", new byte[16])]);
+        File.SetLastWriteTime(regular, midnight.AddMinutes(2));
+        var spans = RecordingLibrary.Spans(RecordingLibrary.Scan(root), TimeSpan.FromMinutes(1));
+        await ClipExporter.ExportAsync(ffmpeg, spans, midnight, midnight.AddMinutes(2), output, default);
+        var list = File.ReadAllText(output);
+        Assert.Contains(Path.GetFileName(fragmented), list);
+        Assert.Contains(Path.GetFileName(regular), list);
+    }
+
+    [Fact]
+    public void Video_description_ignores_bitrate_hint_but_keeps_video_parameters()
+    {
+        static byte[] U32(uint value) => [(byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value];
+        static byte[] Box(string type, params byte[][] parts) => [.. U32((uint)(8 + parts.Sum(p => p.Length))), .. System.Text.Encoding.ASCII.GetBytes(type), .. parts.SelectMany(p => p)];
+        static byte[] Entry(byte[] avcC, byte[]? btrt)
+        {
+            var body = new List<byte>(); body.AddRange(System.Text.Encoding.ASCII.GetBytes("avc1")); body.AddRange(new byte[78]); body.AddRange(Box("avcC", avcC));
+            if (btrt is not null) body.AddRange(Box("btrt", btrt));
+            return [.. U32((uint)(4 + body.Count)), .. body];
+        }
+        static byte[] Init(byte[] entry) => [.. Box("ftyp", new byte[8]), .. Box("moov", Box("trak", Box("mdia", Box("minf", Box("stbl", Box("stsd", [.. U32(0), .. U32(1), .. entry]))))))];
+        var avcC = new byte[16]; for (var i = 0; i < avcC.Length; i++) avcC[i] = (byte)(i + 1);
+        var withoutHint = Mp4Fragments.VideoDescription(Init(Entry(avcC, null)));
+        var withHint = Mp4Fragments.VideoDescription(Init(Entry(avcC, new byte[12])));
+        Assert.NotNull(withoutHint); Assert.Equal(withoutHint, withHint);
+        var other = avcC.ToArray(); other[2] ^= 1;
+        Assert.NotEqual(withoutHint, Mp4Fragments.VideoDescription(Init(Entry(other, null))));
+    }
+
+    [Fact]
+    public void Find_recovers_one_file_by_start_without_scanning_the_day()
+    {
+        var root = TempFolder();
+        var path = AddRecording(root, Now, 60);
+        var found = RecordingLibrary.Find(root, 1, 0, Now);
+        Assert.NotNull(found);
+        Assert.Equal((path, Now, false, false), (found!.Path, found.Start, found.Protected, found.Compacted));
+        RecordingLibrary.SetProtected(found, true);
+        Assert.True(RecordingLibrary.Find(root, 1, 0, Now)!.Protected);
+        Assert.Null(RecordingLibrary.Find(root, 1, 0, Now.AddMinutes(1)));
+        Assert.Null(RecordingLibrary.Find(root, 9, 0, Now));
+    }
+
+    [Fact]
+    public void Renamed_camera_folder_is_still_found_by_its_marker()
+    {
+        var root = TempFolder();
+        var path = AddRecording(root, Now, 60);
+        var dayFolder = Path.GetDirectoryName(path)!; var cameraFolder = Path.GetDirectoryName(dayFolder)!;
+        var renamed = cameraFolder + " renomeada"; Directory.Move(cameraFolder, renamed);
+        var found = Assert.Single(RecordingLibrary.ScanDay(root, 1, 0, DateOnly.FromDateTime(Now)));
+        Assert.Equal(path.Replace(cameraFolder, renamed), found.Path);
+        Assert.NotNull(RecordingLibrary.Find(root, 1, 0, Now));
+    }
+
+    [Fact]
     public void Cleanup_never_touches_files_that_may_still_be_recording()
     {
         List<RecordingFile> files = [new("velho", 1, 0, Now.AddMinutes(-30), Gb), new("atual", 1, 0, Now.AddMinutes(-3), Gb), new("futuro", 1, 0, Now.AddHours(2), Gb)];
@@ -207,6 +275,47 @@ public class RecordingTests
         Assert.Equal("300", args[args.IndexOf("-segment_time") + 1]);
         Assert.Contains("flush_packets=1", args[args.IndexOf("-segment_format_options") + 1]);
         Assert.Equal(RecordingLibrary.SegmentPattern, args[^1]);
+    }
+
+    [Fact]
+    public void Delete_returns_the_files_that_left_for_the_in_memory_index()
+    {
+        var root = TempFolder(); var old = Now.AddDays(-3);
+        var kept = AddRecording(root, old, 60); var removed = AddRecording(root, old.AddMinutes(1), 60);
+        var removedBytes = new FileInfo(removed).Length;
+        var files = RecordingLibrary.Scan(root);
+        RecordingLibrary.SetProtected(files.Single(f => f.Path == kept), true);
+        var (count, bytes) = RecordingLibrary.Delete(files, out var deleted);
+        Assert.Equal((1, removedBytes), (count, bytes));
+        Assert.Equal(removed, Assert.Single(deleted).Path);
+        Assert.True(File.Exists(kept)); Assert.False(File.Exists(removed));
+    }
+
+    [Fact]
+    public async Task Low_disk_does_not_rescan_the_library_on_every_space_check()
+    {
+        var root = TempFolder(); var clock = Now;
+        var day = Path.Combine(RecordingLibrary.Prepare(root, new RecordingFolderInfo(1, 0, "DVR", "Entrada"), Now), "2026-12-23");
+        Directory.CreateDirectory(day);
+        var first = Path.Combine(day, "10-00-00.mp4"); File.WriteAllBytes(first, new byte[10]);
+        File.WriteAllBytes(Path.ChangeExtension(first, ".keep"), []);
+        var policy = new RecordingPolicy { Tick = TimeSpan.FromMilliseconds(25), SpaceCheckInterval = TimeSpan.FromMilliseconds(80), CleanupInterval = TimeSpan.FromMinutes(10) };
+        await using var service = new RecordingService(_ => null, () => "ffmpeg", policy: policy, now: () => clock, freeBytes: _ => 1024L, memoryPath: root + ".json");
+        service.Apply(new RecordingSettings { Folder = root, RetentionDays = 30, MinFreeGb = 2 }, []);
+        await Until(() => service.Snapshot.UsedBytes == 10, "A pasta deveria ter sido lida.");
+        var second = Path.Combine(day, "10-01-00.mp4"); File.WriteAllBytes(second, new byte[8]);
+        File.WriteAllBytes(Path.ChangeExtension(second, ".keep"), []);
+        clock = clock.AddSeconds(1);
+        await Task.Delay(400);
+        Assert.Equal(10, service.Snapshot.UsedBytes);
+        clock = clock.AddMinutes(11);
+        await Until(() => service.Snapshot.UsedBytes == 18, "Passado o intervalo de limpeza, a pasta volta a ser lida.");
+
+        static async Task Until(Func<bool> condition, string message)
+        {
+            for (var i = 0; i < 400 && !condition(); i++) await Task.Delay(25);
+            Assert.True(condition(), message);
+        }
     }
 
     [Theory]

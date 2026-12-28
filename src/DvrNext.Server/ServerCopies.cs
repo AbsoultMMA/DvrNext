@@ -51,10 +51,14 @@ public sealed partial class ServerState
         catch (JsonException) { throw new ServerException("Este arquivo não é uma cópia de servidor do DvrNext."); }
         // Sem a senha, qualquer um na rede poderia criar uma e virar administrador.
         if (string.IsNullOrEmpty(next.PasswordHash)) throw new ServerException("Esta cópia não tem a senha do administrador.");
+        if (!AccessControl.IsValidHash(next.PasswordHash)) throw new ServerException("A senha do administrador desta cópia não pôde ser lida.");
         next.Alerts ??= new(); next.Tvs ??= []; next.Views ??= []; next.Users ??= []; next.AppCameras ??= []; next.Sessions = [];
-        next.Alerts.TelegramToken = Alerting.Protect(next.Alerts.TelegramToken ?? ""); next.Alerts.SmtpPassword = Alerting.Protect(next.Alerts.SmtpPassword ?? "");
+        var restoredDevices = content.Devices.Select(d => new Device(d.Id, d.Config)).ToList();
+        ServerConfigSanitizer.Normalize(next, restoredDevices, plainSecrets: true);
+        next.Alerts.TelegramToken = Alerting.Protect(next.Alerts.TelegramToken); next.Alerts.SmtpPassword = Alerting.Protect(next.Alerts.SmtpPassword);
         next.CopyTaken = content.Taken;
         recording.Folder = _options.RecordingsDirectory;
+        ServerConfigSanitizer.NormalizeRecording(recording, restoredDevices);
         if (copyLimits != true && LossFrom(recording) is { } loss)
         {
             if (copyLimits is null) return new(content.Devices.Count, content.Taken, loss);

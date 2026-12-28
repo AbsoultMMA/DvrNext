@@ -108,13 +108,18 @@ public sealed record AlertRecord(DateTime Time, string Text)
 public sealed class AlertService : IAsyncDisposable
 {
     private const string HeartbeatKey = "server_heartbeat", HistoryKey = "server_alerts";
-    private static readonly TimeSpan Tick = TimeSpan.FromSeconds(10), DvrCheck = TimeSpan.FromSeconds(30), GiveUpAfter = TimeSpan.FromHours(24);
+    private static readonly TimeSpan Tick = TimeSpan.FromSeconds(10), DvrCheck = TimeSpan.FromSeconds(30), GiveUpAfter = TimeSpan.FromHours(24), SendPoll = TimeSpan.FromSeconds(5);
     private readonly ServerState _state;
     private readonly DvrNextStore _store;
     private readonly HttpClient _http;
     private readonly ICredentialProtector _protector;
     private readonly CancellationTokenSource _cts = new();
     private readonly object _gate = new(), _saving = new();
+    private readonly SemaphoreSlim _sendTurn = new(1, 1);
+    private Func<AlertSettings, string, List<byte[]>, CancellationToken, Task> _telegram = null!, _email = null!;
+    private int _telegramFailures, _emailFailures;
+    private DateTime _telegramRetry = DateTime.MinValue, _emailRetry = DateTime.MinValue;
+    private string? _telegramError, _emailError;
     private readonly List<AlertRecord> _history = [];
     private readonly AlertTracker _tracker = new();
     private readonly MotionWatch _motion;
@@ -128,6 +133,8 @@ public sealed class AlertService : IAsyncDisposable
         _state = state; _store = store;
         _protector = DvrNextPaths.CreateDefaultProtector(options.DatabasePath);
         _http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { BaseAddress = new Uri(options.TelegramUrl.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(20) };
+        _telegram = (settings, text, photos, ct) => SendTelegramAsync(settings, text, photos.FirstOrDefault(), ct);
+        _email = (settings, text, photos, ct) => SendEmailAsync(settings, text, photos, ct);
         Load();
     }
 
@@ -176,7 +183,7 @@ public sealed class AlertService : IAsyncDisposable
     public void UpdateMotion()
     {
         var settings = _state.Alerts;
-        _motion.Set(settings.LooksForMotionAt(DateTime.Now) ? [.. settings.MotionCameras.Where(c => _state.HasCamera(c.Device, c.Channel)).Select(c => new LiveKey(c.Device, c.Channel, false)).Distinct()] : [], settings.MotionBlocks);
+        _motion.Set(settings.LooksForMotionAt(DateTime.Now) ? [.. (settings.MotionCameras ?? []).Where(c => c is not null && _state.HasCamera(c.Device, c.Channel)).Select(c => new LiveKey(c.Device, c.Channel, false)).Distinct()] : [], settings.MotionBlocks);
     }
 
     /// <summary>Chamado a cada quadro com movimento; quase sempre a câmera já avisou há pouco e não há nada a fazer.</summary>
@@ -264,6 +271,17 @@ public sealed class AlertService : IAsyncDisposable
         Queue(now, [$"O servidor ligou de novo. Ficou desligado por cerca de {length}, desde {last.ToLocalTime():dd/MM HH:mm}."]);
     }
 
+    /// <summary>Aviso prévio quando o espaço livre chega a 5 GB do mínimo, antes de a gravação parar.</summary>
+    internal static AlertCondition? DiskSpaceCondition(long? freeBytes, string? storageProblem, int minFreeGb)
+    {
+        if (storageProblem is not null || freeBytes is not { } free) return null;
+        const long Gb = 1024L * 1024 * 1024;
+        var low = free < (minFreeGb + 5L) * Gb;
+        return new AlertCondition(low,
+            $"O disco das gravações está ficando sem espaço: {free / (double)Gb:0.0} GB livres (mínimo de {minFreeGb} GB para a gravação).",
+            "O espaço do disco das gravações voltou ao normal.");
+    }
+
     private Dictionary<string, AlertCondition> Conditions()
     {
         var result = new Dictionary<string, AlertCondition>();
@@ -279,6 +297,8 @@ public sealed class AlertService : IAsyncDisposable
                         $"{name} · {channel.Name} não está gravando. {camera.Status.Message}", $"{name} · {channel.Name} voltou a gravar.");
         }
         if (recording.Wanted > 0) result["disco"] = new(recording.StorageProblem is not null, recording.StorageProblem ?? "", "O disco das gravações voltou ao normal.");
+        if (recording.Wanted > 0 && DiskSpaceCondition(recording.FreeBytes, recording.StorageProblem, _state.Recording.MinFreeGb) is { } diskSpace)
+            result["disco-pouco"] = diskSpace;
         result["data"] = new(recording.ClockProblem is not null, recording.ClockProblem ?? "", "A data do servidor voltou ao normal.");
         return result;
     }
@@ -329,50 +349,172 @@ public sealed class AlertService : IAsyncDisposable
     /// <summary>Junta o que está na fila numa mensagem. Sem internet, guarda e tenta de novo por até 24 horas.</summary>
     private async Task SendAsync()
     {
-        var failures = 0;
         while (true)
         {
-            var wait = failures == 0 ? 5 : Math.Min(30 * (1 << Math.Min(failures - 1, 5)), 900);
-            try { await Task.Delay(TimeSpan.FromSeconds(wait), _cts.Token).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
-            List<AlertRecord> pending;
-            lock (_gate) pending = [.. _history.Where(IsPending).OrderBy(a => a.Motion).Take(20)];
-            if (pending.Count == 0) { failures = 0; continue; }
-            var settings = _state.Alerts;
-            if (!settings.Telegram && !settings.Email) { Mark(pending, "Não enviado: avisos desligados"); continue; }
-            string? error = null;
-            // Um canal com erro não segura o outro, nem repete a mensagem no que já recebeu.
-            async Task Channel(bool enabled, Func<AlertRecord, bool> done, Action<AlertRecord> mark, Func<string, List<byte[]>, Task> send, bool onePhotoEach)
-            {
-                var missing = pending.Where(p => !done(p)).ToList();
-                if (!enabled || missing.Count == 0) return;
-                static string Line(AlertRecord m) => $"{m.Time:dd/MM HH:mm} · {m.Text}" + (m.Link is null ? "" : $"\nVer a gravação: {m.Link}");
-                // No Telegram a foto leva o texto como legenda; o e-mail junta todas como anexo.
-                var together = onePhotoEach ? missing.Where(m => m.Photo is null).ToList() : missing;
-                try
-                {
-                    if (together.Count > 0) { await send(string.Join("\n", together.Select(Line)), [.. together.Select(m => m.Photo).OfType<byte[]>()]).ConfigureAwait(false); together.ForEach(mark); }
-                    foreach (var record in missing.Except(together)) { await send(Line(record), [record.Photo!]).ConfigureAwait(false); mark(record); }
-                }
-                catch (ServerException ex) { error = error is null ? ex.Message : $"{error} {ex.Message}"; }
-            }
-            try
-            {
-                await Channel(settings.Telegram, r => r.SentTelegram, r => r.SentTelegram = true, (text, photos) => SendTelegramAsync(settings, text, photos.FirstOrDefault(), _cts.Token), onePhotoEach: true).ConfigureAwait(false);
-                // Já no disco: desligar durante o e-mail não repete a mensagem no Telegram.
-                if (settings.Telegram && settings.Email) Save();
-                await Channel(settings.Email, r => r.SentEmail, r => r.SentEmail = true, (text, photos) => SendEmailAsync(settings, text, photos, _cts.Token), onePhotoEach: false).ConfigureAwait(false);
-            }
+            try { await Task.Delay(SendPoll, _cts.Token).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
+            try { await SendPendingAsync().ConfigureAwait(false); }
             catch (OperationCanceledException) when (_cts.IsCancellationRequested) { return; }
-            catch (Exception ex) { AppLog.Error("Falha ao enviar avisos.", ex); error = "Falha no envio."; }
-            if (error is null) { failures = 0; Mark(pending, "Enviado"); }
+            catch (Exception ex) { AppLog.Error("Falha ao enviar avisos.", ex); }
+        }
+    }
+
+    /// <summary>Troca os envios reais por funções falsas nos testes.</summary>
+    internal void UseSendersForTests(Func<AlertSettings, string, List<byte[]>, CancellationToken, Task>? telegram = null, Func<AlertSettings, string, List<byte[]>, CancellationToken, Task>? email = null)
+    {
+        if (telegram is not null) _telegram = telegram;
+        if (email is not null) _email = email;
+    }
+
+    /// <summary>Uma rodada de envio; devolve se algum canal tentou e falhou.</summary>
+    internal async Task<bool> SendPendingAsync()
+    {
+        await _sendTurn.WaitAsync(_cts.Token).ConfigureAwait(false);
+        try { return await SendPendingCoreAsync().ConfigureAwait(false); }
+        finally { _sendTurn.Release(); }
+    }
+
+    private void ResetChannels()
+    {
+        _telegramFailures = _emailFailures = 0;
+        _telegramRetry = _emailRetry = DateTime.MinValue;
+        _telegramError = _emailError = null;
+    }
+
+    private static TimeSpan Backoff(int failures) => TimeSpan.FromSeconds(Math.Min(30 * (1 << Math.Min(failures - 1, 5)), 900));
+
+    private static string Line(AlertRecord m) => $"{m.Time:dd/MM HH:mm} · {m.Text}" + (m.Link is null ? "" : $"\nVer a gravação: {m.Link}");
+    private static string Join(IEnumerable<AlertRecord> records) => string.Join("\n", records.Select(Line));
+
+    private async Task<bool> SendPendingCoreAsync()
+    {
+        List<AlertRecord> pending;
+        lock (_gate) pending = [.. _history.Where(IsPending)];
+        if (pending.Count == 0) { ResetChannels(); return false; }
+        var settings = _state.Alerts;
+        if (!settings.Telegram && !settings.Email)
+        {
+            Mark(pending, "Não enviado: avisos desligados"); ResetChannels(); return false;
+        }
+
+        var now = DateTime.UtcNow;
+        var hadFailure = false;
+
+        // Cada canal escolhe os registros que ainda faltam só nele, com recuo próprio:
+        // uma falha persistente em um canal não atrasa o outro nem os avisos novos.
+        if (!settings.Telegram)
+        {
+            _telegramFailures = 0; _telegramError = null; _telegramRetry = DateTime.MinValue;
+        }
+        else if (now >= _telegramRetry)
+        {
+            var targets = pending.Where(r => !r.SentTelegram).OrderBy(r => r.Motion).Take(20).ToList();
+            if (targets.Count == 0) { _telegramFailures = 0; _telegramError = null; _telegramRetry = DateTime.MinValue; }
             else
             {
-                failures++;
-                AppLog.Warn("Avisos não enviados: " + error);
-                Mark([.. pending.Where(p => DateTime.Now - p.Time > GiveUpAfter)], "Não enviado: " + error);
-                Mark([.. pending.Where(p => DateTime.Now - p.Time <= GiveUpAfter)], "Aguardando nova tentativa. " + error);
+                var error = await SendTelegramBatchAsync(settings, targets).ConfigureAwait(false);
+                if (error is null) { _telegramFailures = 0; _telegramError = null; _telegramRetry = DateTime.MinValue; }
+                else
+                {
+                    _telegramFailures++; _telegramError = error; _telegramRetry = DateTime.UtcNow + Backoff(_telegramFailures);
+                    hadFailure = true; AppLog.Warn("Avisos não enviados pelo Telegram: " + error);
+                }
             }
         }
+
+        if (!settings.Email)
+        {
+            _emailFailures = 0; _emailError = null; _emailRetry = DateTime.MinValue;
+        }
+        else if (DateTime.UtcNow >= _emailRetry)
+        {
+            var targets = pending.Where(r => !r.SentEmail).OrderBy(r => r.Motion).Take(20).ToList();
+            if (targets.Count == 0) { _emailFailures = 0; _emailError = null; _emailRetry = DateTime.MinValue; }
+            else
+            {
+                var error = await SendEmailBatchAsync(settings, targets).ConfigureAwait(false);
+                if (error is null) { _emailFailures = 0; _emailError = null; _emailRetry = DateTime.MinValue; }
+                else
+                {
+                    _emailFailures++; _emailError = error; _emailRetry = DateTime.UtcNow + Backoff(_emailFailures);
+                    hadFailure = true; AppLog.Warn("Avisos não enviados por e-mail: " + error);
+                }
+            }
+        }
+
+        // Avisos completos saem da fila; quem ainda falta em algum canal fica só com o que falta.
+        var changed = false;
+        lock (_gate)
+        {
+            foreach (var record in pending)
+            {
+                var needsTelegram = settings.Telegram && !record.SentTelegram;
+                var needsEmail = settings.Email && !record.SentEmail;
+                if (!needsTelegram && !needsEmail)
+                {
+                    record.Result = "Enviado"; record.Photo = null; changed = true;
+                    continue;
+                }
+                var errors = new List<string>();
+                if (needsTelegram && _telegramError is not null) errors.Add(_telegramError);
+                if (needsEmail && _emailError is not null) errors.Add(_emailError);
+                var error = errors.Count == 0 ? null : string.Join(" ", errors);
+                if (DateTime.Now - record.Time > GiveUpAfter)
+                {
+                    record.Result = "Não enviado: " + (error ?? "tempo esgotado."); record.Photo = null; changed = true;
+                    continue;
+                }
+                if (error is not null)
+                {
+                    var next = "Aguardando nova tentativa. " + error;
+                    if (record.Result != next) { record.Result = next; changed = true; }
+                }
+            }
+        }
+        if (changed) Save();
+        return hadFailure;
+    }
+
+    private async Task<string?> SendTelegramBatchAsync(AlertSettings settings, List<AlertRecord> targets)
+    {
+        var noPhoto = targets.Where(r => r.Photo is null).ToList();
+        var withPhoto = targets.Where(r => r.Photo is not null).ToList();
+        var marked = false;
+        try
+        {
+            if (noPhoto.Count > 0)
+            {
+                await _telegram(settings, Join(noPhoto), [], _cts.Token).ConfigureAwait(false);
+                lock (_gate) noPhoto.ForEach(r => r.SentTelegram = true);
+                marked = true;
+            }
+            // No Telegram a foto leva o texto como legenda.
+            foreach (var record in withPhoto)
+            {
+                await _telegram(settings, Line(record), [record.Photo!], _cts.Token).ConfigureAwait(false);
+                lock (_gate) record.SentTelegram = true;
+                marked = true;
+            }
+            return null;
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { throw; }
+        catch (ServerException ex) { return ex.Message; }
+        catch (Exception ex) { AppLog.Error("Falha ao enviar avisos pelo Telegram.", ex); return "Falha no envio."; }
+        finally { if (marked) Save(); }
+    }
+
+    private async Task<string?> SendEmailBatchAsync(AlertSettings settings, List<AlertRecord> targets)
+    {
+        try
+        {
+            // O e-mail junta todas as mensagens e fotos numa só.
+            await _email(settings, Join(targets), [.. targets.Select(m => m.Photo).OfType<byte[]>()], _cts.Token).ConfigureAwait(false);
+            lock (_gate) foreach (var record in targets) record.SentEmail = true;
+            Save();
+            return null;
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { throw; }
+        catch (ServerException ex) { return ex.Message; }
+        catch (Exception ex) { AppLog.Error("Falha ao enviar avisos por e-mail.", ex); return "Falha no envio."; }
     }
 
     private void Mark(List<AlertRecord> records, string result)

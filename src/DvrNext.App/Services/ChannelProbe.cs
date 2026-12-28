@@ -46,7 +46,8 @@ public sealed class RtspChannelProbe : IChannelProbe
             }
             var ip = await DeviceEndpoints.ResolveAsync(device.Config, ct).ConfigureAwait(false);
             var url = RtspUrls.Live(new IPEndPoint(ip, _rtspPort), device.Config.Username, password, channel.Number, hd: false);
-            var result = await StreamProbe.ProbeAsync(_ffmpegPath(), url, _timeout, ct).ConfigureAwait(false);
+            await using var proxy = RtspCountingProxy.Start(url);
+            var result = await StreamProbe.ProbeAsync(_ffmpegPath(), proxy.Url, _timeout, ct).ConfigureAwait(false);
             return result.Ok ? ChannelProbeResult.Success(result.Summary) : ChannelProbeResult.Failure(result.Error ?? "Sem vídeo.");
         }
         catch (OperationCanceledException) { throw; }

@@ -24,16 +24,19 @@ public static class DeviceTransfer
 
     public static List<NewDevice> Import(string text, string password)
     {
+        byte[]? plain = null;
         try
         {
-            var plain = SealedFile.Open(Format, text, password);
-            var devices = JsonSerializer.Deserialize<List<Item>>(plain)!.Select(i => NewDevice.Create(i.Config, i.Password)).ToList();
-            Array.Clear(plain);
+            plain = SealedFile.Open(Format, text, password);
+            var items = JsonSerializer.Deserialize<List<Item>>(plain);
+            if (items is null || items.Any(i => i is not { Config: not null, Password: not null })) throw new JsonException();
+            var devices = items.Select(i => NewDevice.Create(i.Config, i.Password)).ToList();
             foreach (var device in devices) device.Config.Validate();
             return devices;
         }
         catch (JsonException) { throw new DeviceTransferException("Este arquivo não é um cadastro exportado pelo DvrNext."); }
         catch (CryptographicException) { throw new DeviceTransferException("Senha errada ou arquivo danificado."); }
         catch (DeviceValidationException ex) { throw new DeviceTransferException(ex.Message); }
+        finally { if (plain is not null) Array.Clear(plain); }
     }
 }

@@ -14,7 +14,7 @@ namespace DvrNext.App.Services;
 /// Vídeo em NV12 desenhado direto do buffer do decoder. São 1,5 byte por ponto em vez de 4, sem cópia na thread da
 /// interface, e a placa converte as cores. Se ela não servir, a conversão é feita aqui mesmo.
 /// </summary>
-internal sealed class Nv12Image(VideoFrameBuffer frames, int width, int height) : IImage
+internal sealed class Nv12Image(VideoFrameBuffer frames, int width, int height) : IImage, IDisposable
 {
     // Os mesmos coeficientes de Nv12Colors, para foto e tela terem a mesma cor.
     private const string Shader = """
@@ -43,13 +43,22 @@ internal sealed class Nv12Image(VideoFrameBuffer frames, int width, int height) 
     private readonly object _gate = new();
     private SKImage? _luma, _chroma, _converted;
     private FrameInfo _shown;
+    private bool _disposed;
 
     public VideoFrameBuffer Frames => frames;
     public Size Size => new(width, height);
+    /// <summary>Usado pelos testes para conferir que a imagem foi descartada.</summary>
+    internal bool IsDisposed { get { lock (_gate) return _disposed; } }
+    /// <summary>Usado pelos testes para conferir que nenhuma imagem nativa ficou presa.</summary>
+    internal bool HasNativeImages { get { lock (_gate) return _luma is not null || _chroma is not null || _converted is not null; } }
 
     internal void RefreshForTest(bool onCard)
     {
-        lock (_gate) Load(onCard);
+        lock (_gate)
+        {
+            if (_disposed) return;
+            Load(onCard);
+        }
     }
 
     /// <summary>Foto da última versão desenhada, não do quadro mais recente que o decoder já publicou.</summary>
@@ -57,6 +66,7 @@ internal sealed class Nv12Image(VideoFrameBuffer frames, int width, int height) 
     {
         lock (_gate)
         {
+            if (_disposed) return null;
             if (_converted is not null) return ReadPhoto(_converted, SKColorType.Bgra8888, _shown.Width, _shown.Height);
             if (_luma is null || _chroma is null || _shown.Width <= 1 || _shown.Height <= 1) return _shown.Width == 0 ? LatestPhoto() : null;
             var luma = ReadPixels(_luma, SKColorType.Gray8, _shown.Width, _shown.Height);
@@ -95,6 +105,8 @@ internal sealed class Nv12Image(VideoFrameBuffer frames, int width, int height) 
     {
         lock (_gate)
         {
+            // Depois de descartada, a imagem pode ter sido substituída no FrameBitmap: não desenha nada.
+            if (_disposed) return;
             var onCard = gpu && Effect.Value is not null;
             if (frames.Peek() is { } latest && (latest.Version != _shown.Version || (onCard ? _luma : _converted) is null)) Load(onCard);
             if (onCard) { if (_luma is not null && _chroma is not null) DrawPlanes(canvas, target, _luma, _chroma, _shown.Color); }
@@ -104,13 +116,31 @@ internal sealed class Nv12Image(VideoFrameBuffer frames, int width, int height) 
 
     private void Load(bool onCard) => frames.Read((data, info) =>
     {
-        if (info.Color == FrameColor.Bgra || info.Width != width || info.Height != height) return;
-        _luma?.Dispose(); _chroma?.Dispose(); _converted?.Dispose();
-        (_luma, _chroma, _converted) = (null, null, null);
+        if (_disposed || info.Color == FrameColor.Bgra || info.Width != width || info.Height != height) return;
+        ReleaseImages();
         if (onCard) (_luma, _chroma) = Planes(data, width, height);
         else _converted = Image(Nv12Colors.ToBgra(data, width, height, info.Color), 0, new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque));
         _shown = info;
     });
+
+    /// <summary>Libera as imagens nativas. Quem chama deve segurar _gate; a imagem não deve ser usada de novo depois.</summary>
+    private void ReleaseImages()
+    {
+        _luma?.Dispose(); _chroma?.Dispose(); _converted?.Dispose();
+        (_luma, _chroma, _converted) = (null, null, null);
+    }
+
+    /// <summary>Descarta as imagens nativas. Chamar na thread de interface, depois de soltar a imagem exibida.</summary>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _shown = default;
+            ReleaseImages();
+        }
+    }
 
     private static (SKImage Luma, SKImage Chroma) Planes(byte[] data, int width, int height) =>
         (Image(data, 0, new SKImageInfo(width, height, SKColorType.Gray8, SKAlphaType.Opaque)),
@@ -176,6 +206,7 @@ internal sealed class Nv12Image(VideoFrameBuffer frames, int width, int height) 
         public Rect Bounds => target;
         public bool HitTest(Point p) => target.Contains(p);
         public bool Equals(ICustomDrawOperation? other) => ReferenceEquals(this, other);
+        // A imagem é compartilhada com o FrameBitmap; quem a descarta é o dono, não a operação de desenho.
         public void Dispose() { }
 
         public void Render(ImmediateDrawingContext context)

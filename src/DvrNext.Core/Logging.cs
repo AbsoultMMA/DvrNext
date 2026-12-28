@@ -91,6 +91,7 @@ public sealed class FileLog : IAsyncDisposable
     private long _enqueued;
     private long _processed;
     private long _retryAfter;
+    private long _failed;
     private int _disposed;
 
     public FileLog(string directory, LogOptions? options = null)
@@ -105,7 +106,7 @@ public sealed class FileLog : IAsyncDisposable
     }
 
     public string Directory { get; }
-    public int DroppedCount => _queue.DroppedCount;
+    public int DroppedCount => _queue.DroppedCount + (int)Math.Min(int.MaxValue, Volatile.Read(ref _failed));
 
     public void Info(string message) => Enqueue("INFO", message, null);
     public void Warn(string message, Exception? exception = null) => Enqueue("WARN", message, exception);
@@ -159,9 +160,15 @@ public sealed class FileLog : IAsyncDisposable
             {
                 while (_queue.Reader.TryRead(out var entry))
                 {
-                    try { await WriteEntryAsync(entry).ConfigureAwait(false); }
+                    var written = false;
+                    try { written = await WriteEntryAsync(entry).ConfigureAwait(false); }
                     catch { }
-                    finally { Interlocked.Increment(ref _processed); }
+                    finally
+                    {
+                        // Uma escrita que falha ou é pulada pelo intervalo de espera conta como descartada, não como gravada.
+                        if (!written) Interlocked.Increment(ref _failed);
+                        Interlocked.Increment(ref _processed);
+                    }
                 }
             }
         }
@@ -169,9 +176,9 @@ public sealed class FileLog : IAsyncDisposable
         catch { }
     }
 
-    private async Task WriteEntryAsync(LogEntry entry)
+    private async Task<bool> WriteEntryAsync(LogEntry entry)
     {
-        if (Stopwatch.GetTimestamp() < Volatile.Read(ref _retryAfter)) return;
+        if (Stopwatch.GetTimestamp() < Volatile.Read(ref _retryAfter)) return false;
         try
         {
             System.IO.Directory.CreateDirectory(Directory);
@@ -211,12 +218,14 @@ public sealed class FileLog : IAsyncDisposable
             await stream.WriteAsync(payload, _cts.Token).ConfigureAwait(false);
             await stream.FlushAsync(_cts.Token).ConfigureAwait(false);
             Interlocked.Exchange(ref _retryAfter, 0);
+            return true;
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) { return false; }
         catch
         {
             var retryDelay = _options.WriteRetryDelay > TimeSpan.Zero ? _options.WriteRetryDelay : TimeSpan.FromSeconds(1);
             Interlocked.Exchange(ref _retryAfter, Stopwatch.GetTimestamp() + (long)(retryDelay.TotalSeconds * Stopwatch.Frequency));
+            return false;
         }
     }
 

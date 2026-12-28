@@ -13,10 +13,13 @@ public sealed class ServerClient
     private const string CookieName = "dvrnext";
     private static readonly TimeSpan RefusalMemory = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan RateLimitMemory = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
+    /// <summary>Tempo máximo para cabeçalhos e corpo das respostas curtas. Interno para os testes reduzirem.</summary>
+    internal static TimeSpan DefaultLimit { get; set; } = TimeSpan.FromSeconds(10);
+    private const int MaxClients = 64;
     // Sem redirecionamento: a senha só vai ao endereço que a pessoa digitou.
     private static readonly HttpClient Http = new(new SocketsHttpHandler { UseCookies = false, UseProxy = false, AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(8), PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = Timeout.InfiniteTimeSpan };
     private static readonly Dictionary<(string, string, string), ServerClient> Clients = [];
+    private static readonly Queue<(string, string, string)> ClientOrder = [];
 
     private readonly string _base, _user, _password;
     private readonly SemaphoreSlim _login = new(1, 1);
@@ -30,15 +33,31 @@ public sealed class ServerClient
     public static ServerClient For(DeviceDraft config, string password)
     {
         var key = (BaseUrl(config), config.Username, password);
-        lock (Clients) return Clients.TryGetValue(key, out var client) ? client : Clients[key] = new ServerClient(key.Item1, config.Username, password);
+        lock (Clients)
+        {
+            if (Clients.TryGetValue(key, out var client)) return client;
+            if (Clients.Count >= MaxClients)
+            {
+                // O cache é limitado: senhas erradas testadas não ficam guardadas para sempre na memória.
+                while (ClientOrder.TryDequeue(out var oldest))
+                    if (Clients.Remove(oldest) && Clients.Count < MaxClients) break;
+                if (Clients.Count >= MaxClients) { Clients.Clear(); ClientOrder.Clear(); }
+            }
+            client = new ServerClient(key.Item1, config.Username, password);
+            Clients[key] = client;
+            ClientOrder.Enqueue(key);
+            return client;
+        }
     }
+
+    internal static int CachedClients { get { lock (Clients) return Clients.Count; } }
 
     public async Task<List<Channel>> CamerasAsync(CancellationToken ct = default)
     {
-        using var response = await SendAsync(HttpMethod.Get, "/api/app/cameras", Limit, ct).ConfigureAwait(false);
+        using var response = await SendAsync(HttpMethod.Get, "/api/app/cameras", DefaultLimit, ct).ConfigureAwait(false);
         try
         {
-            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+            using var document = JsonDocument.Parse(await ReadTextAsync(response, DefaultLimit, ct).ConfigureAwait(false));
             var cameras = document.RootElement.EnumerateArray().Select(c => new Channel(c.GetProperty("numero").GetUInt16(), c.GetProperty("nome").GetString() ?? "Câmera")).ToList();
             return cameras.Count > 0 ? cameras : throw new ProtocolException(ProtocolErrorKind.Rejected, "O servidor respondeu, mas não há câmera liberada para este usuário.");
         }
@@ -58,7 +77,7 @@ public sealed class ServerClient
         try
         {
             using var response = await SendAsync(HttpMethod.Get, $"/api/app/gravacoes?camera={camera}&dia={day:yyyy-MM-dd}", TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
-            return await SpansAsync(response, ct).ConfigureAwait(false);
+            return await SpansAsync(response, TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or ArgumentNullException or ProtocolException { Kind: ProtocolErrorKind.Protocol })
         {
@@ -71,15 +90,15 @@ public sealed class ServerClient
     {
         try
         {
-            using var response = await SendAsync(HttpMethod.Get, $"/api/app/movimento?camera={camera}&dia={day:yyyy-MM-dd}", Limit, ct).ConfigureAwait(false);
-            return await SpansAsync(response, ct).ConfigureAwait(false);
+            using var response = await SendAsync(HttpMethod.Get, $"/api/app/movimento?camera={camera}&dia={day:yyyy-MM-dd}", DefaultLimit, ct).ConfigureAwait(false);
+            return await SpansAsync(response, DefaultLimit, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or ArgumentNullException or ProtocolException or IOException or HttpRequestException) { return []; }
     }
 
-    private static async Task<List<(DateTime Start, DateTime End)>> SpansAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<List<(DateTime Start, DateTime End)>> SpansAsync(HttpResponseMessage response, TimeSpan limit, CancellationToken ct)
     {
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+        using var document = JsonDocument.Parse(await ReadTextAsync(response, limit, ct).ConfigureAwait(false));
         DateTime Moment(JsonElement item, string name) => DateTime.ParseExact(item.GetProperty(name).GetString()!, MomentFormat, System.Globalization.CultureInfo.InvariantCulture);
         return [.. document.RootElement.EnumerateArray().Select(i => (Moment(i, "inicio"), Moment(i, "fim")))];
     }
@@ -112,7 +131,7 @@ public sealed class ServerClient
                     if (attempt == 0) continue;
                     throw Refused();
                 }
-                throw await FailureAsync(response, ct).ConfigureAwait(false);
+                throw await FailureAsync(response, limit, ct).ConfigureAwait(false);
             }
         }
     }
@@ -127,7 +146,7 @@ public sealed class ServerClient
             if (Environment.TickCount64 < _refusedUntil) throw Refused();
             using var request = new HttpRequestMessage(HttpMethod.Post, _base + "/api/entrar") { Content = JsonContent.Create(new { usuario = _user, senha = _password }) };
             request.Headers.Add("Origin", _base);
-            using var response = await RawAsync(request, Limit, ct).ConfigureAwait(false);
+            using var response = await RawAsync(request, DefaultLimit, ct).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.Unauthorized) { _refusedUntil = Environment.TickCount64 + (long)RefusalMemory.TotalMilliseconds; throw Refused(); }
             // O bloqueio temporário do login (429) também é recusa de autenticação: insistir só aumenta a espera.
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
@@ -135,7 +154,7 @@ public sealed class ServerClient
                 _refusedUntil = Environment.TickCount64 + (long)RateLimitMemory.TotalMilliseconds;
                 throw new ProtocolException(ProtocolErrorKind.Authentication, "Autenticação recusada pelo servidor DvrNext. Muitas tentativas; aguarde um minuto e confira o usuário e a senha.");
             }
-            if (!response.IsSuccessStatusCode) throw await FailureAsync(response, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) throw await FailureAsync(response, DefaultLimit, ct).ConfigureAwait(false);
             var cookie = response.Headers.TryGetValues("Set-Cookie", out var values) ? values.FirstOrDefault(v => v.StartsWith(CookieName + "=", StringComparison.Ordinal)) : null;
             var token = cookie?.Split(';')[0][(CookieName.Length + 1)..];
             if (string.IsNullOrEmpty(token)) throw NotAServer(null);
@@ -154,19 +173,34 @@ public sealed class ServerClient
         catch (HttpRequestException ex) { throw new ProtocolException(ProtocolErrorKind.Communication, "Não foi possível falar com o servidor DvrNext. Confira o endereço, a porta e se ele está ligado.", -1, ex); }
     }
 
-    private static async Task<ProtocolException> FailureAsync(HttpResponseMessage response, CancellationToken ct)
+    /// <summary>Lê o corpo com o mesmo prazo dos cabeçalhos: um servidor que trava no meio da resposta não prende quem chamou.</summary>
+    private static async Task<string> ReadTextAsync(HttpResponseMessage response, TimeSpan limit, CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(limit);
+        try { return await response.Content.ReadAsStringAsync(deadline.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new ProtocolException(ProtocolErrorKind.Timeout, "O servidor DvrNext demorou para responder."); }
+        catch (HttpRequestException ex) { throw new ProtocolException(ProtocolErrorKind.Communication, "Não foi possível falar com o servidor DvrNext. Confira o endereço, a porta e se ele está ligado.", -1, ex); }
+        catch (IOException ex) { throw new ProtocolException(ProtocolErrorKind.Communication, "Não foi possível falar com o servidor DvrNext. Confira o endereço, a porta e se ele está ligado.", -1, ex); }
+    }
+
+    private static async Task<ProtocolException> FailureAsync(HttpResponseMessage response, TimeSpan limit, CancellationToken ct)
     {
         string? text = null;
         try
         {
-            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+            using var document = JsonDocument.Parse(await ReadTextAsync(response, limit, ct).ConfigureAwait(false));
             text = document.RootElement.GetProperty("erro").GetString();
         }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or HttpRequestException or IOException) { }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or HttpRequestException or IOException or ProtocolException) { }
         return text is null ? NotAServer(null) : new ProtocolException(ProtocolErrorKind.Rejected, text, (int)response.StatusCode);
     }
 
     // O começo desta frase é reconhecido pelo ao vivo, que para de insistir até alguém corrigir a senha.
-    private static ProtocolException Refused() => new(ProtocolErrorKind.Authentication, "Autenticação recusada pelo servidor DvrNext. Confira o usuário e a senha.");
+    private ProtocolException Refused()
+    {
+        lock (Clients) Clients.Remove((_base, _user, _password));
+        return new ProtocolException(ProtocolErrorKind.Authentication, "Autenticação recusada pelo servidor DvrNext. Confira o usuário e a senha.");
+    }
     private static ProtocolException NotAServer(Exception? inner) => new(ProtocolErrorKind.Protocol, "Este endereço não respondeu como um DvrNext Server 0.40 ou mais novo.", -1, inner);
 }

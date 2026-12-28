@@ -13,6 +13,10 @@ No Proxmox, crie um contêiner (CT) com:
 
 Uma VM com Debian ou Ubuntu também serve. O passo 3 é igual.
 
+## Desempenho medido
+
+Medição local (2026-12-27) com 2 vCPU e o DVR sintético (FakeDvr), depois de 15 s de aquecimento: servidor ocioso ~0,8% de um núcleo; 4 câmeras HD ao vivo ~9% de um núcleo (4,5% da máquina) e ~340 MB; gravação contínua de 4 câmeras HD ~4% de um núcleo; modo imagens em 4 câmeras ~11% de um núcleo e ~590 MB; análise de movimento em 4 câmeras ~8,5% de um núcleo e ~575 MB. O custo do DVR/encoders e da rede não entra nessa conta. Para o contêiner de 1 GB, use imagens/movimento em poucas câmeras ou aumente a memória.
+
 ## 2. Reservar espaço para as gravações
 
 Cada câmera em HD de 4 Mbps ocupa perto de 43 GB por dia. Em **Resources → Add → Mount Point**, crie um disco com o tamanho desejado e o caminho `/gravacoes`. Desmarque **Backup** nele se não quiser as gravações nos backups do Proxmox.
@@ -49,7 +53,7 @@ systemctl restart dvrnext-server
 
 1. No computador, abra `http://IP:8080/admin`, crie a senha e guarde-a bem. Para entrar depois, o usuário é **admin**.
 2. Em **DVRs**, cadastre o aparelho. Para trazer os do programa do Windows, abra lá **Câmeras → Mais opções… → Salvar cópia ou levar ao servidor**, escolha uma senha e importe o arquivo aqui. Guarde o arquivo fora do computador ou apague: ele contém as senhas dos DVRs.
-3. Em **Telas**, escolha as câmeras e a ordem. Cada tela ganha um endereço, como `/tv/loja`.
+3. Em **Telas**, escolha as câmeras e a ordem. Cada tela ganha um endereço, como `/tv/loja`. Em **Rodízio na TV**, dá para fazer a página `/tv` (sem tela fixa) passar sozinha pelas telas liberadas a cada 10 s a 5 min; abrir o endereço de uma tela continua fixando-a.
 4. Na TV, abra `http://IP:8080/tv`. Ela mostra um código de 6 números.
 5. Na administração, em **Acesso**, digite esse código. A TV fica autorizada e não pede de novo.
 6. Em **Gravação**, escolha o que gravar, os dias e o horário.
@@ -93,7 +97,7 @@ Sem isso, o servidor procura o movimento no próprio vídeo, o que pesa em PC an
 
 ## Avisos no celular
 
-O servidor avisa quando um DVR some da rede, uma câmera para de gravar, o disco fica sem espaço, e quando cada problema acaba. Para não encher o celular, só avisa depois que o problema dura alguns minutos (3, se você não mudar).
+O servidor avisa quando um DVR some da rede, uma câmera para de gravar, o disco fica sem espaço (e também 5 GB antes de atingir o mínimo configurado, para dar tempo de agir), e quando cada problema acaba. Para não encher o celular, só avisa depois que o problema dura alguns minutos (3, se você não mudar).
 
 - **Telegram:** converse com o @BotFather, envie `/newbot` e cole a chave na página. Mande qualquer mensagem ao seu robô e toque em **Procurar conversa**. Para avisar um grupo, coloque o robô nele.
 - **E-mail:** use a porta 587. No Gmail, crie uma senha de app.
@@ -116,7 +120,9 @@ Os nomes dos DVRs e das câmeras passam pelo Telegram ou pelo seu e-mail e, com 
 
 ## Cuidados
 
+- **Ícone no celular.** Abra o endereço do servidor no navegador do celular e use **Adicionar à tela inicial**; os ícones e o manifesto são servidos pelo próprio servidor. Em HTTP na rede local alguns navegadores criam só um atalho; para instalar como aplicativo em modo tela cheia use HTTPS (por exemplo atrás de um proxy reverso) ou um túnel/VPN.
 - **Vídeo em H.264.** Muitas TVs não abrem H.265. No DVR, deixe o fluxo extra (substream) em H.264. A qualidade "Normal" usa esse fluxo.
+- **Atrás de proxy reverso (nginx/Caddy) no mesmo computador:** defina `DVR_NEXT_TRUST_PROXY=1` no ambiente do serviço (por exemplo em `/etc/default/dvrnext-server`) para o servidor usar o IP e o HTTPS reais informados pelo proxy; sem essa variável, os cabeçalhos `Forwarded` não são aceitos. O servidor HTTP continua indicado só para a rede local ou VPN.
 - **TV simples.** Muitas TVs só abrem dois ou três vídeos de uma vez. As câmeras que falharem passam sozinhas para imagens em sequência, menos fluidas que o vídeo. Se a tela ficar piscando, marque **Enviar imagens no lugar do vídeo** em **Telas**. Isso usa mais processador do servidor.
 - **Não abra a porta 8080 para a internet.** A página usa HTTP, sem criptografia. Para ver de fora, use uma VPN, como WireGuard ou Tailscale.
 - **Hora certa.** As gravações usam a hora do contêiner: `timedatectl set-timezone America/Sao_Paulo`. Se a data pular mais de 3 dias ou voltar mais de 1, o servidor para de apagar gravações antigas e pede para conferir em **Saúde**. A falta de espaço continua apagando as mais antigas.

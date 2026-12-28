@@ -3,6 +3,69 @@
 O DvrNext segue [SemVer](https://semver.org/lang/pt-BR/) (`MAJOR.MINOR.PATCH`). A versão fica em
 `src/DvrNext.App/DvrNext.App.csproj` e em `MainWindowViewModel.Version`; cada release recebe uma tag `vX.Y.Z`.
 
+## Não lançado — 2026-12-26/27
+
+Revisão de código e robustez sobre a 0.55.0, sem mudar o número da versão nem o formato do banco.
+
+### Núcleo e dados
+- **Migração de banco atômica**: a cópia da origem e o backup do destino vão para arquivos temporários e só são promovidos depois de completos; uma falha no meio não apaga mais o cadastro existente.
+- **Importação e cópias protegidas**: JSON com campos nulos em arquivo exportado ou cópia do servidor vira mensagem de arquivo inválido em vez de erro interno, e o texto em memória é apagado mesmo em erro. Preferências e telas salvas com `view`/`slots` nulos não impedem mais o app de abrir.
+- **Chave local de credenciais** criada de forma atômica (arquivo temporário + `chmod 600`), sem risco de ficar pela metade.
+- **Atualização**: falha no desfazer da troca de arquivos não mascara mais o erro original; o rollback tenta todos os arquivos.
+- **Importação SIM Next**: XML com último elemento autocontido voltou a ser aceito e erros de validação viram aviso de importação.
+- **Nomes de exportação** limitados por bytes UTF-8, evitando falha com emojis e acentos.
+- **Logs**: escritas que falharam contam como descartadas em vez de processadas em silêncio.
+- **Cliente do servidor DvrNext**: o prazo cobre também a leitura do corpo da resposta; o cache de sessões é limitado a 64 e senhas recusadas saem da memória.
+- **Dahua**: `close` e `destroy` do `mediaFileFind` são tentados de forma independente, sem deixar identificador aberto no DVR.
+
+### Mídia
+- **Player RTSP**: linhas de estatística (`frame= 401`, `out_time_us=404000`) não viram mais “401 Unauthorized”/“404 Not Found”; o processo FFmpeg é descartado de forma determinística e os campos de GPU são sincronizados.
+- **Proxy de medição**: URL sem caminho e com query (`rtsp://host?channel=1`) é reescrita corretamente.
+- **Gravações**: proteção, compactação e limpeza são serializadas, evitando apagar ou substituir um arquivo recém-protegido.
+- **Análise ao vivo** (`LiveImages`/`MotionWatch`): uma continuação por conversão e FFmpeg com prioridade abaixo do normal; timeouts de sondagem/exportação drenam a saída antes de descartar.
+- **Relay de arquivo do servidor** limpa a falha antiga em uma nova tentativa.
+- **Credenciais do DVR fora do FFmpeg**: ao vivo, reprodução, exportação, teste de canais, gravação local e transmissão do servidor passam por um proxy RTSP local que responde ao desafio do DVR (Basic ou Digest MD5/MD5-sess/SHA-256/SHA-256-sess); o FFmpeg recebe só `rtsp://127.0.0.1:<porta>/...`, sem usuário e senha.
+- **Gravação mais rápida para começar**: a sondagem RTSP caiu de 2 s/1 MB para 0,5 s/500 KB, o andamento do FFmpeg passou a ser lido a cada 0,25 s (era 1 s) e a gravação verifica o progresso a cada 250 ms (era até 1 s). Em A/B no DVR sintético desta máquina, o primeiro andamento do FFmpeg caiu de 3,5–3,7 s para 2,0–2,1 s, e o estado “Gravando” apareceu ~1 s antes (1 canal: 5,65 → 4,60 s; 4 canais: 6,87 → 6,12 s); o restante é o tempo do encoder do DVR sintético.
+- **Limpeza sem varrer a biblioteca duas vezes**: depois de apagar, a gravação remove só os arquivos apagados do índice em memória, sem uma segunda varredura completa (com 64.512 arquivos, uma varredura leva ~0,3–0,5 s; apagar 34.608 arquivos leva ~0,87 s). A leitura do índice também ignora arquivo que sumiu no meio da varredura, sem repetir a consulta de tamanho.
+- **Disco abaixo do mínimo não relê tudo a cada minuto**: a varredura e a limpeza rodam na hora ao cruzar o limite e depois a cada 5 min, mantendo a conferência barata de espaço livre a cada minuto; a gravação retoma assim que o espaço volta, sem esperar nova varredura.
+- **Completar falhas da gravação local a partir do DVR (0.56)**: em **Gravar**, o campo **Completar falhas do DVR (dias)** (0 desliga; limitado pela retenção) e o botão **Completar agora** consultam o DVR (Intelbras/Dahua por IP) e copiam os trechos que faltam na pasta local nos últimos N dias, só nos horários em que a câmera deveria estar gravando (contínua ou agenda) e na mesma qualidade (HD/SD). A cópia é feita sem recodificar e sem normalizar a proporção, em pedaços do tamanho do segmento, para o cabeçalho do vídeo ficar igual ao das gravações locais; o relógio do DVR é corrigido pelo horário informado por ele. Respeita retenção, tamanho máximo e espaço livre mínimo (um trecho que deixaria o disco abaixo do mínimo é descartado), espera a data do computador ser confirmada e o disco estar conectado, roda em segundo plano a cada 30 min (sem consultar o DVR quando a pasta local já cobre o período), adia falhas por 24 h e permite nova tentativa manual. A cópia acontece na velocidade de reprodução (1×), então falhas longas levam o mesmo tempo; o andamento aparece na página Gravar. Validado no FakeDvr com uma falha de 35 s (arquivo de ~1,6 MB, pasta e fim corretos); falta validar em DVR real.
+- **Cortes locais aceitam MP4 comum**: o exportador de trechos lê o cabeçalho de MP4 comuns (`moov` antes do `mdat`, como os trechos copiados do DVR) e ignora a caixa `btrt` (taxa de bits) ao comparar formatos; assim dá para exportar um período que mistura gravação normal e falha completada, continuando a recusar resolução ou codec diferentes.
+- **FakeDvr**: responde a `global.getCurrentTime` e usa o vídeo principal em `/cam/playback` sem `subtype`, como o DVR, para exercitar o preenchimento de falhas.
+
+### Servidor
+- **Configuração carregada ou restaurada é saneada** (listas e câmeras nulas, hashes de senha inválidos, iterações PBKDF2 abusivas, painel/avisos/atualizações): cadastro danificado não derruba o servidor e a restauração recusa hash de administrador inválido antes de trocar o banco.
+- **Atualizações**: falha de rede não bloqueia nova tentativa por 24 h; erro inesperado no laço é registrado; procura concorrente responde 409; pedidos de instalação protegidos contra corrida.
+- **Cadastro de DVR**: importação ressincroniza a lista mesmo em falha; edição de DVR ausente responde 404.
+- **Desligamento**: o `ServerState` é criado pelo DI e descartado com `await`, aguardando `LiveHub`/`LiveImages` (corrige processos FFmpeg órfãos).
+- **Nomes de tela e de TV** rejeitam caracteres de controle.
+- **Página da TV**: `decodeURIComponent`/JSON malformado não derrubam o script; foto em erro libera o blob; a linha do tempo usa o “hoje” do servidor; proxy reverso confiável opcional com `DVR_NEXT_TRUST_PROXY=1`.
+- **Rodízio de telas na TV**: em **Telas**, a administração pode ligar a troca automática de tela a cada 10 s a 5 min. Na página `/tv` sem tela fixa, a TV passa sozinha pelas telas liberadas; abrir `/tv/nome-da-tela` continua fixando uma tela.
+- **Avisos por canal**: Telegram e e-mail têm pendentes, recuo e contagem de falhas independentes; um canal quebrado não atrasa o outro nem avisos novos, e o estado parcial sobrevive a reinício.
+- **Aviso de disco ficando sem espaço**: o servidor avisa por Telegram/e-mail quando o espaço livre chega a 5 GB do mínimo configurado, antes de a gravação parar, e avisa quando normaliza.
+- `GET /api/app/cameras` deixa de gerar backup a cada registro das câmeras do app.
+- **Ícone na tela inicial do celular (PWA)**: `/admin` e `/tv` trazem manifest, ícones (180, 192, 512 e maskable) e service worker mínimo para adicionar o servidor à tela inicial; instalação como app em modo standalone depende de HTTPS ou localhost no navegador.
+- **Desempenho do servidor**: a linha do tempo e o arquivo de cada trecho usam busca direta pela pasta/horário (sem varrer o dia inteiro nem ler todos os marcadores); `SpansBetween` não varre mais o dia seguinte quando o fim é meia-noite; faixas protegidas ficam em cache por 5 s (invalidado ao proteger); a conversão em imagens mantém o FFmpeg por 3 s depois da última tela (o rodízio da TV não recria o conversor); `MotionLog.Read` e `ServerUpdates.Read` não abrem arquivo/exceção nem criam `JsonSerializerOptions` novo a cada poll. Numa biblioteca sintética de 23.040 arquivos, `/api/admin/linha` caiu de ~26 ms para ~16 ms (~34 → ~19 ms de CPU por pedido), `/api/admin/arquivo` de ~4,8 ms para ~3,6 ms e `/api/admin/protegidos` de ~164 ms (primeira chamada) para ~2,5 ms em cache. O servidor também herda do Media a sondagem RTSP de 0,5 s, o índice de limpeza sem segunda varredura e o controle de varredura com disco baixo.
+
+### Aplicativo
+- **Calendário → Hoje** escolhe a data real de hoje, mesmo exibindo outro mês.
+- **Diálogo de equipamento**: erro ao salvar mantém o diálogo aberto com os campos e a senha, e só desconecta os vídeos depois de salvar de fato.
+- **Linha do tempo**: só o botão esquerdo seleciona horário e o clique dá foco ao controle (setas/Home/End).
+- **Página Gravar** avisa mudanças não salvas ao sair, com botão **Salvar agora**, e mostra o aviso na própria página.
+- **Proteger gravações do PC pela página Gravações**: quando a origem é **Neste computador**, o botão **Proteger/Desproteger** grava ou remove a marcação `.keep` dos arquivos do período pesquisado, para a limpeza automática não apagá-los.
+- **Avisos de erro** ficam mais tempo na tela e são anunciados por leitor de tela (`LiveSetting`).
+- **Cancelamentos**: `DeviceSessionManager` e `PlaybackViewModel` descartam `CancellationTokenSource` ao final de cada ciclo, e `FrameBitmap`/`Nv12Image` liberam bitmaps e imagens nativas antigos ao trocar de fonte, resolução ou encerrar o vídeo.
+- **I/O fora da interface**: salvar ajustes, testar conexão, excluir câmera da gravação, salvar telas e lembrar o segundo monitor não bloqueiam mais a janela; ao fechar, as gravações pendentes são aguardadas.
+- **Aviso de servidor fora do ar**: quando um equipamento do tipo Servidor DvrNext cai ou volta, o programa mostra o aviso na tela; DVR comum e desconexão manual não disparam.
+- **Abertura mais leve**: a janela cria só os tiles do layout em uso (4 no formato padrão) e os demais sob demanda ao trocar de layout; criar os 64 tiles na abertura custava ~1,47 s e os outros 60 nunca apareciam com 4 câmeras.
+- **Teste de aceleração sem processos extras**: as opções sem driver forçado são testadas primeiro; se o VAAPI padrão funciona na placa, os testes com `i965`/`iHD` são dispensados (nesta máquina, cada um gerava um FFmpeg e ~0,2–0,3 s). Em placas Intel antigas em que o padrão falha, os drivers forçados continuam sendo tentados.
+
+### Testes e Linux
+- **FakeFfmpeg** responde a `-hwaccels` sem gerar log falso nem ficar preso, estabilizando os testes no Linux (eram 13 falhas em 338).
+- Testes novos de robustez em `CoreHardeningTests`, `MediaHardeningTests`, `AppHardeningTests`, `AppMemoryTests`, `AppProtectionTests`, `ServerHardeningTests` e `ServerTvRotationTests`.
+- **CI automático desligado a pedido**: o workflow em `.github/workflows/ci.yml` só roda manualmente (`workflow_dispatch`), para não gastar minutos do GitHub Actions.
+- Testes novos de limpeza (índice atualizado pelos arquivos apagados), de disco abaixo do mínimo (não relê a biblioteca a cada minuto) e de completar falhas (planejamento, execução em segundo plano, limites de disco/tamanho, retentativa, página Gravar, economia de conexão quando não há falhas, corte misturando MP4 comum e a compatibilidade do cabeçalho de vídeo). Medições de desempenho e gravação registradas na seção 6 do `TODO.md`.
+- Validado no Linux x64 (SDK 11.0.101, `DOTNET_ROLL_FORWARD=Major`): build com 0 avisos e **436 testes passando**.
+
 ## 0.55.0 — 2026-12-26
 
 ### Correção importante

@@ -82,5 +82,13 @@ public sealed partial class CalendarViewModel : ObservableObject
         if (CalendarMath.Shift(Year, Month, 1) is { } shifted) { Year = shifted.Year; Month = shifted.Month; Rebuild(); }
     }
 
-    [RelayCommand] private void Today() => SelectDay(DateOnly.FromDateTime(DateTime.Today).Day);
+    [RelayCommand]
+    private void Today()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        if (today.Year is < 2000 or > 2099) return;
+        _selected = today;
+        _onPick(today);
+        Close();
+    }
 }

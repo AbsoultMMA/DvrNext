@@ -54,6 +54,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     private long? _searchingDeviceId;
     private long _searchToken, _playToken, _exportToken;
     private int _startSecond;
+    private List<RecordingFile> _localFiles = [];
     /// <summary>Trechos gravados dentro do período pesquisado, em segundos do dia.</summary>
     private List<(int Start, int End)> _intervals = [];
     private int _second;
@@ -120,6 +121,10 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     public bool CanSkip => IsReady;
     public bool CanStop => IsRunning || IsBusy;
     public bool CanExport => IsReady && !Export.IsBusy;
+    /// <summary>Há gravações deste computador no período pesquisado para proteger da limpeza.</summary>
+    [ObservableProperty][NotifyPropertyChangedFor(nameof(LocalProtectionLabel))] private bool _canProtectLocal;
+    [ObservableProperty][NotifyPropertyChangedFor(nameof(LocalProtectionLabel))] private bool _isLocalProtected;
+    public string LocalProtectionLabel => IsLocalProtected ? "Desproteger" : "Proteger";
     /// <summary>Durante um pulo a imagem anterior continua na tela com o relógio já no horário novo: a foto espera o vídeo chegar.</summary>
     public bool CanSavePhoto => Bitmap is not null && _search is not null && !IsOldFrame;
     public string TileText => TileTitle.Length == 0 ? "Escolha a câmera e o dia ao lado\ne clique em Buscar gravações" : IsPlaying ? "" : TileStatus;
@@ -313,6 +318,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         _searchingDeviceId = null;
         _search = null; _records = []; _intervals = [];
         IsReady = false; IsPlaying = false; Bitmap = null; _picture.Reset();
+        _localFiles = []; UpdateLocalProtection();
         Cursor = 0; Segments = []; Names = []; TileTitle = ""; TileStatus = ""; Clock = "00:00:00";
         _startNotice = "";
         _startSecond = _second = 0;
@@ -329,6 +335,37 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         Export.IsOpen = false;
         ResetPlaybackView();
         Message = "Equipamento alterado ou excluído. Busque gravações de novo.";
+    }
+
+    private static bool IsKept(RecordingFile file) => File.Exists(Path.ChangeExtension(file.Path, ".keep"));
+
+    private void UpdateLocalProtection()
+    {
+        var eligible = _search?.Origin == ArchiveOrigin.Computer && _localFiles.Count > 0;
+        CanProtectLocal = eligible;
+        IsLocalProtected = eligible && _localFiles.All(IsKept);
+    }
+
+    /// <summary>Protege ou libera da limpeza automática os arquivos gravados neste computador no período pesquisado.</summary>
+    [RelayCommand]
+    private void ToggleLocalProtection()
+    {
+        if (!CanProtectLocal || _search is null) return;
+        var protect = !IsLocalProtected;
+        try
+        {
+            foreach (var file in _localFiles) RecordingLibrary.SetProtected(file, protect);
+            UpdateLocalProtection();
+            Message = protect
+                ? $"Proteção ativada para {_localFiles.Count} arquivo(s) deste período. A limpeza automática não vai apagá-los."
+                : $"Proteção removida de {_localFiles.Count} arquivo(s) deste período.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn("Não foi possível alterar a proteção das gravações locais.", ex);
+            UpdateLocalProtection();
+            Message = $"Não foi possível alterar a proteção das gravações: {ex.Message}";
+        }
     }
 
     private void HandleFound(SearchData search, List<Recording> records, int? initialSecond = null)
@@ -367,6 +404,10 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         _intervals = [.. clipped.Select(interval => (interval.Start.Second(), interval.End.Second()))];
         RangeStart = startSecond; RangeEnd = endSecond;
         IsBusy = false; IsReady = clipped.Count > 0;
+        _localFiles = search.Origin == ArchiveOrigin.Computer && clipped.Count > 0
+            ? [.. search.Pieces.Where(p => p.File is not null).Select(p => p.File!).GroupBy(f => f.Path).Select(g => g.First())]
+            : [];
+        UpdateLocalProtection();
         if (clipped.Count == 0)
         {
             Message = search.Origin == ArchiveOrigin.Computer ? "Este computador não gravou esta câmera neste período. Para gravar aqui, use a página Gravar." : "Nenhuma gravação neste período.";
@@ -425,9 +466,9 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         StopPlaybackInternal();
         _startSecond = _second = second;
         _startNotice = notice;
-        _picture.Reset();
+        // Num pulo a imagem anterior fica na tela (marcada como antiga) até o quadro novo chegar; só então é descartada.
         if (keepPicture && Bitmap is not null) IsOldFrame = true;
-        else { Bitmap = null; IsPlaying = false; }
+        else { Bitmap = null; IsPlaying = false; _picture.Reset(); }
         IsPaused = preservePaused; TileStatus = "Abrindo gravação…";
         TileTitle = $"{search.Device.Config.Name} · {FindChannelName(search.Device, search.Channel)}";
         ShowPosition(search, second);
@@ -451,10 +492,9 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             var password = _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
             var ip = await DeviceEndpoints.ResolveAsync(search.Device.Config, ct).ConfigureAwait(false);
             var upstream = new IPEndPoint(ip, _rtspPort);
-            var endpoint = upstream;
-            if (speed > 1) { proxy = RtspSpeedProxy.Start(upstream, speed); endpoint = proxy.LocalEndpoint; }
+            proxy = RtspSpeedProxy.Start(upstream, speed, search.Device.Config.Username, password);
             var start = search.Start.AtSecond(startSecond);
-            var url = RtspUrls.Playback(endpoint, search.Device.Config.Username, password, search.Channel, start, search.End);
+            var url = RtspUrls.Playback(proxy.LocalEndpoint, search.Channel, start, search.End);
             player = new RtspVideoPlayer(_ffmpegPath, url, gpu, playback: true, generation: token, nv12: CompactFrames);
             if (startPaused) player.Pause();
             var created = player;
@@ -476,7 +516,13 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         {
             if (player is not null) await player.DisposeAsync().ConfigureAwait(false);
             if (proxy is not null) await proxy.DisposeAsync().ConfigureAwait(false);
-            await UiDispatch.InvokeAsync(() => { if (token == _playToken) { _player = null; _frames = null; } });
+            await UiDispatch.InvokeAsync(() =>
+            {
+                if (token != _playToken) return;
+                _player = null; _frames = null;
+                if (ReferenceEquals(_playCts, cts)) _playCts = null;
+                cts.Dispose();
+            });
         }
     }
 
@@ -484,7 +530,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     {
         if (token != _playToken) return;
         IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false;
-        if (IsOldFrame) { Bitmap = null; IsPlaying = false; IsOldFrame = false; }
+        if (IsOldFrame) { Bitmap = null; IsPlaying = false; IsOldFrame = false; _frames = null; _picture.Reset(); }
         Message = "Fim do período de reprodução.";
         Cursor = 1.0;
         if (end.Second() > 0) Clock = end.Value[11..];
@@ -497,7 +543,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         return UiDispatch.InvokeAsync(() =>
         {
             if (token != _playToken) return;
-            IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false; IsPlaying = false; Bitmap = null; IsOldFrame = false; TileStatus = $"Não foi possível abrir a gravação: {message}";
+            IsRunning = false; IsBusy = false; IsPaused = false; IsBuffering = false; IsPlaying = false; Bitmap = null; IsOldFrame = false; _player = null; _frames = null; _picture.Reset(); TileStatus = $"Não foi possível abrir a gravação: {message}";
             Message = $"Não foi possível abrir a gravação: {message}";
         });
     }
@@ -553,7 +599,16 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { await PlaybackFailedAsync(token, ex).ConfigureAwait(false); }
-        finally { await UiDispatch.InvokeAsync(() => { if (token == _playToken) { _player = null; _frames = null; } }); }
+        finally
+        {
+            await UiDispatch.InvokeAsync(() =>
+            {
+                if (token != _playToken) return;
+                _player = null; _frames = null;
+                if (ReferenceEquals(_playCts, cts)) _playCts = null;
+                cts.Dispose();
+            });
+        }
     }
 
     private void StopPlaybackInternal()
@@ -752,39 +807,47 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         var token = ++_exportToken;
         export.IsBusy = true; export.Message = $"Preparando exportação {label}…"; OnPropertyChanged(nameof(CanExport));
         var device = _devices.FirstOrDefault(d => d.Id == search.Device.Id) ?? search.Device;
-        await Task.Run(async () =>
+        try
         {
-            try
+            await Task.Run(async () =>
             {
-                var password = _passwordProvider(device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
-                var records = await ArchiveGateway.SearchAsync(device, password, channel, start, end, hd ? (byte)0 : (byte)1, cts.Token).ConfigureAwait(false);
-                if (records.Count == 0)
-                    throw new ExportException($"Não há gravações {label} neste canal e período. Essa qualidade precisa estar gravada no DVR.");
-                var ip = await DeviceEndpoints.ResolveAsync(device.Config, cts.Token).ConfigureAwait(false);
-                var url = RtspUrls.Export(new IPEndPoint(ip, _rtspPort), device.Config.Username, password, channel, start, end, hd);
-                var progress = new CallbackProgress(value =>
+                try
                 {
-                    UiDispatch.Post(() => { if (token == _exportToken) export.Message = $"Exportando MP4… {value}%"; });
-                });
-                await Mp4Exporter.ExportAsync(_ffmpegPath, _ffprobePath, url, normalized, end.Second() - start.Second(), progress, cts.Token, rtspInput: true).ConfigureAwait(false);
-                await UiDispatch.InvokeAsync(() =>
+                    var password = _passwordProvider(device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
+                    var records = await ArchiveGateway.SearchAsync(device, password, channel, start, end, hd ? (byte)0 : (byte)1, cts.Token).ConfigureAwait(false);
+                    if (records.Count == 0)
+                        throw new ExportException($"Não há gravações {label} neste canal e período. Essa qualidade precisa estar gravada no DVR.");
+                    var ip = await DeviceEndpoints.ResolveAsync(device.Config, cts.Token).ConfigureAwait(false);
+                    await using var exportProxy = RtspSpeedProxy.Start(new IPEndPoint(ip, _rtspPort), 1, device.Config.Username, password);
+                    var url = RtspUrls.Export(exportProxy.LocalEndpoint, channel, start, end, hd);
+                    var progress = new CallbackProgress(value =>
+                    {
+                        UiDispatch.Post(() => { if (token == _exportToken) export.Message = $"Exportando MP4… {value}%"; });
+                    });
+                    await Mp4Exporter.ExportAsync(_ffmpegPath, _ffprobePath, url, normalized, end.Second() - start.Second(), progress, cts.Token, rtspInput: true).ConfigureAwait(false);
+                    await UiDispatch.InvokeAsync(() =>
+                    {
+                        if (token != _exportToken) return;
+                        export.IsBusy = false; export.Message = $"MP4 salvo: {normalized}"; OnPropertyChanged(nameof(CanExport));
+                    });
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex)
                 {
-                    if (token != _exportToken) return;
-                    export.IsBusy = false; export.Message = $"MP4 salvo: {normalized}"; OnPropertyChanged(nameof(CanExport));
-                });
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception ex)
-            {
-                AppLog.Warn("Falha ao exportar MP4.", ex);
-                var message = ex is ProtocolException ? FriendlyError.Text(ex) : ex is ExportException or InvalidOperationException or MediaException ? ex.Message : $"Exportação não concluída: {ex.Message}";
-                await UiDispatch.InvokeAsync(() =>
-                {
-                    if (token != _exportToken) return;
-                    export.IsBusy = false; export.Message = message; OnPropertyChanged(nameof(CanExport));
-                });
-            }
-        });
+                    AppLog.Warn("Falha ao exportar MP4.", ex);
+                    var message = ex is ProtocolException ? FriendlyError.Text(ex) : ex is ExportException or InvalidOperationException or MediaException ? ex.Message : $"Exportação não concluída: {ex.Message}";
+                    await UiDispatch.InvokeAsync(() =>
+                    {
+                        if (token != _exportToken) return;
+                        export.IsBusy = false; export.Message = message; OnPropertyChanged(nameof(CanExport));
+                    });
+                }
+            });
+        }
+        finally
+        {
+            if (ReferenceEquals(_exportCts, cts)) { _exportCts = null; cts.Dispose(); }
+        }
     }
 
     /// <summary>Salva um trecho de gravações em arquivo. O destino só aparece depois de pronto e nunca substitui outro vídeo.</summary>
@@ -795,42 +858,50 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
         var cts = new CancellationTokenSource(); _exportCts = cts;
         var ct = cts.Token; var token = ++_exportToken;
         export.IsBusy = true; export.Message = "Preparando o vídeo…"; OnPropertyChanged(nameof(CanExport));
-        var message = await Task.Run(async () =>
+        string? message;
+        try
         {
-            var partial = $"{destination}.partial-{Guid.NewGuid():N}";
-            try
+            message = await Task.Run(async () =>
             {
-                if (search.Origin == ArchiveOrigin.Computer)
+                var partial = $"{destination}.partial-{Guid.NewGuid():N}";
+                try
                 {
-                    // Busca de novo: o arquivo que estava em gravação na hora da pesquisa já cresceu.
-                    var (folder, segment) = _computerArchive();
-                    await ClipExporter.ExportAsync(_ffmpegPath, RecordingLibrary.SpansBetween(folder, search.Device.Id, search.Channel, from, to, segment), from, to, partial, ct).ConfigureAwait(false);
+                    if (search.Origin == ArchiveOrigin.Computer)
+                    {
+                        // Busca de novo: o arquivo que estava em gravação na hora da pesquisa já cresceu.
+                        var (folder, segment) = _computerArchive();
+                        await ClipExporter.ExportAsync(_ffmpegPath, RecordingLibrary.SpansBetween(folder, search.Device.Id, search.Channel, from, to, segment), from, to, partial, ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        var password = _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
+                        using var response = await ServerClient.For(search.Device.Config, password).OpenClipAsync(search.Channel, from, to, ct).ConfigureAwait(false);
+                        await using var file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                        await response.Content.CopyToAsync(file, ct).ConfigureAwait(false);
+                    }
+                    ct.ThrowIfCancellationRequested();
+                    File.Move(partial, destination, overwrite: false);
+                    return $"MP4 salvo: {destination}";
                 }
-                else
+                catch (OperationCanceledException) { return null; }
+                catch (Exception ex)
                 {
-                    var password = _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro.");
-                    using var response = await ServerClient.For(search.Device.Config, password).OpenClipAsync(search.Channel, from, to, ct).ConfigureAwait(false);
-                    await using var file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    await response.Content.CopyToAsync(file, ct).ConfigureAwait(false);
+                    AppLog.Warn("Falha ao salvar o trecho.", ex);
+                    return ex switch
+                    {
+                        ProtocolException => FriendlyError.Text(ex),
+                        MediaException or InvalidOperationException => ex.Message,
+                        HttpRequestException => "A conexão com o servidor caiu antes de o vídeo terminar. Tente de novo.",
+                        _ => "Não foi possível salvar o vídeo. Confira a pasta e o espaço em disco.",
+                    };
                 }
-                ct.ThrowIfCancellationRequested();
-                File.Move(partial, destination, overwrite: false);
-                return $"MP4 salvo: {destination}";
-            }
-            catch (OperationCanceledException) { return null; }
-            catch (Exception ex)
-            {
-                AppLog.Warn("Falha ao salvar o trecho.", ex);
-                return ex switch
-                {
-                    ProtocolException => FriendlyError.Text(ex),
-                    MediaException or InvalidOperationException => ex.Message,
-                    HttpRequestException => "A conexão com o servidor caiu antes de o vídeo terminar. Tente de novo.",
-                    _ => "Não foi possível salvar o vídeo. Confira a pasta e o espaço em disco.",
-                };
-            }
-            finally { ClipExporter.TryDelete(partial); }
-        });
+                finally { ClipExporter.TryDelete(partial); }
+            });
+        }
+        finally
+        {
+            if (ReferenceEquals(_exportCts, cts)) { _exportCts = null; cts.Dispose(); }
+        }
         if (message is null || token != _exportToken) return;
         export.IsBusy = false; export.Message = message; OnPropertyChanged(nameof(CanExport));
     }
@@ -844,11 +915,12 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
 
     public async ValueTask DisposeAsync()
     {
-        _searchToken++; _exportToken++;
-        if (_searchCts is { } s) { s.Cancel(); s.Dispose(); }
-        if (_exportCts is { } e) { e.Cancel(); e.Dispose(); }
-        _playToken++;
-        if (_playCts is { } p) { p.Cancel(); p.Dispose(); }
+        _searchToken++; _exportToken++; _playToken++;
+        if (_searchCts is { } s) { _searchCts = null; s.Cancel(); s.Dispose(); }
+        if (_exportCts is { } e) { _exportCts = null; e.Cancel(); e.Dispose(); }
+        if (_playCts is { } p) { _playCts = null; p.Cancel(); p.Dispose(); }
+        Bitmap = null;
+        _picture.Dispose();
         await Task.CompletedTask;
     }
 }

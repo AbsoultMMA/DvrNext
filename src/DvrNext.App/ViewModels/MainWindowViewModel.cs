@@ -109,6 +109,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     /// <summary>Texto do botão do aviso; vazio quando o aviso só informa.</summary>
     [ObservableProperty] private string _toastActionText = "";
     private Action? _toastAction;
+    private Func<Task>? _toastAsyncAction;
+    private bool _savingOptions;
 
     public bool IsInitialized { get; private set; }
     public string? InitializationError { get; private set; }
@@ -1078,19 +1080,28 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     }
 
     [RelayCommand]
-    private void RunToastAction()
+    private async Task RunToastAction()
     {
         var action = _toastAction;
+        var asyncAction = _toastAsyncAction;
         CancelPhotoMessage();
-        action?.Invoke();
+        if (asyncAction is not null) await asyncAction();
+        else action?.Invoke();
     }
 
     private void ShowPhotoMessage(string message, bool error) => ShowPhotoMessage(message, error, "", null);
 
     private void ShowPhotoMessage(string message, bool error, string actionText, Action? action)
+        => ShowPhotoMessageCore(message, error, actionText, action, null);
+
+    private void ShowPhotoMessageAsync(string message, bool error, string actionText, Func<Task>? asyncAction)
+        => ShowPhotoMessageCore(message, error, actionText, null, asyncAction);
+
+    private void ShowPhotoMessageCore(string message, bool error, string actionText, Action? action, Func<Task>? asyncAction)
     {
         ToastActionText = actionText;
         _toastAction = action;
+        _toastAsyncAction = asyncAction;
         var previous = _photoMessageCts;
         _photoMessageCts = null;
         if (previous is not null) { try { previous.Cancel(); } catch { } previous.Dispose(); }
@@ -1100,7 +1111,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         var cts = new CancellationTokenSource();
         _photoMessageCts = cts;
         // Com botão, o aviso fica mais tempo, para dar tempo de clicar.
-        _ = ClearPhotoMessageAsync(cts, action is null ? PhotoMessageDuration : PhotoMessageDuration * 3);
+        // Erros ficam mais tempo na tela: quem opera precisa de tempo para ler e agir.
+        var duration = error ? PhotoMessageDuration * 4 : action is null && asyncAction is null ? PhotoMessageDuration : PhotoMessageDuration * 3;
+        _ = ClearPhotoMessageAsync(cts, duration);
     }
 
     private async Task ClearPhotoMessageAsync(CancellationTokenSource cts, TimeSpan duration)
@@ -1121,6 +1134,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     {
         var cts = _photoMessageCts;
         _photoMessageCts = null;
+        _toastAction = null;
+        _toastAsyncAction = null;
         if (cts is null) return;
         try { cts.Cancel(); } catch { }
         cts.Dispose();
@@ -1550,25 +1565,33 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     }
 
     [RelayCommand]
-    private void SaveOptions()
+    private async Task SaveOptions() => await SaveOptionsCoreAsync();
+
+    private async Task<bool> SaveOptionsCoreAsync()
     {
-        var next = new Preferences { Restore = OptionRestore, Startup = StartupSupported && OptionStartup, Gpu = OptionGpu, Theme = ThemeName(OptionThemeIndex), View = SnapshotView(), AutoReopen = OptionAutoReopen, PreventSleep = OptionPreventSleep, LiteMode = LiteModeName(OptionLiteModeIndex), Updates = UpdateModeName(OptionUpdatesIndex) };
-        next.View.ShowCameraName = OptionShowCameraName;
+        if (_savingOptions) return false;
+        _savingOptions = true;
         try
         {
-            var oldStartup = StartupSupported && TryStartupEnabled();
-            var startupChanged = next.Startup != oldStartup;
-            if (startupChanged) _startup.SetEnabled(next.Startup, _executablePath, _options.DatabasePath);
-            try
+            var next = new Preferences { Restore = OptionRestore, Startup = StartupSupported && OptionStartup, Gpu = OptionGpu, Theme = ThemeName(OptionThemeIndex), View = SnapshotView(), AutoReopen = OptionAutoReopen, PreventSleep = OptionPreventSleep, LiteMode = LiteModeName(OptionLiteModeIndex), Updates = UpdateModeName(OptionUpdatesIndex) };
+            next.View.ShowCameraName = OptionShowCameraName;
+            // O I/O (registro/arquivo de autostart e SQLite) roda fora da thread da UI.
+            await Task.Run(() =>
             {
-                using var store = DvrNextStore.Open(_options.DatabasePath);
-                store.SetSetting("preferences", next.Serialize());
-            }
-            catch
-            {
-                if (startupChanged) _startup.SetEnabled(oldStartup, _executablePath, _options.DatabasePath);
-                throw;
-            }
+                var oldStartup = StartupSupported && TryStartupEnabled();
+                var startupChanged = next.Startup != oldStartup;
+                if (startupChanged) _startup.SetEnabled(next.Startup, _executablePath, _options.DatabasePath);
+                try
+                {
+                    using var store = DvrNextStore.Open(_options.DatabasePath);
+                    store.SetSetting("preferences", next.Serialize());
+                }
+                catch
+                {
+                    if (startupChanged) _startup.SetEnabled(oldStartup, _executablePath, _options.DatabasePath);
+                    throw;
+                }
+            });
             if (next.LiteMode != _preferences.LiteMode) _governor.Reset();
             _preferences = next;
             _savedStartup = next.Startup;
@@ -1580,8 +1603,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             UpdateSleepInhibition();
             RaiseOptions();
             OptionsMessage = "Ajustes salvos. As câmeras abertas serão lembradas ao fechar.";
+            return true;
         }
-        catch (Exception ex) { OptionsMessage = $"Não foi possível salvar as opções: {ex.Message}"; AppLog.Warn("Não foi possível salvar as opções.", ex); }
+        catch (Exception ex) { OptionsMessage = $"Não foi possível salvar as opções: {ex.Message}"; AppLog.Warn("Não foi possível salvar as opções.", ex); return false; }
+        finally { _savingOptions = false; }
     }
 
     private void ApplyGpu(bool enabled)
@@ -1622,7 +1647,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     partial void OnPageChanged(string? oldValue, string newValue)
     {
         var value = newValue;
-        if (oldValue == "options" && HasUnsavedOptions) ShowPhotoMessage("Os ajustes que você mudou não foram salvos.", false, "Salvar agora", SaveOptionsFromToast);
+        if (oldValue == "options" && HasUnsavedOptions) ShowPhotoMessageAsync("Os ajustes que você mudou não foram salvos.", false, "Salvar agora", SaveOptionsFromToastAsync);
+        if (oldValue == "recording" && LocalRecording.HasUnsavedChanges) ShowPhotoMessageAsync("As mudanças na gravação não foram salvas.", false, "Salvar agora", SaveRecordingFromToastAsync);
         OnPropertyChanged(nameof(ShowStatusBar));
         OnPropertyChanged(nameof(IsViewPage)); OnPropertyChanged(nameof(IsPlaybackPage)); OnPropertyChanged(nameof(IsDevicesPage)); OnPropertyChanged(nameof(IsOptionsPage)); OnPropertyChanged(nameof(IsRecordingPage));
         IsLayoutChooserOpen = false;
@@ -1632,10 +1658,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         if (value != "playback") Playback.Calendar.Close();
     }
 
-    private void SaveOptionsFromToast()
+    private async Task SaveOptionsFromToastAsync()
     {
-        SaveOptions();
-        ShowPhotoMessage(HasUnsavedOptions ? OptionsMessage : "Ajustes salvos.", HasUnsavedOptions);
+        var saved = await SaveOptionsCoreAsync();
+        ShowPhotoMessage(saved ? "Ajustes salvos." : OptionsMessage, !saved);
+    }
+
+    private async Task SaveRecordingFromToastAsync()
+    {
+        try
+        {
+            await LocalRecording.SaveCommand.ExecuteAsync(null);
+            var saved = !LocalRecording.HasUnsavedChanges;
+            var text = LocalRecording.Message.Length > 0 ? LocalRecording.Message : saved ? "Gravação salva." : "As mudanças na gravação não foram salvas.";
+            ShowPhotoMessage(text, !saved);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Não foi possível salvar a gravação pelo aviso.", ex);
+            ShowPhotoMessage($"Não foi possível salvar a gravação: {ex.Message}", true);
+        }
     }
 
     private void SetPage(string page) => Page = page;
@@ -1693,7 +1735,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         {
             await Task.Run(() => { using var store = DvrNextStore.Open(_options.DatabasePath); store.Delete(id); });
             _discovered.Remove(id); _states.Remove(id); _stateDetails.Remove(id);
-            LocalRecording.DeviceDeleted(id);
+            await LocalRecording.DeviceDeleted(id);
             var list = await Task.Run(() => { using var store = DvrNextStore.Open(_options.DatabasePath); return store.List(); });
             _allDevices = list;
             RefreshDevices(null);
@@ -1720,16 +1762,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         catch (Exception ex) { Status = $"Não foi possível desconectar: {ex.Message}"; AppLog.Warn("Não foi possível desconectar o dispositivo.", ex); }
     }
 
-    public async Task SaveDeviceAsync(long? editId, NewDevice device)
+    public async Task<bool> SaveDeviceAsync(long? editId, NewDevice device)
     {
-        if (editId is { } oldId)
-        {
-            Playback.StopForDevice(oldId);
-            CloseSlotsForDevice(oldId);
-            await DisconnectDeviceAsync(oldId);
-            _discovered.Remove(oldId);
-            ClearChannelHealth(oldId);
-        }
         Busy = true; Status = "Salvando cadastro local…";
         try
         {
@@ -1740,14 +1774,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
             });
             var list = await Task.Run(() => { using var store = DvrNextStore.Open(_options.DatabasePath); return store.List(); });
             _allDevices = list;
+            // Só derruba a sessão e os vídeos depois que o cadastro foi salvo de fato.
+            if (editId is { } oldId)
+            {
+                Playback.StopForDevice(oldId);
+                CloseSlotsForDevice(oldId);
+                await DisconnectDeviceAsync(oldId);
+                _discovered.Remove(oldId);
+                ClearChannelHealth(oldId);
+            }
             RefreshDevices(editId);
             _ = KeepCopyAsync(changed: true);
             if (editId is { } edited) LocalRecording.DeviceChanged(edited);
             Playback.UpdateDevices(_allDevices);
             LocalRecording.UpdateDevices(_allDevices);
             Status = count == 1 ? "1 equipamento salvo." : $"{count} equipamentos salvos.";
+            return true;
         }
-        catch (Exception ex) { Status = FriendlyStorage(ex); AppLog.Warn("Não foi possível salvar o dispositivo no cadastro.", ex); }
+        catch (Exception ex) { Status = FriendlyStorage(ex); AppLog.Warn("Não foi possível salvar o dispositivo no cadastro.", ex); return false; }
         finally { Busy = false; }
     }
 
@@ -1857,6 +1901,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     {
         var hadPrevious = _states.TryGetValue(change.Id, out var previous);
         var changed = !hadPrevious || previous.State != change.State || !string.Equals(previous.Message, change.Message, StringComparison.Ordinal);
+        var device = _allDevices.FirstOrDefault(d => d.Id == change.Id);
+        if (changed && device?.Config.IsServer == true)
+        {
+            var serverName = device.Config.Name;
+            if (change.State == DeviceConnectionState.Reconnecting && hadPrevious && previous.State == DeviceConnectionState.Online)
+                ShowPhotoMessage($"O servidor {serverName} saiu do ar. Tentando conectar de novo…", true);
+            else if (change.State == DeviceConnectionState.Error && (!hadPrevious || previous.State != DeviceConnectionState.Error))
+                ShowPhotoMessage(previous.State == DeviceConnectionState.Online && !change.Message.Contains("Autenticação", StringComparison.OrdinalIgnoreCase)
+                    ? $"O servidor {serverName} saiu do ar. {change.Message}"
+                    : $"Sem conexão com o servidor {serverName}: {change.Message}", true);
+            else if (change.State == DeviceConnectionState.Online && hadPrevious && previous.State is DeviceConnectionState.Reconnecting or DeviceConnectionState.Error)
+                ShowPhotoMessage($"O servidor {serverName} voltou.", false);
+        }
         _states[change.Id] = (change.State, change.Message);
         if (change.Detail.Length > 0) _stateDetails[change.Id] = change.Detail; else _stateDetails.Remove(change.Id);
         var row = Devices.FirstOrDefault(r => r.Id == change.Id);
@@ -1907,6 +1964,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     public void Shutdown()
     {
         _closed = true;
+        WaitForPendingWrites(TimeSpan.FromSeconds(2));
         CancelRotation();
         CancelPhotoMessage();
         _minimizedCts?.Cancel();
@@ -1933,10 +1991,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         CancelPhotoMessage();
         _minimizedCts?.Cancel();
         CancelAllChannelScans();
+        await FlushPendingWritesAsync().ConfigureAwait(false);
         foreach (var slot in Slots) { slot.PropertyChanged -= OnSlotPropertyChanged; slot.Dispose(); }
         _sleepInhibitor.Dispose();
         await LocalRecording.DisposeAsync().ConfigureAwait(false);
         await _manager.DisposeAsync().ConfigureAwait(false);
         await Playback.DisposeAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Espera as gravações de tela/segundo monitor iniciadas em segundo plano (chamado ao fechar).</summary>
+    private void WaitForPendingWrites(TimeSpan timeout)
+    {
+        try { Task.WhenAll(_viewsWrite, _secondScreenWrite).Wait(timeout); }
+        catch (Exception ex) { AppLog.Warn("Não foi possível concluir gravações pendentes ao fechar.", ex); }
+    }
+
+    private async Task FlushPendingWritesAsync()
+    {
+        try { await Task.WhenAll(_viewsWrite, _secondScreenWrite).ConfigureAwait(false); }
+        catch (Exception ex) { AppLog.Warn("Não foi possível concluir gravações pendentes.", ex); }
     }
 }

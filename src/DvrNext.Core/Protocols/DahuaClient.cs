@@ -235,11 +235,14 @@ public sealed class DahuaClient : IAsyncDisposable
             failure = ex;
         }
         JsonObject? closed = null, destroyed = null;
+        Exception? cleanupFailure = null;
         try { closed = await ExchangeObjectAsync(objectId, "mediaFileFind.close", new JsonObject(), ct).ConfigureAwait(false); }
-        catch (Exception) when (failure is not null) { }
+        catch (Exception ex) { cleanupFailure ??= ex; }
+        // Sempre tenta destroy, mesmo que close tenha falhado, para não deixar o identificador aberto no DVR.
         try { destroyed = await ExchangeObjectAsync(objectId, "mediaFileFind.destroy", new JsonObject(), ct).ConfigureAwait(false); }
-        catch (Exception) when (failure is not null) { }
+        catch (Exception ex) { cleanupFailure ??= ex; }
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+        if (cleanupFailure is not null) ExceptionDispatchInfo.Capture(cleanupFailure).Throw();
         Check(closed!);
         Check(destroyed!);
         return records!;
