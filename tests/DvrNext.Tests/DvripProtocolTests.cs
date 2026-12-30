@@ -45,14 +45,15 @@ public class DvripProtocolTests
             await Reply(stream, command, sequence, new JsonObject { ["Ret"] = 100, ["SessionID"] = "0x00000007", ["AliveInterval"] = 20, ["ChannelNum"] = 2 });
             (command, sequence, payload) = await ReadRequest(stream);
             Assert.Equal(1042, command); Assert.Equal("0x00000007", (string?)payload["SessionID"]);
-            await Reply(stream, command, sequence, new JsonObject { ["Ret"] = 100, ["ChannelTitle"] = new JsonArray("Entrada", "Garagem") });
+            await Reply(stream, command, sequence, new JsonObject { ["Ret"] = 100, ["ChannelTitle"] = new JsonArray("  Entrada  ", "") });
             (command, sequence, payload) = await ReadRequest(stream); Assert.Equal(1006, command); Assert.Equal("KeepAlive", (string?)payload["Name"]);
             await Reply(stream, command, sequence, new JsonObject { ["Ret"] = 100 });
             (command, sequence, payload) = await ReadRequest(stream); Assert.Equal(1002, command);
             await Reply(stream, command, sequence, new JsonObject { ["Ret"] = 100 });
         });
         await using var session = await DvripClient.ConnectAsync((IPEndPoint)listener.LocalEndpoint, "admin", "admin");
-        Assert.Equal("Garagem", (await session.ChannelsAsync())[1].Name);
+        var channels = await session.ChannelsAsync();
+        Assert.Equal("Entrada", channels[0].Name); Assert.Equal("Canal 02", channels[1].Name);
         Assert.Equal(TimeSpan.FromSeconds(20), session.KeepAliveInterval);
         await session.KeepAliveAsync();
         await session.LogoutAsync();

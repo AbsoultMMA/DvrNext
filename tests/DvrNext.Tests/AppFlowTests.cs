@@ -321,6 +321,42 @@ public partial class AppFlowTests
     }
 
     [Fact]
+    public async Task Device_dialog_renames_channels_and_keeps_a_reduced_camera_list()
+    {
+        var db = TempDb();
+        await using var vm = await LoadedVmAsync(db);
+        vm.NewDeviceCommand.Execute(null);
+        var form = vm.DeviceDialog;
+        form.Name = "DVR Canais"; form.Address = "192.0.2.60"; form.Password = "pw"; form.ChannelCount = "3";
+        Assert.Equal(3, form.ChannelRows.Count);
+        form.ChannelRows[0].Name = "Portão";
+        form.ChannelRows[1].Name = "   ";
+        await form.SaveCommand.ExecuteAsync(null);
+        Assert.False(form.IsOpen);
+        string[] names; long id;
+        using (var store = DvrNextStore.Open(db))
+        {
+            var device = store.List().Single(); id = device.Id;
+            names = [.. device.Config.Channels.Select(c => c.Name)];
+        }
+        Assert.Equal(["Portão", "Canal 02", "Canal 03"], names);
+
+        vm.SelectedIndex = 0;
+        vm.EditSelectedCommand.Execute(null);
+        Assert.Equal("Portão", form.ChannelRows[0].Name);
+        form.ChannelRows[1].Name = "Garagem"; form.ChannelCount = "2";
+        await form.SaveCommand.ExecuteAsync(null);
+        Assert.False(form.IsOpen);
+        using (var store = DvrNextStore.Open(db))
+        {
+            Assert.Equal(["Portão", "Garagem"], store.List().Single().Config.Channels.Select(c => c.Name));
+            // O DVR continua informando quatro canais; o cadastro local mantém os dois escolhidos.
+            store.SyncChannels(id, [new Channel(0, "Outro"), new Channel(1, "Canal 02"), new Channel(2, "Canal 03"), new Channel(3, "Canal 04")]);
+            Assert.Equal(["Portão", "Garagem"], store.List().Single().Config.Channels.Select(c => c.Name));
+        }
+    }
+
+    [Fact]
     public async Task Device_form_changes_suggested_port_by_manufacturer_and_keeps_custom_port()
     {
         var db = TempDb();

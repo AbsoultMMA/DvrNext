@@ -58,7 +58,9 @@ public sealed class ServerClient
         try
         {
             using var document = JsonDocument.Parse(await ReadTextAsync(response, DefaultLimit, ct).ConfigureAwait(false));
-            var cameras = document.RootElement.EnumerateArray().Select(c => new Channel(c.GetProperty("numero").GetUInt16(), c.GetProperty("nome").GetString() ?? "Câmera")).ToList();
+            var cameras = document.RootElement.EnumerateArray()
+                .Select(c => { var number = c.GetProperty("numero").GetUInt16(); return new Channel(number, ChannelNames.Clean(c.GetProperty("nome").GetString(), number)); })
+                .ToList();
             return cameras.Count > 0 ? cameras : throw new ProtocolException(ProtocolErrorKind.Rejected, "O servidor respondeu, mas não há câmera liberada para este usuário.");
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or FormatException) { throw NotAServer(ex); }

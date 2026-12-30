@@ -76,7 +76,7 @@ public class DahuaProtocolTests
             await ReplyDhip(stream, new JsonObject { ["id"] = auth["id"]!.DeepClone(), ["session"] = 7, ["result"] = true, ["params"] = new JsonObject { ["keepAliveInterval"] = 20 } });
             var query = await ReadDhip(stream);
             Assert.Equal("configManager.getConfig", (string?)query["method"]);
-            await ReplyDhip(stream, new JsonObject { ["id"] = query["id"]!.DeepClone(), ["result"] = true, ["params"] = new JsonObject { ["table"] = new JsonArray(new JsonObject { ["Name"] = "Entrada" }, new JsonObject { ["Name"] = "Garagem" }) } });
+            await ReplyDhip(stream, new JsonObject { ["id"] = query["id"]!.DeepClone(), ["result"] = true, ["params"] = new JsonObject { ["table"] = new JsonArray(new JsonObject(), new JsonObject { ["Name"] = "  Garagem  " }) } });
             var keep = await ReadDhip(stream);
             Assert.Equal("global.keepAlive", (string?)keep["method"]);
             await ReplyDhip(stream, new JsonObject { ["id"] = keep["id"]!.DeepClone(), ["result"] = true });
@@ -87,7 +87,7 @@ public class DahuaProtocolTests
         });
         await using var session = await DahuaClient.ConnectAsync((IPEndPoint)listener.LocalEndpoint, "admin", "test-only", DahuaWireMode.Dhip);
         var channels = await session.ChannelsAsync();
-        Assert.Equal(2, channels.Count); Assert.Equal("Garagem", channels[1].Name);
+        Assert.Equal(2, channels.Count); Assert.Equal("Canal 01", channels[0].Name); Assert.Equal("Garagem", channels[1].Name);
         Assert.Equal(TimeSpan.FromSeconds(20), session.KeepAliveInterval);
         await session.KeepAliveAsync();
         await session.LogoutAsync();

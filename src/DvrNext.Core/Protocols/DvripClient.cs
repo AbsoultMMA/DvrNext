@@ -74,7 +74,7 @@ public sealed class DvripClient : IAsyncDisposable
         var channels = new List<Channel>(names.Count);
         for (var number = 0; number < names.Count; number++)
         {
-            var name = Json.Str(names[number]) ?? throw ProtocolError();
+            var name = ChannelNames.Clean(Json.Str(names[number]), (ushort)number);
             channels.Add(new Channel((ushort)number, name));
         }
         return channels;

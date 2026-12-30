@@ -213,4 +213,20 @@ public class CoreHardeningTests
         Assert.True(await log.FlushAsync(TimeSpan.FromSeconds(3)));
         Assert.True(log.DroppedCount > 0, "Escritas que falharam precisam contar como descartadas.");
     }
+
+    [Fact]
+    public void Channel_names_are_cleaned_and_factory_names_are_recognized()
+    {
+        Assert.Equal("Canal 01", ChannelNames.Clean(null, 0));
+        Assert.Equal("Portão Norte", ChannelNames.Clean("  Portão \t  Norte \n", 5));
+        Assert.Equal("Canal 16", ChannelNames.Clean("   ", 15));
+        Assert.True(ChannelNames.IsPlaceholder("Canal 16", 15));
+        Assert.True(ChannelNames.IsPlaceholder("Canal16", 15));
+        Assert.True(ChannelNames.IsPlaceholder("Câmera 01", 0));
+        Assert.True(ChannelNames.IsPlaceholder("Camera 2", 1));
+        Assert.False(ChannelNames.IsPlaceholder("Portão Norte", 15));
+        Assert.True(ChannelNames.PreferDvrName("Canal 16", "Portão", 15));
+        Assert.False(ChannelNames.PreferDvrName("Portão", "Canal16", 15));
+        Assert.False(ChannelNames.PreferDvrName("Canal 16", "Canal16", 15));
+    }
 }

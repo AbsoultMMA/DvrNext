@@ -148,7 +148,7 @@ public sealed class DahuaClient : IAsyncDisposable
         var channels = new List<Channel>(table.Count);
         for (var index = 0; index < table.Count; index++)
         {
-            var name = Json.Str(Json.Object(table[index])?["Name"]) ?? throw ProtocolError();
+            var name = ChannelNames.Clean(Json.Str(Json.Object(table[index])?["Name"]), (ushort)index);
             channels.Add(new Channel((ushort)index, name));
         }
         return channels;

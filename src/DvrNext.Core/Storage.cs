@@ -426,25 +426,59 @@ public sealed class DvrNextStore : IDisposable
             var validated = current.Config.Clone();
             validated.Channels = [.. channels];
             validated.Validate();
+            var local = new List<Channel>();
+            using (var command = _connection.CreateCommand())
+            {
+                command.CommandText = "SELECT number, name FROM channels WHERE device_id=$id ORDER BY number";
+                command.Parameters.AddWithValue("$id", id);
+                using var reader = command.ExecuteReader();
+                while (reader.Read()) local.Add(new Channel((ushort)reader.GetInt32(0), reader.GetString(1)));
+            }
             using var transaction = _connection.BeginTransaction();
-            foreach (var channel in channels)
+            void Insert(Channel channel, bool ignore = false)
             {
                 using var command = _connection.CreateCommand();
                 command.Transaction = transaction;
-                command.CommandText = "INSERT INTO channels(device_id, number, name) VALUES ($id, $number, $name) ON CONFLICT(device_id, number) DO NOTHING";
+                command.CommandText = (ignore ? "INSERT OR IGNORE " : "INSERT ") + "INTO channels(device_id, number, name) VALUES ($id, $number, $name)";
                 command.Parameters.AddWithValue("$id", id);
                 command.Parameters.AddWithValue("$number", channel.Number);
-                command.Parameters.AddWithValue("$name", channel.Name);
+                command.Parameters.AddWithValue("$name", ChannelNames.Clean(channel.Name, channel.Number));
                 command.ExecuteNonQuery();
             }
             if (current.Config.IsServer)
             {
-                using var command = _connection.CreateCommand();
-                command.Transaction = transaction;
-                // Números vindos de ushort: não há texto externo na consulta.
-                command.CommandText = $"DELETE FROM channels WHERE device_id=$id AND number NOT IN ({string.Join(',', channels.Select(c => c.Number))})";
-                command.Parameters.AddWithValue("$id", id);
-                command.ExecuteNonQuery();
+                foreach (var channel in channels) Insert(channel, ignore: true);
+                if (channels.Count == 0) Execute(transaction, "DELETE FROM channels WHERE device_id=$id", id);
+                else
+                {
+                    using var command = _connection.CreateCommand();
+                    command.Transaction = transaction;
+                    // Números vindos de ushort: não há texto externo na consulta.
+                    command.CommandText = $"DELETE FROM channels WHERE device_id=$id AND number NOT IN ({string.Join(',', channels.Select(c => c.Number))})";
+                    command.Parameters.AddWithValue("$id", id);
+                    command.ExecuteNonQuery();
+                }
+            }
+            else if (local.Count == 0)
+            {
+                // Equipamento ainda sem canais salvos: captura a lista do DVR.
+                foreach (var channel in channels) Insert(channel);
+            }
+            else
+            {
+                // O cadastro local manda na quantidade: o DVR só completa nomes ainda genéricos.
+                foreach (var channel in local)
+                {
+                    var reported = channels.FirstOrDefault(c => c.Number == channel.Number);
+                    if (reported is null || !ChannelNames.PreferDvrName(channel.Name, reported.Name, channel.Number)) continue;
+                    using var command = _connection.CreateCommand();
+                    command.Transaction = transaction;
+                    command.CommandText = "UPDATE channels SET name=$name WHERE device_id=$id AND number=$number";
+                    command.Parameters.AddWithValue("$name", ChannelNames.Clean(reported.Name, channel.Number));
+                    command.Parameters.AddWithValue("$id", id);
+                    command.Parameters.AddWithValue("$number", channel.Number);
+                    command.ExecuteNonQuery();
+                }
             }
             transaction.Commit();
         }

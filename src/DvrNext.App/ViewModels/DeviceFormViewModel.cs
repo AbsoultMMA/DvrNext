@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -6,11 +7,29 @@ using DvrNext.Core;
 
 namespace DvrNext.App.ViewModels;
 
+/// <summary>Uma câmera na lista de canais do cadastro do equipamento.</summary>
+public sealed partial class ChannelEditRow : ObservableObject
+{
+    public ChannelEditRow(ushort number, string name)
+    {
+        Number = number;
+        _name = name;
+    }
+
+    public ushort Number { get; }
+    public string Label => $"{Number + 1:00}";
+    public string AutomationName => $"Nome da câmera {Number + 1}";
+    [ObservableProperty] private string _name;
+}
+
 public sealed partial class DeviceFormViewModel : ObservableObject
 {
     private sealed record ProbeSnapshot(long? Existing, ConnectionMode? Connection, string Address, string? Serial, int Port, string Username, Manufacturer Manufacturer, string Password);
 
     private readonly MainWindowViewModel _owner;
+    private readonly Dictionary<ushort, string> _channelNames = [];
+    private bool _updatingChannels;
+    private bool _countEditedByUser;
     private CancellationTokenSource? _probeCts;
     private ProbeSnapshot? _testedInput;
     private IReadOnlyList<Channel>? _testedChannels;
@@ -41,10 +60,12 @@ public sealed partial class DeviceFormViewModel : ObservableObject
     [ObservableProperty] private bool _testingDevice;
     [ObservableProperty] private string _probeMessage = "";
     [ObservableProperty] private string _passwordPlaceholder = "Senha do equipamento";
+    public ObservableCollection<ChannelEditRow> ChannelRows { get; } = [];
 
     /// <summary>Um DvrNext Server: sempre por endereço, e as câmeras vêm dele.</summary>
     public bool IsServer => ManufacturerIndex == 2;
     public bool IsDvr => !IsServer;
+    public bool ShowNoChannelRows => IsDvr && ChannelRows.Count == 0;
     public string PortLabel => IsServer ? "Porta" : "Porta de serviço";
     public bool ShowIpField => UseIp || IsServer;
     public bool ShowConnectionChoice => HasSerial && !IsServer;
@@ -63,6 +84,7 @@ public sealed partial class DeviceFormViewModel : ObservableObject
         string[] suggested = ["37777", "34567", "8080"];
         if (newValue is >= 0 and < 3 && oldValue is >= 0 and < 3 && string.Equals(Port.Trim(), suggested[oldValue], StringComparison.Ordinal))
             Port = suggested[newValue];
+        if (newValue != 2 && ChannelRows.Count == 0) PrepareDefaultChannels(ParseCount(ChannelCount) ?? 16);
         NotifyFormState();
     }
     partial void OnUseIpChanged(bool value) => NotifyFormState();
@@ -70,6 +92,12 @@ public sealed partial class DeviceFormViewModel : ObservableObject
     partial void OnTestingDeviceChanged(bool value) => NotifyFormState();
     partial void OnIsOpenChanged(bool value) => NotifyFormState();
     partial void OnProbeMessageChanged(string value) => OnPropertyChanged(nameof(HasProbeMessage));
+    partial void OnChannelCountChanged(string value)
+    {
+        if (_updatingChannels) return;
+        _countEditedByUser = true;
+        if (IsDvr) ReconcileChannelRows(value);
+    }
 
     private void NotifyFormState()
     {
@@ -82,6 +110,7 @@ public sealed partial class DeviceFormViewModel : ObservableObject
         OnPropertyChanged(nameof(CanTest));
         OnPropertyChanged(nameof(CanSave));
         OnPropertyChanged(nameof(TestButtonText));
+        OnPropertyChanged(nameof(ShowNoChannelRows));
     }
 
     public void RefreshCommands()
@@ -94,18 +123,22 @@ public sealed partial class DeviceFormViewModel : ObservableObject
     public void OpenNew()
     {
         CancelProbe();
+        _channelNames.Clear(); ChannelRows.Clear();
         _owner.Status = "";
         EditId = null; IsEditing = false; Title = "Adicionar DVR ou câmera";
         Name = ""; Address = ""; Serial = ""; ManufacturerIndex = 0; Port = "37777";
         Username = "admin"; Password = ""; ChannelCount = "16";
         UseIp = true; UseSerial = false; HasSerial = false;
         PasswordPlaceholder = "Senha do equipamento"; ProbeMessage = "";
+        if (IsDvr) PrepareDefaultChannels(16);
+        _countEditedByUser = false;
         IsOpen = true; NotifyFormState();
     }
 
     public void OpenEdit(Device device)
     {
         CancelProbe();
+        _channelNames.Clear(); ChannelRows.Clear();
         _owner.Status = "";
         EditId = device.Id; IsEditing = true; Title = "Editar DVR ou câmera";
         Name = device.Config.Name;
@@ -114,7 +147,9 @@ public sealed partial class DeviceFormViewModel : ObservableObject
         ManufacturerIndex = device.Config.IsServer ? 2 : device.Config.Manufacturer == Manufacturer.Dahua ? 0 : 1;
         Port = device.Config.Port.ToString(CultureInfo.InvariantCulture);
         Username = device.Config.Username; Password = "";
-        ChannelCount = Math.Max(1, device.Config.Channels.Count).ToString(CultureInfo.InvariantCulture);
+        if (IsDvr) ResetChannels(device.Config.Channels);
+        else ChannelCount = Math.Max(1, device.Config.Channels.Count).ToString(CultureInfo.InvariantCulture);
+        _countEditedByUser = false;
         UseIp = device.Config.Connection == ConnectionMode.Address;
         UseSerial = device.Config.Connection == ConnectionMode.P2p || (device.Config.Serial is not null && !device.Config.IsServer);
         HasSerial = UseSerial;
@@ -206,7 +241,8 @@ public sealed partial class DeviceFormViewModel : ObservableObject
             if (current != snapshot) { _testedInput = null; _testedChannels = null; ProbeMessage = "Os dados foram alterados. Teste a conexão novamente."; return; }
             _testedInput = snapshot;
             _testedChannels = probedChannels;
-            ChannelCount = probedChannels.Count.ToString(CultureInfo.InvariantCulture);
+            if (IsDvr) MergeProbedChannels(probedChannels);
+            else ChannelCount = probedChannels.Count.ToString(CultureInfo.InvariantCulture);
             ProbeMessage = DeviceProbe.Message(probedChannels.Count, probedRoute);
         }
         catch (OperationCanceledException)
@@ -229,6 +265,106 @@ public sealed partial class DeviceFormViewModel : ObservableObject
     [RelayCommand]
     private void CancelTest() => CancelProbe();
 
+    private static int? ParseCount(string? value) =>
+        int.TryParse((value ?? "").Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count is >= 1 and <= 1024 ? count : null;
+
+    private void AddRow(ushort number, string name)
+    {
+        var row = new ChannelEditRow(number, name);
+        row.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(ChannelEditRow.Name)) _channelNames[row.Number] = row.Name; };
+        ChannelRows.Add(row);
+    }
+
+    private void CaptureRows()
+    {
+        foreach (var row in ChannelRows) _channelNames[row.Number] = row.Name;
+    }
+
+    private void PrepareDefaultChannels(int count)
+    {
+        _updatingChannels = true;
+        try
+        {
+            _channelNames.Clear(); ChannelRows.Clear();
+            for (var number = 0; number < count; number++)
+            {
+                var id = (ushort)number;
+                var name = ChannelNames.Default(id);
+                _channelNames[id] = name;
+                AddRow(id, name);
+            }
+            ChannelCount = Math.Max(1, count).ToString(CultureInfo.InvariantCulture);
+            OnPropertyChanged(nameof(ShowNoChannelRows));
+        }
+        finally { _updatingChannels = false; }
+    }
+
+    private void ReconcileChannelRows(string? value)
+    {
+        if (_updatingChannels || ParseCount(value) is not { } count) return;
+        CaptureRows();
+        _updatingChannels = true;
+        try
+        {
+            ChannelRows.Clear();
+            for (var number = 0; number < count; number++)
+            {
+                var id = (ushort)number;
+                var name = _channelNames.TryGetValue(id, out var existing) && !string.IsNullOrWhiteSpace(existing) ? existing : ChannelNames.Default(id);
+                _channelNames[id] = name;
+                AddRow(id, name);
+            }
+            OnPropertyChanged(nameof(ShowNoChannelRows));
+        }
+        finally { _updatingChannels = false; }
+    }
+
+    private void ResetChannels(IReadOnlyList<Channel> channels)
+    {
+        _updatingChannels = true;
+        try
+        {
+            _channelNames.Clear(); ChannelRows.Clear();
+            foreach (var channel in channels.OrderBy(c => c.Number))
+            {
+                var name = ChannelNames.Clean(channel.Name, channel.Number);
+                _channelNames[channel.Number] = name;
+                AddRow(channel.Number, name);
+            }
+            ChannelCount = Math.Max(1, channels.Count).ToString(CultureInfo.InvariantCulture);
+            OnPropertyChanged(nameof(ShowNoChannelRows));
+        }
+        finally { _updatingChannels = false; }
+    }
+
+    /// <summary>Nomes do teste do DVR entram nos canais genéricos; nomes escolhidos pelo usuário continuam.</summary>
+    private void MergeProbedChannels(IReadOnlyList<Channel> channels)
+    {
+        CaptureRows();
+        _updatingChannels = true;
+        try
+        {
+            var probedCount = Math.Max(1, channels.Count);
+            // Num cadastro novo, o teste preenche a quantidade do DVR enquanto o usuário não a mudou;
+            // num cadastro existente vale a quantidade já escolhida, para o teste não recriar canais removidos.
+            var target = !_countEditedByUser && !IsEditing ? probedCount : ParseCount(ChannelCount) ?? probedCount;
+            var byNumber = channels.GroupBy(c => c.Number).ToDictionary(g => g.Key, g => g.First());
+            ChannelRows.Clear();
+            for (var number = 0; number < target; number++)
+            {
+                var id = (ushort)number;
+                var dvrName = byNumber.TryGetValue(id, out var channel) ? ChannelNames.Clean(channel.Name, id) : ChannelNames.Default(id);
+                var local = _channelNames.TryGetValue(id, out var existing) ? existing : null;
+                var name = local is not null && !ChannelNames.IsPlaceholder(local, id) ? local.Trim() : dvrName;
+                _channelNames[id] = name;
+                AddRow(id, name);
+            }
+            ChannelCount = target.ToString(CultureInfo.InvariantCulture);
+            OnPropertyChanged(nameof(ShowNoChannelRows));
+        }
+        finally { _updatingChannels = false; }
+    }
+
     [RelayCommand]
     private async Task SaveAsync()
     {
@@ -245,11 +381,26 @@ public sealed partial class DeviceFormViewModel : ObservableObject
         var existing = EditId is { } id ? _owner.FindDevice(id) : null;
         // As câmeras de um servidor vêm do teste ou da primeira conexão, com os números que ele usa.
         var sameServer = existing is { Config.IsServer: true };
-        var channels = IsServer && sameServer ? [.. existing!.Config.Channels] : new List<Channel>(count);
-        for (var number = 0; number < count; number++)
+        List<Channel> channels;
+        if (IsServer)
         {
-            var local = existing?.Config.Channels.FirstOrDefault(c => c.Number == number);
-            channels.Add(new Channel((ushort)number, local?.Name ?? $"Canal {number + 1:00}"));
+            channels = sameServer ? [.. existing!.Config.Channels] : [];
+            var (_, currentSnapshot, _) = ReadProbeInput();
+            if (!sameServer && _testedInput is not null && currentSnapshot == _testedInput && _testedChannels is { } tested)
+                channels = [.. tested];
+        }
+        else
+        {
+            CaptureRows();
+            channels = new List<Channel>(count);
+            for (var number = 0; number < count; number++)
+            {
+                var channelNumber = (ushort)number;
+                var name = _channelNames.TryGetValue(channelNumber, out var typed) && !string.IsNullOrWhiteSpace(typed)
+                    ? typed.Trim()
+                    : existing?.Config.Channels.FirstOrDefault(c => c.Number == channelNumber)?.Name ?? ChannelNames.Default(channelNumber);
+                channels.Add(new Channel(channelNumber, name));
+            }
         }
         var draft = new DeviceDraft
         {
@@ -262,15 +413,6 @@ public sealed partial class DeviceFormViewModel : ObservableObject
             Manufacturer = Maker,
             Channels = channels,
         };
-        var (_, currentSnapshot, _) = ReadProbeInput();
-        if (_testedInput is not null && currentSnapshot == _testedInput && _testedChannels is { } tested && (IsServer || tested.Count == count))
-        {
-            draft.Channels = tested.Select(channel =>
-            {
-                var local = IsServer && !sameServer ? null : existing?.Config.Channels.FirstOrDefault(c => c.Number == channel.Number);
-                return new Channel(channel.Number, local?.Name ?? channel.Name);
-            }).ToList();
-        }
         try { draft.Validate(); }
         catch (DeviceValidationException ex) { _owner.Status = ex.Message; return; }
         var newDevice = NewDevice.Create(draft, Password);

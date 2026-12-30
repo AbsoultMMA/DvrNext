@@ -120,7 +120,7 @@ public class StorageTests
     }
 
     [Fact]
-    public void Store_delete_is_cascaded_and_sync_channels_preserves_local_names()
+    public void Store_delete_is_cascaded_and_sync_channels_keeps_local_channel_list()
     {
         var path = TempDb();
         using var store = DvrNextStore.Open(path);
@@ -128,16 +128,44 @@ public class StorageTests
         var id = store.List()[0].Id;
         store.SyncChannels(id, [new Channel(0, "Nome do DVR"), new Channel(1, "Outro"), new Channel(2, "Novo")]);
         var channels = store.List()[0].Config.Channels;
-        Assert.Equal(3, channels.Count);
+        Assert.Equal(2, channels.Count);
         Assert.Equal("Nome local", channels[0].Name);
-        Assert.Equal("Canal 02", channels[1].Name);
-        Assert.Equal("Novo", channels[2].Name);
+        Assert.Equal("Outro", channels[1].Name);
+        // Reconectar de novo não traz o canal extra de volta nem desfaz o nome escolhido.
+        store.SyncChannels(id, [new Channel(0, "Outro do DVR"), new Channel(1, "Outro"), new Channel(2, "Novo")]);
+        channels = store.List()[0].Config.Channels;
+        Assert.Equal(2, channels.Count);
+        Assert.Equal("Nome local", channels[0].Name);
+        Assert.Equal("Outro", channels[1].Name);
         Assert.Throws<DeviceValidationException>(() => store.SyncChannels(id, [new Channel(0, "Repetido"), new Channel(0, "De novo")]));
         Assert.Throws<DeviceValidationException>(() => store.SyncChannels(id, [new Channel(0, " ")]));
         Assert.Throws<InvalidOperationException>(() => store.SyncChannels(77777, [new Channel(0, "X")]));
         Assert.Equal(1, store.Delete(id));
         Assert.Empty(store.List());
         Assert.Equal(0, Scalar(path, "SELECT COUNT(*) FROM channels;"));
+    }
+
+    [Fact]
+    public void Server_sync_replaces_the_channel_list_but_keeps_local_names()
+    {
+        var path = TempDb();
+        using var store = DvrNextStore.Open(path);
+        var draft = new DeviceDraft
+        {
+            Name = "Servidor", Address = "192.0.2.30", Port = 8080, Username = "ana",
+            Serial = DeviceDraft.ServerMark, Channels = [new Channel(0, "Entrada local"), new Channel(1, "Canal 02")],
+        };
+        store.InsertBatch([NewDevice.Create(draft, "")]);
+        var id = store.List()[0].Id;
+        store.SyncChannels(id, [new Channel(0, "Nome do servidor"), new Channel(1, "Outro"), new Channel(2, "Novo")]);
+        var channels = store.List()[0].Config.Channels;
+        Assert.Equal(3, channels.Count);
+        Assert.Equal("Entrada local", channels[0].Name);
+        Assert.Equal("Canal 02", channels[1].Name);
+        Assert.Equal("Novo", channels[2].Name);
+        store.SyncChannels(id, [new Channel(2, "Nome novo do servidor"), new Channel(4, "Garagem")]);
+        channels = store.List()[0].Config.Channels;
+        Assert.Equal([(2, "Novo"), (4, "Garagem")], channels.Select(c => ((int)c.Number, c.Name)));
     }
 
     [Fact]
