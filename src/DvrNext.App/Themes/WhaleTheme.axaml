@@ -1,0 +1,145 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+  <!--
+    Tema "Baleia" (Whale) — inspirado na pequena Faísca azul-branca.
+    Base escura (sem fundo branco), tons de oceano: azul-petróleo, azul-profundo,
+    toques de coral/rosa (as marquinhas de diamante e coração) e branco-gelo para contraste.
+    Para usar: adicione este ResourceDictionary ao Application.Resources em App.axaml
+    e troque o FluentAvaloniaTheme para CustomAccentColor="#00B4D8" (azul baleia).
+  -->
+
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Dark">
+      <!-- Base Mica escura: azul-profundo quase preto -->
+      <SolidColorBrush x:Key="DvrMicaBrush" Color="#0A1620" />
+      
+      <!-- Accent principal: azul-baleia vibrante (ciano-petróleo) -->
+      <SolidColorBrush x:Key="DvrAccentBrush" Color="#00B4D8" />
+      <!-- Texto sobre o accent: branco-gelo -->
+      <SolidColorBrush x:Key="DvrAccentTextBrush" Color="#E0F7FF" />
+      <!-- Ocupado/aguardando: coral quente (marquinha de coração) -->
+      <SolidColorBrush x:Key="DvrBusyBrush" Color="#FF6B6B" />
+      <!-- Desligado/neutro: cinza-azulado suave -->
+      <SolidColorBrush x:Key="DvrOffBrush" Color="#6A8A9E" />
+      <!-- Marcador ligado: branco-pérola -->
+      <SolidColorBrush x:Key="DvrOnMarkBrush" Color="#F0FAFF" />
+      <!-- Accent suave para fundos de seleção/hover (15% opacity) -->
+      <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#2600B4D8" />
+      
+      <!-- Textos -->
+      <SolidColorBrush x:Key="DvrTextBrush" Color="#E8F4FA" />
+      <SolidColorBrush x:Key="DvrTextSecondaryBrush" Color="#9DB4C4" />
+      
+      <!-- Bordas e divisórias: azul-branco sutil -->
+      <SolidColorBrush x:Key="DvrBorderBrush" Color="#1AFFFFFF" />
+      <SolidColorBrush x:Key="DvrSurfaceBrush" Color="#0DFFFFFF" />
+      <SolidColorBrush x:Key="DvrPaneBrush" Color="#08FFFFFF" />
+      
+      <!-- Fundos: gradiente de oceano noturno -->
+      <SolidColorBrush x:Key="DvrBackgroundBrush" Color="#0D1B2A" />
+      <SolidColorBrush x:Key="DvrVideoBrush" Color="#05101A" />
+      <SolidColorBrush x:Key="DvrVideoBorderBrush" Color="#1A2A3A" />
+      <SolidColorBrush x:Key="DvrOverlayTextBrush" Color="#E0F7FF" />
+      <SolidColorBrush x:Key="DvrBackdropBrush" Color="#CC001020" />
+      
+      <!-- Erros: vermelho-coral suave (não agressivo) -->
+      <SolidColorBrush x:Key="DvrErrorBrush" Color="#FF6B6B" />
+      <SolidColorBrush x:Key="DvrOnErrorBrush" Color="#1A0505" />
+      
+      <!-- Linhas de lista/tabela -->
+      <SolidColorBrush x:Key="DvrRowSelectedBrush" Color="#3300B4D8" />
+      <SolidColorBrush x:Key="DvrRowEvenBrush" Color="#00FFFFFF" />
+      <SolidColorBrush x:Key="DvrRowOddBrush" Color="#05FFFFFF" />
+      <SolidColorBrush x:Key="DvrSidebarSelectedBrush" Color="#2E00B4D8" />
+      
+      <!-- Tiles do Ao vivo -->
+      <SolidColorBrush x:Key="DvrTileBorderBrush" Color="#1A2A3A" />
+      <SolidColorBrush x:Key="DvrTileNumberBrush" Color="#6A8A9E" />
+      <SolidColorBrush x:Key="DvrTileBarBrush" Color="#B3001020" />
+      
+      <!-- Timeline -->
+      <SolidColorBrush x:Key="DvrTimelineNameBackgroundBrush" Color="#0A1620" />
+      <SolidColorBrush x:Key="DvrTimelineNameSelectedBrush" Color="#1C2A3A" />
+      <SolidColorBrush x:Key="DvrTimelineNameForegroundBrush" Color="#E8F4FA" />
+      <SolidColorBrush x:Key="DvrTimelineTrackBrush" Color="#061018" />
+      <SolidColorBrush x:Key="DvrTimelineTickBrush" Color="#4A6A7A" />
+      <SolidColorBrush x:Key="DvrTimelineCursorBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="DvrTimelineNormalBrush" Color="#00B4D8" />
+      <SolidColorBrush x:Key="DvrTimelineAlarmBrush" Color="#FF6B6B" />
+      <SolidColorBrush x:Key="DvrTimelineMotionBrush" Color="#FFD600" />
+      
+      <!-- Preview de câmeras -->
+      <SolidColorBrush x:Key="DvrPreviewBackgroundBrush" Color="#142838" />
+      <SolidColorBrush x:Key="DvrPreviewCellBrush" Color="#5A7A8E" />
+      <SolidColorBrush x:Key="DvrPreviewCellBorderBrush" Color="#1A2A3A" />
+      
+      <!-- Bandeja e diálogos -->
+      <SolidColorBrush x:Key="DvrTrayBrush" Color="#0AFFFFFF" />
+      <SolidColorBrush x:Key="DvrDialogBrush" Color="#142838" />
+      <SolidColorBrush x:Key="DvrHoverBrush" Color="#10FFFFFF" />
+    </ResourceDictionary>
+
+    <!-- Variante Light mantida para compatibilidade, mas com a mesma paleta baleia -->
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="DvrMicaBrush" Color="#E0F4FA" />
+      <SolidColorBrush x:Key="DvrAccentBrush" Color="#0077A8" />
+      <SolidColorBrush x:Key="DvrAccentTextBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="DvrBusyBrush" Color="#E85C5C" />
+      <SolidColorBrush x:Key="DvrOffBrush" Color="#5A7A8E" />
+      <SolidColorBrush x:Key="DvrOnMarkBrush" Color="#05101A" />
+      <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#260077A8" />
+      <SolidColorBrush x:Key="DvrTextBrush" Color="#0A1620" />
+      <SolidColorBrush x:Key="DvrTextSecondaryBrush" Color="#4A6A7A" />
+      <SolidColorBrush x:Key="DvrBorderBrush" Color="#1A001020" />
+      <SolidColorBrush x:Key="DvrSurfaceBrush" Color="#C8FFFFFF" />
+      <SolidColorBrush x:Key="DvrPaneBrush" Color="#0A001020" />
+      <SolidColorBrush x:Key="DvrBackgroundBrush" Color="#F0F9FC" />
+      <SolidColorBrush x:Key="DvrVideoBrush" Color="#05101A" />
+      <SolidColorBrush x:Key="DvrVideoBorderBrush" Color="#1A2A3A" />
+      <SolidColorBrush x:Key="DvrOverlayTextBrush" Color="#E0F7FF" />
+      <SolidColorBrush x:Key="DvrBackdropBrush" Color="#66001020" />
+      <SolidColorBrush x:Key="DvrErrorBrush" Color="#E85C5C" />
+      <SolidColorBrush x:Key="DvrOnErrorBrush" Color="#FFF0F0" />
+      <SolidColorBrush x:Key="DvrRowSelectedBrush" Color="#260077A8" />
+      <SolidColorBrush x:Key="DvrRowEvenBrush" Color="#00001020" />
+      <SolidColorBrush x:Key="DvrRowOddBrush" Color="#08001020" />
+      <SolidColorBrush x:Key="DvrSidebarSelectedBrush" Color="#1F0077A8" />
+      <SolidColorBrush x:Key="DvrTileBorderBrush" Color="#D0E8F0" />
+      <SolidColorBrush x:Key="DvrTileNumberBrush" Color="#5A7A8E" />
+      <SolidColorBrush x:Key="DvrTileBarBrush" Color="#B3001020" />
+      <SolidColorBrush x:Key="DvrTimelineNameBackgroundBrush" Color="#E8F4FA" />
+      <SolidColorBrush x:Key="DvrTimelineNameSelectedBrush" Color="#D0E8F0" />
+      <SolidColorBrush x:Key="DvrTimelineNameForegroundBrush" Color="#0A1620" />
+      <SolidColorBrush x:Key="DvrTimelineTrackBrush" Color="#D0E8F0" />
+      <SolidColorBrush x:Key="DvrTimelineTickBrush" Color="#7A9AB0" />
+      <SolidColorBrush x:Key="DvrTimelineCursorBrush" Color="#0077A8" />
+      <SolidColorBrush x:Key="DvrTimelineNormalBrush" Color="#0077A8" />
+      <SolidColorBrush x:Key="DvrTimelineAlarmBrush" Color="#E85C5C" />
+      <SolidColorBrush x:Key="DvrTimelineMotionBrush" Color="#CCA300" />
+      <SolidColorBrush x:Key="DvrPreviewBackgroundBrush" Color="#E0F4FA" />
+      <SolidColorBrush x:Key="DvrPreviewCellBrush" Color="#7A9AB0" />
+      <SolidColorBrush x:Key="DvrPreviewCellBorderBrush" Color="#F0F9FC" />
+      <SolidColorBrush x:Key="DvrTrayBrush" Color="#99FFFFFF" />
+      <SolidColorBrush x:Key="DvrDialogBrush" Color="#FBFCFE" />
+      <SolidColorBrush x:Key="DvrHoverBrush" Color="#0F001020" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+
+  <!-- Medidas compartilhadas (iguais ao tema padrão) -->
+  <x:Double x:Key="DvrControlHeight">36</x:Double>
+  <x:Double x:Key="DvrPageMaxWidth">1080</x:Double>
+  <Thickness x:Key="DvrPageMargin">24</Thickness>
+  <Thickness x:Key="DvrPanelMargin">16</Thickness>
+  <Thickness x:Key="DvrCardPadding">16</Thickness>
+  <Thickness x:Key="DvrDialogPadding">24</Thickness>
+  <Thickness x:Key="DvrHintIndent">28,0,0,0</Thickness>
+  <Thickness x:Key="DvrOutlineInset">1</Thickness>
+  <Thickness x:Key="DvrBelowToolbarCenter">88,72,0,0</Thickness>
+  <Thickness x:Key="DvrBelowToolbarRight">0,72,32,24</Thickness>
+  <Thickness x:Key="DvrTimelineLabels">126,0,8,0</Thickness>
+  <StreamGeometry x:Key="IconChevronDown">M4,7 L10,12 L16,7</StreamGeometry>
+  <StreamGeometry x:Key="IconChevronRight">M7,4 L12,10 L7,16</StreamGeometry>
+
+</ResourceDictionary>

@@ -6,6 +6,9 @@
              RequestedThemeVariant="Default">
   <Application.Resources>
     <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="Themes/SparxieTheme.axaml" />
+      </ResourceDictionary.MergedDictionaries>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
           <!-- Tom do Mica para quando o sistema não oferece o efeito. Cor lisa: um degradê tão suave mostra faixas na tela. -->
@@ -143,7 +146,7 @@
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
-    <sty:FluentAvaloniaTheme PreferSystemTheme="False" PreferUserAccentColor="False" CustomAccentColor="#0E9F4D" />
+    <sty:FluentAvaloniaTheme PreferSystemTheme="False" PreferUserAccentColor="False" CustomAccentColor="#E81E3A" />
     <Style Selector="Window">
       <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Inter, Noto Sans, DejaVu Sans" />
       <Setter Property="FontSize" Value="14" />

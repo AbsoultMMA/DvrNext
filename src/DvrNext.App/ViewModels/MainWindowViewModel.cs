@@ -116,7 +116,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     public string? InitializationError { get; private set; }
     public string AppVersion => "v" + Version;
     public IReadOnlyList<string> QualityOptions { get; } = ["Economia (SD)", "Boa (HD)", "Máxima (HD+)", "Automática"];
-    public IReadOnlyList<string> ThemeOptions { get; } = ["Sistema", "Claro", "Escuro"];
+    public IReadOnlyList<string> ThemeOptions { get; } = ["Sistema", "Claro", "Escuro", "Sparxie"];
     public string EffectiveTheme => NormalizeTheme(_options.Theme ?? _preferences.Theme);
 
     public bool IsViewPage => Page == "view";
@@ -1626,9 +1626,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         }
     }
 
-    private static string NormalizeTheme(string? value) => value is "light" or "dark" ? value : "system";
-    private static string ThemeName(int index) => index switch { 1 => "light", 2 => "dark", _ => "system" };
-    private static int ThemeIndex(string? value) => NormalizeTheme(value) switch { "light" => 1, "dark" => 2, _ => 0 };
+    private static string NormalizeTheme(string? value) => value is "light" or "dark" or "sparxie" ? value : "system";
+    private static string ThemeName(int index) => index switch { 1 => "light", 2 => "dark", 3 => "sparxie", _ => "system" };
+    private static int ThemeIndex(string? value) => NormalizeTheme(value) switch { "light" => 1, "dark" => 2, "sparxie" => 3, _ => 0 };
 
     /// <summary>Aplica o tema efetivo (a linha de comando tem prioridade sobre a preferência salva).</summary>
     private void ApplyTheme()
@@ -1638,6 +1638,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         {
             "dark" => ThemeVariant.Dark,
             "light" => ThemeVariant.Light,
+            "sparxie" => ThemeVariant.Dark, // Sparxie usa base Dark com cores customizadas
             _ => ThemeVariant.Default,
         };
     }

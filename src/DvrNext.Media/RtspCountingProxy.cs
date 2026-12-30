@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Buffers;
 using DvrNext.Core;
 
 namespace DvrNext.Media;
@@ -30,6 +31,8 @@ public sealed class RtspCountingProxy : IVideoRelay
     private long _sampleBytes;
     private long _sampleTimestamp;
     private double _lastKbps;
+    // ArrayPool para reduzir alocações no caminho quente (RTP payloads)
+    private static readonly ArrayPool<byte> Pool = ArrayPool<byte>.Shared;
 
     public string Url { get; }
     public int Port { get; }
@@ -163,18 +166,29 @@ public sealed class RtspCountingProxy : IVideoRelay
             if (first[0] == (byte)'$')
             {
                 // RTCP intercalado vindo do FFmpeg: repassa como está.
+                int length = 0;
+                byte[]? body = null;
                 try
                 {
                     var rtpHead = new byte[3];
                     if (!await RtspProxyProtocol.TryReadExactlyAsync(client, rtpHead, ct).ConfigureAwait(false)) break;
-                    var length = (rtpHead[1] << 8) | rtpHead[2];
-                    var body = new byte[length];
-                    if (length > 0 && !await RtspProxyProtocol.TryReadExactlyAsync(client, body, ct).ConfigureAwait(false)) break;
+                    length = (rtpHead[1] << 8) | rtpHead[2];
+                    body = length > 0 ? Pool.Rent(length) : [];
+                    if (length > 0 && !await RtspProxyProtocol.TryReadExactlyAsync(client, body, ct).ConfigureAwait(false))
+                    {
+                        if (length > 0 && body is not null) Pool.Return(body);
+                        break;
+                    }
                     await server.WriteAsync(first, ct).ConfigureAwait(false);
                     await server.WriteAsync(rtpHead, ct).ConfigureAwait(false);
-                    if (body.Length > 0) await server.WriteAsync(body, ct).ConfigureAwait(false);
+                    if (body is not null && body.Length > 0) await server.WriteAsync(body, ct).ConfigureAwait(false);
+                    if (length > 0 && body is not null) Pool.Return(body);
                 }
-                catch { break; }
+                catch
+                {
+                    if (length > 0 && body is not null) Pool.Return(body);
+                    break;
+                }
                 continue;
             }
             // Requisição RTSP completa: cabeçalho até a linha em branco e corpo conforme Content-Length.
@@ -196,7 +210,7 @@ public sealed class RtspCountingProxy : IVideoRelay
             var headerText = Encoding.UTF8.GetString(header.GetBuffer(), 0, (int)header.Length);
             var bodyLength = RtspProxyProtocol.ContentLength(headerText);
             if (bodyLength is < 0 or > 1048576) break;
-            var requestBody = bodyLength > 0 ? new byte[bodyLength] : [];
+            byte[] requestBody = bodyLength > 0 ? new byte[bodyLength] : [];
             if (bodyLength > 0)
             {
                 try
@@ -271,7 +285,7 @@ public sealed class RtspCountingProxy : IVideoRelay
                 {
                     await output.WriteAsync(interleavedHeader, ct).ConfigureAwait(false);
                     Count(4, playing);
-                    await reader.CopyExactlyAsync(output, length, n => Count(n, playing), ct).ConfigureAwait(false);
+                    await reader.CopyExactlyAsync(output, length, n => Count(n, playing), ct, Pool).ConfigureAwait(false);
                 }
                 catch { break; }
                 continue;
@@ -412,7 +426,7 @@ public sealed class RtspCountingProxy : IVideoRelay
             return bytes;
         }
 
-        public async Task CopyExactlyAsync(BatchWriter destination, int count, Action<int>? onChunk, CancellationToken ct)
+        public async Task CopyExactlyAsync(BatchWriter destination, int count, Action<int>? onChunk, CancellationToken ct, ArrayPool<byte> pool)
         {
             var remaining = count;
             while (remaining > 0)
