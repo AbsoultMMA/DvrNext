@@ -3,7 +3,7 @@
 O DvrNext segue [SemVer](https://semver.org/lang/pt-BR/) (`MAJOR.MINOR.PATCH`). A versão fica em
 `src/DvrNext.App/DvrNext.App.csproj` e em `MainWindowViewModel.Version`; cada release recebe uma tag `vX.Y.Z`.
 
-## Não lançado — 2026-12-26/27
+## Não lançado — 2026-12-26/30
 
 Revisão de código e robustez sobre a 0.55.0, sem mudar o número da versão nem o formato do banco.
 
@@ -21,6 +21,8 @@ Revisão de código e robustez sobre a 0.55.0, sem mudar o número da versão ne
 ### Mídia
 - **Player RTSP**: linhas de estatística (`frame= 401`, `out_time_us=404000`) não viram mais “401 Unauthorized”/“404 Not Found”; o processo FFmpeg é descartado de forma determinística e os campos de GPU são sincronizados.
 - **Proxy de medição**: URL sem caminho e com query (`rtsp://host?channel=1`) é reescrita corretamente.
+- **Proxy de medição (dados RTCP)**: o corpo intercalado vindo do FFmpeg era lido e repassado pelo buffer inteiro alugado do pool (maior que o tamanho real), podendo enviar lixo ou quebrar a sessão RTSP; agora usa exatamente a quantidade de bytes declarada no cabeçalho.
+- **Progresso da exportação**: o FFmpeg volta a ser lido linha a linha, reportando o andamento durante a exportação em vez de só ao final.
 - **Gravações**: proteção, compactação e limpeza são serializadas, evitando apagar ou substituir um arquivo recém-protegido.
 - **Análise ao vivo** (`LiveImages`/`MotionWatch`): uma continuação por conversão e FFmpeg com prioridade abaixo do normal; timeouts de sondagem/exportação drenam a saída antes de descartar.
 - **Relay de arquivo do servidor** limpa a falha antiga em uma nova tentativa.
@@ -47,6 +49,8 @@ Revisão de código e robustez sobre a 0.55.0, sem mudar o número da versão ne
 - **Desempenho do servidor**: a linha do tempo e o arquivo de cada trecho usam busca direta pela pasta/horário (sem varrer o dia inteiro nem ler todos os marcadores); `SpansBetween` não varre mais o dia seguinte quando o fim é meia-noite; faixas protegidas ficam em cache por 5 s (invalidado ao proteger); a conversão em imagens mantém o FFmpeg por 3 s depois da última tela (o rodízio da TV não recria o conversor); `MotionLog.Read` e `ServerUpdates.Read` não abrem arquivo/exceção nem criam `JsonSerializerOptions` novo a cada poll. Numa biblioteca sintética de 23.040 arquivos, `/api/admin/linha` caiu de ~26 ms para ~16 ms (~34 → ~19 ms de CPU por pedido), `/api/admin/arquivo` de ~4,8 ms para ~3,6 ms e `/api/admin/protegidos` de ~164 ms (primeira chamada) para ~2,5 ms em cache. O servidor também herda do Media a sondagem RTSP de 0,5 s, o índice de limpeza sem segunda varredura e o controle de varredura com disco baixo.
 
 ### Aplicativo
+- **Tema Sparxie**: nova opção em **Ajustes** (e `--theme sparxie`), com base escura e destaque vermelho. A paleta substitui o dicionário escuro e a cor de destaque só enquanto Sparxie está ativo (mesclar o dicionário não sobrepunha as cores do app); Sistema, Claro e Escuro mantêm o verde padrão. Corrigidos o `--theme sparxie` recusado na linha de comando, a seleção do tema e os contrastes do marcador de status e do estado desligado.
+- **Sobre**: a página **Ajustes** ganhou a seção **Sobre** com a versão e o crédito “Feito por SD Fortuna de SD Soares, Setor de Tecnologia da Informação”; o mesmo crédito aparece no rodapé das páginas do servidor e na abertura do README.
 - **Calendário → Hoje** escolhe a data real de hoje, mesmo exibindo outro mês.
 - **Diálogo de equipamento**: erro ao salvar mantém o diálogo aberto com os campos e a senha, e só desconecta os vídeos depois de salvar de fato.
 - **Linha do tempo**: só o botão esquerdo seleciona horário e o clique dá foco ao controle (setas/Home/End).
@@ -60,11 +64,14 @@ Revisão de código e robustez sobre a 0.55.0, sem mudar o número da versão ne
 - **Teste de aceleração sem processos extras**: as opções sem driver forçado são testadas primeiro; se o VAAPI padrão funciona na placa, os testes com `i965`/`iHD` são dispensados (nesta máquina, cada um gerava um FFmpeg e ~0,2–0,3 s). Em placas Intel antigas em que o padrão falha, os drivers forçados continuam sendo tentados.
 
 ### Testes e Linux
+- **Dependências embutidas nos pacotes Linux**: o servidor agora leva o runtime .NET, o FFmpeg estático (LGPL) e o curl estático (MIT) dentro do `.deb`/`.tar.gz`, ficando dependente só de bibliotecas básicas do sistema (`ca-certificates`, `tzdata`, libc/libstdc++/libssl); o instalador e o atualizador usam os binários embutidos. O `.deb` do aplicativo já levava .NET e FFmpeg e passou a aceitar `libglib2.0-0t64 | libglib2.0-0` e `libssl3t64 | libssl3 | libssl1.1`, funcionando também em Debian 13, Ubuntu 24.04+ e Linux Mint recentes.
+- **Instalador Linux do app**: `packaging/app/install.sh` (incluído no pacote publicado) instala por usuário em `~/.local/lib/dvrnext`, cria atalho/menu e ativa `~/.config/autostart/dvrnext.desktop` com o mesmo `Exec` reconhecido por **Iniciar com o sistema**; aceita `--no-autostart`, `--no-start`, `--restart` e `--uninstall`.
+- **Pacote `.deb` do servidor**: `scripts/build-server-deb.sh` gera o `.deb` com `/opt/dvrnext-server`, units systemd, atualizador e `/etc/default/dvrnext-server`; o `postinst` cria o usuário `dvrnext`, habilita e inicia o serviço (`WantedBy=multi-user.target`), para subir sozinho no boot. O binário publicado foi iniciado em teste real e o unit passou em `systemd-analyze verify`.
 - **FakeFfmpeg** responde a `-hwaccels` sem gerar log falso nem ficar preso, estabilizando os testes no Linux (eram 13 falhas em 338).
 - Testes novos de robustez em `CoreHardeningTests`, `MediaHardeningTests`, `AppHardeningTests`, `AppMemoryTests`, `AppProtectionTests`, `ServerHardeningTests` e `ServerTvRotationTests`.
 - **CI automático desligado a pedido**: o workflow em `.github/workflows/ci.yml` só roda manualmente (`workflow_dispatch`), para não gastar minutos do GitHub Actions.
 - Testes novos de limpeza (índice atualizado pelos arquivos apagados), de disco abaixo do mínimo (não relê a biblioteca a cada minuto) e de completar falhas (planejamento, execução em segundo plano, limites de disco/tamanho, retentativa, página Gravar, economia de conexão quando não há falhas, corte misturando MP4 comum e a compatibilidade do cabeçalho de vídeo). Medições de desempenho e gravação registradas na seção 6 do `TODO.md`.
-- Validado no Linux x64 (SDK 11.0.101, `DOTNET_ROLL_FORWARD=Major`): build com 0 avisos e **436 testes passando**.
+- Validado no Linux x64 (SDK 11.0.101, `DOTNET_ROLL_FORWARD=Major`): build com 0 avisos e **437 testes passando** em 2026-12-30.
 
 ## 0.55.0 — 2026-12-26
 

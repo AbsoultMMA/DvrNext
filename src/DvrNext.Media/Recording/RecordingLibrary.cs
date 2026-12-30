@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.IO;
 using DvrNext.Core;
 
 namespace DvrNext.Media.Recording;
@@ -80,48 +79,6 @@ public static partial class RecordingLibrary
         }
         result.Sort((a, b) => a.Start.CompareTo(b.Start));
         return result;
-    }
-
-    /// <summary>
-    /// Scan incremental: usa FileSystemWatcher para detectar só arquivos novos/alterados desde o último scan completo.
-    /// Retorna (arquivos novos ou atualizados, se fez scan completo como fallback).
-    /// </summary>
-    public static (List<RecordingFile> Files, bool FullScan) ScanIncremental(string root, DateTime since, CancellationToken ct = default)
-    {
-        var result = new List<RecordingFile>();
-        bool fullScan = false;
-        try
-        {
-            foreach (var (folder, info) in CameraFolders(root))
-            {
-                foreach (var (dayFolder, date) in DayFolders(folder))
-                {
-                    ct.ThrowIfCancellationRequested();
-                    // Só lê o dia se a pasta foi modificada depois de 'since'
-                    if (dayFolder.Exists && dayFolder.LastWriteTimeUtc > since)
-                    {
-                        ReadDay(dayFolder, date, info, result);
-                    }
-                }
-            }
-            if (result.Count == 0)
-            {
-                // Fallback: scan completo se nada mudou mas pode ter perdido evento
-                fullScan = true;
-                result = Scan(root, ct);
-            }
-            else
-            {
-                result.Sort((a, b) => a.Start.CompareTo(b.Start));
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            // Qualquer erro: fallback para scan completo
-            fullScan = true;
-            result = Scan(root, ct);
-        }
-        return (result, fullScan);
     }
 
     /// <summary>

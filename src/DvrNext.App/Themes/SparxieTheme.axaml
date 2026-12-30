@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime"
+                    x:Class="DvrNext.App.Themes.SparxieTheme">
 
   <!--
     Tema "Sparxie" (Faísca) — inspirado na ídolo virtual streamer de Planarcadia.
@@ -22,9 +23,9 @@
       <!-- Ocupado/aguardando: rosa-chiclete (olhinhos e marquinha de coração) -->
       <SolidColorBrush x:Key="DvrBusyBrush" Color="#FF6EC7" />
       <!-- Desligado/neutro: cinza-rosado suave -->
-      <SolidColorBrush x:Key="DvrOffBrush" Color="#8A6B72" />
-      <!-- Marcador ligado: branco-neve (cabelo da Sparxie) -->
-      <SolidColorBrush x:Key="DvrOnMarkBrush" Color="#FFFDF8" />
+      <SolidColorBrush x:Key="DvrOffBrush" Color="#94727A" />
+      <!-- Marcador ligado: contraste sobre o accent, o erro e o rosa-chiclete -->
+      <SolidColorBrush x:Key="DvrOnMarkBrush" Color="#1A0506" />
       <!-- Accent suave para fundos de seleção/hover (18% opacity) -->
       <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#2EE81E3A" />
       
@@ -87,54 +88,6 @@
       <SolidColorBrush x:Key="DvrSuitClubBrush" Color="#E81E3A" />
     </ResourceDictionary>
 
-    <!-- Variante Light mantida para compatibilidade, com a mesma personalidade -->
-    <ResourceDictionary x:Key="Light">
-      <SolidColorBrush x:Key="DvrMicaBrush" Color="#FFF0F2" />
-      <SolidColorBrush x:Key="DvrAccentBrush" Color="#C81830" />
-      <SolidColorBrush x:Key="DvrAccentTextBrush" Color="#FFFFFF" />
-      <SolidColorBrush x:Key="DvrBusyBrush" Color="#E85CB0" />
-      <SolidColorBrush x:Key="DvrOffBrush" Color="#9A7A80" />
-      <SolidColorBrush x:Key="DvrOnMarkBrush" Color="#1A080A" />
-      <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#2EC81830" />
-      <SolidColorBrush x:Key="DvrTextBrush" Color="#1A080A" />
-      <SolidColorBrush x:Key="DvrTextSecondaryBrush" Color="#7A5A5E" />
-      <SolidColorBrush x:Key="DvrBorderBrush" Color="#1AC81830" />
-      <SolidColorBrush x:Key="DvrSurfaceBrush" Color="#C8FFFFFF" />
-      <SolidColorBrush x:Key="DvrPaneBrush" Color="#0AC81830" />
-      <SolidColorBrush x:Key="DvrBackgroundBrush" Color="#FFF8F9" />
-      <SolidColorBrush x:Key="DvrVideoBrush" Color="#0D0405" />
-      <SolidColorBrush x:Key="DvrVideoBorderBrush" Color="#3A1A1E" />
-      <SolidColorBrush x:Key="DvrOverlayTextBrush" Color="#FFF0F5" />
-      <SolidColorBrush x:Key="DvrBackdropBrush" Color="#661A0406" />
-      <SolidColorBrush x:Key="DvrErrorBrush" Color="#E85CB0" />
-      <SolidColorBrush x:Key="DvrOnErrorBrush" Color="#FFF0F2" />
-      <SolidColorBrush x:Key="DvrRowSelectedBrush" Color="#26C81830" />
-      <SolidColorBrush x:Key="DvrRowEvenBrush" Color="#00C81830" />
-      <SolidColorBrush x:Key="DvrRowOddBrush" Color="#08C81830" />
-      <SolidColorBrush x:Key="DvrSidebarSelectedBrush" Color="#1FC81830" />
-      <SolidColorBrush x:Key="DvrTileBorderBrush" Color="#F0D8DC" />
-      <SolidColorBrush x:Key="DvrTileNumberBrush" Color="#9A7A80" />
-      <SolidColorBrush x:Key="DvrTileBarBrush" Color="#B31A0406" />
-      <SolidColorBrush x:Key="DvrTimelineNameBackgroundBrush" Color="#FFE8EC" />
-      <SolidColorBrush x:Key="DvrTimelineNameSelectedBrush" Color="#FFD0D8" />
-      <SolidColorBrush x:Key="DvrTimelineNameForegroundBrush" Color="#1A080A" />
-      <SolidColorBrush x:Key="DvrTimelineTrackBrush" Color="#F0D8DC" />
-      <SolidColorBrush x:Key="DvrTimelineTickBrush" Color="#B08A90" />
-      <SolidColorBrush x:Key="DvrTimelineCursorBrush" Color="#C81830" />
-      <SolidColorBrush x:Key="DvrTimelineNormalBrush" Color="#C81830" />
-      <SolidColorBrush x:Key="DvrTimelineAlarmBrush" Color="#E85CB0" />
-      <SolidColorBrush x:Key="DvrTimelineMotionBrush" Color="#CCA300" />
-      <SolidColorBrush x:Key="DvrPreviewBackgroundBrush" Color="#FFF0F2" />
-      <SolidColorBrush x:Key="DvrPreviewCellBrush" Color="#B08A90" />
-      <SolidColorBrush x:Key="DvrPreviewCellBorderBrush" Color="#FFF8F9" />
-      <SolidColorBrush x:Key="DvrTrayBrush" Color="#99FFFFFF" />
-      <SolidColorBrush x:Key="DvrDialogBrush" Color="#FEF8F9" />
-      <SolidColorBrush x:Key="DvrHoverBrush" Color="#0FC81830" />
-      <SolidColorBrush x:Key="DvrSuitSpadeBrush" Color="#C81830" />
-      <SolidColorBrush x:Key="DvrSuitHeartBrush" Color="#E85CB0" />
-      <SolidColorBrush x:Key="DvrSuitDiamondBrush" Color="#FFD0E0" />
-      <SolidColorBrush x:Key="DvrSuitClubBrush" Color="#C81830" />
-    </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
   <!-- Medidas compartilhadas -->

@@ -7,6 +7,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using FluentAvalonia.Styling;
 using System.Runtime.InteropServices;
 using System.Text;
 using DvrNext.App.Services;
@@ -39,12 +40,7 @@ public partial class App : Application
                 base.OnFrameworkInitializationCompleted();
                 return;
             }
-            RequestedThemeVariant = options.Theme switch
-            {
-                "dark" => ThemeVariant.Dark,
-                "light" => ThemeVariant.Light,
-                _ => ThemeVariant.Default,
-            };
+            ApplyTheme(options.Theme);
             string? migrationNotice = null;
             if (options.MigrateDatabase is { } migrationSource)
             {
@@ -170,6 +166,46 @@ public partial class App : Application
             AppLog.Error("Falha na automação de QA do DvrNext.", ex);
             try { desktop.Shutdown(3); } catch { }
         }
+    }
+
+    private Avalonia.Controls.IThemeVariantProvider? _defaultDarkTheme;
+    private Avalonia.Controls.IThemeVariantProvider? _sparxieDarkTheme;
+
+    /// <summary>Aplica o tema escolhido, trocando o dicionário Sparxie e a cor de destaque só enquanto ele está ativo.</summary>
+    public static void ApplyTheme(string? theme)
+    {
+        if (Application.Current is not { } app) return;
+        var effective = theme is "light" or "dark" or "sparxie" ? theme : "system";
+        app.RequestedThemeVariant = effective switch
+        {
+            "dark" or "sparxie" => ThemeVariant.Dark,
+            "light" => ThemeVariant.Light,
+            _ => ThemeVariant.Default,
+        };
+        if (app is App instance) instance.UseSparxieTheme(effective == "sparxie");
+    }
+
+    private void UseSparxieTheme(bool enabled)
+    {
+        // Os dicionários do próprio Application têm prioridade sobre os mesclados:
+        // por isso a paleta Sparxie substitui o dicionário escuro, e não é mesclada.
+        if (_defaultDarkTheme is null && Resources.ThemeDictionaries.TryGetValue(ThemeVariant.Dark, out var current) && !ReferenceEquals(current, _sparxieDarkTheme))
+            _defaultDarkTheme = current;
+        if (enabled)
+        {
+            if (_sparxieDarkTheme is null)
+            {
+                var theme = new Themes.SparxieTheme();
+                theme.ThemeDictionaries.TryGetValue(ThemeVariant.Dark, out _sparxieDarkTheme);
+            }
+            if (_sparxieDarkTheme is { } sparxie) Resources.ThemeDictionaries[ThemeVariant.Dark] = sparxie;
+        }
+        else if (_defaultDarkTheme is { } original)
+        {
+            Resources.ThemeDictionaries[ThemeVariant.Dark] = original;
+        }
+        foreach (var fluent in Styles.OfType<FluentAvaloniaTheme>())
+            fluent.CustomAccentColor = Color.Parse(enabled ? "#E81E3A" : "#0E9F4D");
     }
 
     /// <summary>Cenários de QA usados com --scenario/--screenshot para conferir telas e diálogos sem precisar de um DVR.</summary>

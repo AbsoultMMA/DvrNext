@@ -47,4 +47,4 @@ Foco: saber que algo parou antes de precisar da gravação.
 
 - [ ] Publicar a primeira versão em Releases, com os pacotes e os arquivos `.sha256`. Sem isso, o atualizador não encontra nada.
 - [x] **CI automático desligado a pedido** (2026-12-27) para não gastar minutos do GitHub Actions; o workflow em `.github/workflows/ci.yml` fica disponível só para execução manual (`workflow_dispatch`).
-- [x] Repetir a compilação e os testes no Linux (2026-12-27: build com 0 avisos e 436 testes passando; o pacote Windows ainda precisa ser revalidado).
+- [x] Repetir a compilação e os testes no Linux (2026-12-30: build com 0 avisos e 437 testes passando; o pacote Windows ainda precisa ser revalidado).

@@ -39,6 +39,16 @@ cd /root && tar xzf dvrnext.tar.gz
 bash DvrNext-Server-0.55.0-linux-x64/install.sh
 ```
 
+Também dá para instalar pelo `.deb` (Debian/Ubuntu com systemd):
+
+```bash
+apt install ./DvrNext-Server-0.55.0-linux-x64.deb
+```
+
+O `.deb` cria o usuário `dvrnext`, a pasta `/var/lib/dvrnext-server`, habilita e inicia `dvrnext-server` e `dvrnext-server-update.path` no systemd. O serviço tem `WantedBy=multi-user.target`, então sobe sozinho quando o computador ou o contêiner liga; use `systemctl status dvrnext-server` para conferir e `journalctl -u dvrnext-server` para ver os registros. A configuração fica em `/etc/default/dvrnext-server` (o `apt` preserva suas mudanças). O `.deb` é gerado por `scripts/build-server-deb.sh` depois de `scripts/publish-server.sh`.
+
+O `.deb` e o `.tar.gz` já levam o runtime .NET, o FFmpeg estático (LGPL) e o curl estático (MIT); não é preciso instalar o `ffmpeg` pelo `apt`. Ficam só dependências básicas do sistema (`ca-certificates`, `tzdata` e bibliotecas libc/libstdc++/libssl), presentes em Debian 12/13 e Ubuntu 24.04 ou mais novo; em instalação sem internet completa, `apt install ./DvrNext-Server-0.55.0-linux-x64.deb` pede esses pacotes básicos ao repositório, exceto se já estiverem presentes.
+
 O instalador usa a internet só para instalar o FFmpeg do próprio Debian/Ubuntu. No fim ele mostra os endereços. **Abra a administração e crie a senha logo em seguida:** até lá, qualquer pessoa na sua rede pode criá-la.
 
 Para usar o disco do passo 2:

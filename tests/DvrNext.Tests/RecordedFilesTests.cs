@@ -78,6 +78,8 @@ public partial class AppFlowTests
     public async Task Server_recordings_play_and_save_in_the_app_with_the_same_permissions()
     {
         await using var server = await RunningServer.StartAsync();
+        // O servidor de teste nasce com o padrão de 20 GB livres; em /tmp (tmpfs de poucos GB) a limpeza apagaria a gravação sintética no meio do teste.
+        server.State.SaveRecording(0, 0, RecordingSettings.MinimumFreeGbFloor, 0, false, []);
         var loja = server.State.Devices.Single(d => d.Config.Name == "Loja").Id;
         var day = DateTime.Today.AddDays(-1).AddHours(8); var file = RecordingTests.AddRecording(server.Options.RecordingsDirectory, day, 20, device: loja); var bytes = File.ReadAllBytes(file);
         server.State.SaveUser(null, "Ana", "senha-da-ana", false, true, [new(loja, 0)]);

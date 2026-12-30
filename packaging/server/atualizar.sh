@@ -9,6 +9,8 @@ APP=/opt/dvrnext-server
 DATA=/var/lib/dvrnext-server
 STATE=/var/lib/dvrnext-server-update
 UNITS="dvrnext-server.service dvrnext-server-update.service dvrnext-server-update.path"
+CURL=/opt/dvrnext-server/curl
+[ -x "$CURL" ] || CURL=curl
 WORK=""
 NEW=""
 
@@ -21,7 +23,7 @@ finish() { # ok|falhou, mensagem fixa
   echo "$2"
   if [ "$ok" = true ]; then exit 0; else exit 1; fi
 }
-get() { curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 --retry 2 "$@"; }
+get() { "$CURL" -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 --retry 2 "$@"; }
 # O banco fica numa pasta do usuário do serviço. Copiar como ele, e não como root, impede que um atalho plantado ali alcance outros arquivos.
 as_service() { runuser -u dvrnext -- sh -c "$1" sh "$DATA"; }
 

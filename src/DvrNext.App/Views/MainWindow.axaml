@@ -513,7 +513,7 @@
                 <StackPanel Spacing="8">
                   <Grid ColumnDefinitions="Auto,*" Margin="{StaticResource DvrHintIndent}">
                     <TextBlock Text="Tema" Classes="label" VerticalAlignment="Center" Margin="0,0,12,0" />
-                    <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding ThemeOptions}" SelectedIndex="{Binding OptionThemeIndex, Mode=TwoWay}" Width="160" HorizontalAlignment="Left" AutomationProperties.Name="Tema" ToolTip.Tip="Tema da interface: Sistema, Claro ou Escuro" />
+                    <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding ThemeOptions}" SelectedIndex="{Binding OptionThemeIndex, Mode=TwoWay}" Width="160" HorizontalAlignment="Left" AutomationProperties.Name="Tema" ToolTip.Tip="Tema da interface: Sistema, Claro, Escuro ou Sparxie" />
                   </Grid>
                   <TextBlock Text="Sistema acompanha o tema do computador." Classes="hint" />
                 </StackPanel>
@@ -574,6 +574,13 @@
                     </Border>
                   </StackPanel>
                 </Expander>
+                <Rectangle Classes="divider" />
+                <TextBlock Text="Sobre" Classes="sectionTitle" />
+                <StackPanel Spacing="4">
+                  <TextBlock Text="DvrNext" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding AppVersion}" Classes="label" />
+                  <TextBlock Text="Feito por SD Fortuna de SD Soares, Setor de Tecnologia da Informação." TextWrapping="Wrap" />
+                </StackPanel>
               </StackPanel>
             </Border>
             </ScrollViewer>

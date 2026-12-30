@@ -1633,14 +1633,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     /// <summary>Aplica o tema efetivo (a linha de comando tem prioridade sobre a preferência salva).</summary>
     private void ApplyTheme()
     {
-        if (Application.Current is not { } app) return;
-        app.RequestedThemeVariant = EffectiveTheme switch
-        {
-            "dark" => ThemeVariant.Dark,
-            "light" => ThemeVariant.Light,
-            "sparxie" => ThemeVariant.Dark, // Sparxie usa base Dark com cores customizadas
-            _ => ThemeVariant.Default,
-        };
+        App.ApplyTheme(EffectiveTheme);
     }
 
     // ---------- Navegação ----------

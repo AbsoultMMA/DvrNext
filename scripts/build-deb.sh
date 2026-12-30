@@ -52,7 +52,7 @@ Priority: optional
 Architecture: $DEB_ARCH
 Maintainer: AbsoultMMA <absoultmma@users.noreply.github.com>
 Installed-Size: $INSTALLED_SIZE
-Depends: libc6, libgcc-s1, libstdc++6, libx11-6, libice6, libsm6, libfontconfig1, libfreetype6, libgl1, libglib2.0-0, zlib1g, libssl3 | libssl1.1
+Depends: libc6, libgcc-s1, libstdc++6, libx11-6, libice6, libsm6, libfontconfig1, libfreetype6, libgl1, libglib2.0-0t64 | libglib2.0-0, zlib1g, libssl3t64 | libssl3 | libssl1.1
 Recommends: va-driver-all, libva2, libva-drm2
 Description: DvrNext - monitoramento de DVRs e câmeras IP
  Aplicativo Avalonia/.NET para visualizar DVRs e câmeras IP Dahua/Intelbras,

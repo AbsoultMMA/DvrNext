@@ -116,12 +116,12 @@ internal static class RtspProxyProtocol
         return builder.ToString();
     }
 
-    public static async ValueTask<bool> TryReadExactlyAsync(Stream stream, byte[] buffer, CancellationToken ct)
+    public static async ValueTask<bool> TryReadExactlyAsync(Stream stream, Memory<byte> buffer, CancellationToken ct)
     {
         var offset = 0;
         while (offset < buffer.Length)
         {
-            var read = await stream.ReadAsync(buffer.AsMemory(offset), ct).ConfigureAwait(false);
+            var read = await stream.ReadAsync(buffer[offset..], ct).ConfigureAwait(false);
             if (read == 0) return false;
             offset += read;
         }

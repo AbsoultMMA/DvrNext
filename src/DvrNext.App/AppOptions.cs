@@ -28,9 +28,9 @@ public sealed record AppOptions(string DatabasePath, bool SmokeTest, string? Scr
                     screenshot = Path.GetFullPath(args[++i]);
                     break;
                 case "--theme":
-                    if (i + 1 >= args.Length) throw new ArgumentException("Informe o tema após --theme (system, light ou dark).");
+                    if (i + 1 >= args.Length) throw new ArgumentException("Informe o tema após --theme (system, light, dark ou sparxie).");
                     theme = args[++i].Trim().ToLowerInvariant();
-                    if (theme is not ("system" or "light" or "dark")) throw new ArgumentException("Tema inválido. Use system, light ou dark.");
+                    if (theme is not ("system" or "light" or "dark" or "sparxie")) throw new ArgumentException("Tema inválido. Use system, light, dark ou sparxie.");
                     break;
                 case "--migrate-db":
                 case "--migrate-simneo":
@@ -50,7 +50,7 @@ public sealed record AppOptions(string DatabasePath, bool SmokeTest, string? Scr
                     if (!int.TryParse(args[++i], out rtspPort) || rtspPort is < 1 or > 65535)
                         throw new ArgumentException("Porta RTSP inválida. Use um número entre 1 e 65535.");
                     break;
-                default: throw new ArgumentException($"Argumento desconhecido: {args[i]}. Uso: DvrNext [--db caminho] [--theme system|light|dark] [--smoke-test] [--screenshot arquivo.png]");
+                default: throw new ArgumentException($"Argumento desconhecido: {args[i]}. Uso: DvrNext [--db caminho] [--theme system|light|dark|sparxie] [--smoke-test] [--screenshot arquivo.png]");
             }
         }
         return new AppOptions(Path.GetFullPath(path), smoke, screenshot, skipRestore, scenario, theme, migrate, windowSize, rtspPort, tvMode);

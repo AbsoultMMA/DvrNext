@@ -174,14 +174,14 @@ public sealed class RtspCountingProxy : IVideoRelay
                     if (!await RtspProxyProtocol.TryReadExactlyAsync(client, rtpHead, ct).ConfigureAwait(false)) break;
                     length = (rtpHead[1] << 8) | rtpHead[2];
                     body = length > 0 ? Pool.Rent(length) : [];
-                    if (length > 0 && !await RtspProxyProtocol.TryReadExactlyAsync(client, body, ct).ConfigureAwait(false))
+                    if (length > 0 && !await RtspProxyProtocol.TryReadExactlyAsync(client, body.AsMemory(0, length), ct).ConfigureAwait(false))
                     {
                         if (length > 0 && body is not null) Pool.Return(body);
                         break;
                     }
                     await server.WriteAsync(first, ct).ConfigureAwait(false);
                     await server.WriteAsync(rtpHead, ct).ConfigureAwait(false);
-                    if (body is not null && body.Length > 0) await server.WriteAsync(body, ct).ConfigureAwait(false);
+                    if (body is not null && length > 0) await server.WriteAsync(body.AsMemory(0, length), ct).ConfigureAwait(false);
                     if (length > 0 && body is not null) Pool.Return(body);
                 }
                 catch
@@ -285,7 +285,7 @@ public sealed class RtspCountingProxy : IVideoRelay
                 {
                     await output.WriteAsync(interleavedHeader, ct).ConfigureAwait(false);
                     Count(4, playing);
-                    await reader.CopyExactlyAsync(output, length, n => Count(n, playing), ct, Pool).ConfigureAwait(false);
+                    await reader.CopyExactlyAsync(output, length, n => Count(n, playing), ct).ConfigureAwait(false);
                 }
                 catch { break; }
                 continue;
@@ -426,7 +426,7 @@ public sealed class RtspCountingProxy : IVideoRelay
             return bytes;
         }
 
-        public async Task CopyExactlyAsync(BatchWriter destination, int count, Action<int>? onChunk, CancellationToken ct, ArrayPool<byte> pool)
+        public async Task CopyExactlyAsync(BatchWriter destination, int count, Action<int>? onChunk, CancellationToken ct)
         {
             var remaining = count;
             while (remaining > 0)

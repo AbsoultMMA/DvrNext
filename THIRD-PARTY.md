@@ -28,6 +28,10 @@ Este projeto é um port derivado do SIMNeo 0.26.2 (AGPL-3.0-only) e mantém a me
 
 Os textos completos das licenças dos pacotes estão disponíveis nos respectivos pacotes NuGet e no runtime publicado.
 
+## curl estático (MIT)
+
+- O DvrNext Server leva o `curl` estático da distribuição [stunnel/static-curl](https://github.com/stunnel/static-curl), versão 8.24.0, para o atualizador automático funcionar sem depender do `curl` do sistema. O binário é baixado durante a publicação por `scripts/fetch-curl.sh`, com hash SHA-256 fixado, e a licença do curl acompanha os créditos do pacote.
+
 ## Marca e DLL proprietária do SIM Next
 
 O SIMNeo original usa `libt2u.dll`, DLL proprietária do SIM Next, para conexões Cloud/P2P. **Este port não a inclui,

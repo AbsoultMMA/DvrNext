@@ -141,9 +141,8 @@ public static class Mp4Exporter
 
     private static async Task ReadProgressAsync(StreamReader reader, int durationSeconds, IProgress<int>? progress, ProgressState state)
     {
-        // Lê tudo de uma vez: output do FFmpeg -progress é curto (poucas KB), evita alocações de string por linha
-        var output = await reader.ReadToEndAsync().ConfigureAwait(false);
-        foreach (var line in output.Split('\n'))
+        string? line;
+        while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) is not null)
         {
             if (line.StartsWith("out_time_us=", StringComparison.Ordinal))
             {

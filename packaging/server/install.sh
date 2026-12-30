@@ -9,12 +9,20 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ -f "$HERE/app/dvrnext-server" ] || { echo "Pacote incompleto: falta app/dvrnext-server." >&2; exit 1; }
 
-if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
+FFMPEG_BIN="$HERE/app/ffmpeg/ffmpeg"
+NEED_APT=0
+if [ ! -x "$FFMPEG_BIN" ] && ! command -v ffmpeg >/dev/null 2>&1; then NEED_APT=1; fi
+[ -x "$HERE/app/curl" ] || command -v curl >/dev/null 2>&1 || NEED_APT=1
+[ -s /etc/ssl/certs/ca-certificates.crt ] || NEED_APT=1
+[ -d /usr/share/zoneinfo ] || NEED_APT=1
+if [ "$NEED_APT" = 1 ]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
-  apt-get install -y ffmpeg curl ca-certificates tzdata
+  apt-get install -y curl ca-certificates tzdata
+  if [ ! -x "$FFMPEG_BIN" ] && ! command -v ffmpeg >/dev/null 2>&1; then apt-get install -y ffmpeg; fi
 fi
-FFMPEG_MAJOR="$(ffmpeg -version | sed -nE '1s/^ffmpeg version [^0-9]*([0-9]+).*/\1/p')"
+if [ ! -x "$FFMPEG_BIN" ]; then FFMPEG_BIN="$(command -v ffmpeg)"; fi
+FFMPEG_MAJOR="$("$FFMPEG_BIN" -version | sed -nE '1s/^ffmpeg version [^0-9]*([0-9]+).*/\1/p')"
 if [ -n "$FFMPEG_MAJOR" ] && [ "$FFMPEG_MAJOR" -lt 5 ]; then
   echo "O FFmpeg deste sistema é antigo demais (versão $FFMPEG_MAJOR). Use Debian 12 ou Ubuntu 24.04, ou mais novos." >&2
   exit 1

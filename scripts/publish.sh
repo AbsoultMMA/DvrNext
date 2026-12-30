@@ -28,6 +28,12 @@ for file in README.md LICENSE THIRD-PARTY.md NOTICE.md; do
 done
 if [ -d "$ROOT/docs" ]; then cp -r "$ROOT/docs" "$OUT/"; fi
 
+# Instalador por usuário (com autostart XDG) e ícone para o atalho.
+install -m 0755 "$ROOT/packaging/app/install.sh" "$OUT/install.sh"
+if [ -f "$ROOT/src/DvrNext.App/Assets/icon.png" ]; then
+  install -m 0644 "$ROOT/src/DvrNext.App/Assets/icon.png" "$OUT/icon.png"
+fi
+
 # Garante o FFmpeg e a licença no pacote mesmo se a cópia do MSBuild for ignorada.
 mkdir -p "$OUT/ffmpeg"
 install -m 0755 "$FFMPEG_DIR/bin/ffmpeg" "$OUT/ffmpeg/ffmpeg"

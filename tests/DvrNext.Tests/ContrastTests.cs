@@ -15,11 +15,12 @@ public sealed class ContrastTests
     ];
 
     [Theory]
-    [InlineData("Light")]
-    [InlineData("Dark")]
-    public void Texts_and_symbols_can_be_read(string theme)
+    [InlineData("App.axaml", "Light")]
+    [InlineData("App.axaml", "Dark")]
+    [InlineData("Themes/SparxieTheme.axaml", "Dark")]
+    public void Texts_and_symbols_can_be_read(string source, string theme)
     {
-        var colors = Colors(theme);
+        var colors = Colors(source, theme);
         var wrong = new List<string>();
         void Check(string front, double minimum, params string[] layers)
         {
@@ -42,10 +43,10 @@ public sealed class ContrastTests
         Assert.True(wrong.Count == 0, string.Join('\n', wrong));
     }
 
-    private static Dictionary<string, double[]> Colors(string theme, [CallerFilePath] string file = "")
+    private static Dictionary<string, double[]> Colors(string source, string theme, [CallerFilePath] string file = "")
     {
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
-        var app = XDocument.Load(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", "..", "src", "DvrNext.App", "App.axaml")));
+        var app = XDocument.Load(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", "..", "src", "DvrNext.App", source)));
         return app.Descendants().Where(e => e.Name.LocalName == "ResourceDictionary" && (string?)e.Attribute(x + "Key") == theme)
             .Elements().Where(e => e.Name.LocalName == "SolidColorBrush")
             .ToDictionary(e => (string)e.Attribute(x + "Key")!, e => Parse((string)e.Attribute("Color")!));
