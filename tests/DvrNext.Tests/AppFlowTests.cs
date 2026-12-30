@@ -554,7 +554,7 @@ public partial class AppFlowTests
         {
             Assert.Equal(0, vm.OptionThemeIndex);
             Assert.Equal("system", vm.EffectiveTheme);
-            Assert.Equal(["Sistema", "Claro", "Escuro"], vm.ThemeOptions);
+            Assert.Equal(["Sistema", "Claro", "Escuro", "Sparxie"], vm.ThemeOptions);
             vm.OptionThemeIndex = 2;
             await vm.SaveOptionsCommand.ExecuteAsync(null);
             using (var store = DvrNextStore.Open(db))
