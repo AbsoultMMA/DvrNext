@@ -3,6 +3,7 @@
         xmlns:vm="using:DvrNext.App.ViewModels"
         xmlns:views="using:DvrNext.App.Views"
         xmlns:controls="using:DvrNext.App.Controls"
+        xmlns:fa="using:FluentAvalonia.UI.Controls"
         x:Class="DvrNext.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="DvrNext"
@@ -11,596 +12,783 @@
         WindowStartupLocation="CenterScreen"
         TransparencyLevelHint="Mica, None"
         Background="{DynamicResource DvrMicaBrush}">
+  <Window.Resources>
+    <controls:BooleanNegationConverter x:Key="NotConverter" />
+  </Window.Resources>
   <Window.Styles>
     <Style Selector="Border.mosaicCard">
-      <Setter Property="Margin" Value="24,0" />
+      <Setter Property="Margin" Value="{StaticResource PageMargin}" />
+      <Setter Property="CornerRadius" Value="{StaticResource CornerRadiusLg}" />
+      <Setter Property="BoxShadow" Value="{StaticResource ShadowMd}" />
     </Style>
     <Style Selector="Border.mosaicCard.tv">
       <Setter Property="Margin" Value="0" />
       <Setter Property="CornerRadius" Value="0" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+      <Setter Property="BoxShadow" Value="{StaticResource ShadowNone}" />
     </Style>
-    <!-- Fundo cheio: o aviso fica por cima dos botões e o texto de trás não pode aparecer. -->
     <Style Selector="Border.photoToast">
-      <Setter Property="Background" Value="#262A2E" />
-      <Setter Property="TextElement.Foreground" Value="White" />
+      <Setter Property="Background" Value="{DynamicResource DvrDialogBrush}" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource DvrTextBrush}" />
+      <Setter Property="CornerRadius" Value="{StaticResource CornerRadiusMd}" />
+      <Setter Property="BoxShadow" Value="{StaticResource ShadowLg}" />
     </Style>
     <Style Selector="Border.photoToast.error">
       <Setter Property="TextElement.Foreground" Value="{DynamicResource DvrOnErrorBrush}" />
       <Setter Property="Background" Value="{DynamicResource DvrErrorBrush}" />
     </Style>
+
+    <!-- Botões da toolbar com animação -->
+    <Style Selector="Button.panelToggle.animated, Button.segment.animated, Button.layoutOption.animated">
+      <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+      <Setter Property="RenderTransform">
+        <ScaleTransform ScaleX="1" ScaleY="1" />
+      </Setter>
+    </Style>
+    <Style Selector="Button.panelToggle.animated:pointerover, Button.segment.animated:pointerover, Button.layoutOption.animated:pointerover">
+      <Setter Property="RenderTransform">
+        <ScaleTransform ScaleX="1.05" ScaleY="1.05" />
+      </Setter>
+    </Style>
+    <Style Selector="Button.panelToggle.animated:pressed, Button.segment.animated:pressed, Button.layoutOption.animated:pressed">
+      <Setter Property="RenderTransform">
+        <ScaleTransform ScaleX="0.95" ScaleY="0.95" />
+      </Setter>
+    </Style>
+
+    <!-- Cards animados -->
+    <Style Selector="Border.card.animated:pointerover">
+      <Setter Property="RenderTransform">
+        <TranslateTransform Y="-2" />
+      </Setter>
+      <Setter Property="BoxShadow" Value="{StaticResource ShadowLg}" />
+    </Style>
+
   </Window.Styles>
+
   <Grid>
-    <Grid ColumnDefinitions="Auto,*">
-      <!-- ===================== MENU ===================== -->
-      <Border Classes="rail" IsVisible="{Binding !IsTvMode}">
-        <Grid RowDefinitions="Auto,*,Auto" Margin="8,16,8,8">
-          <Image Source="avares://DvrNext/Assets/logo.png" Width="32" Height="32" HorizontalAlignment="Center" ToolTip.Tip="DvrNext" />
-          <StackPanel Grid.Row="1" Spacing="4" Margin="0,16,0,0">
-          <Button x:Name="NavView" Classes="rail" Classes.selected="{Binding IsViewPage}" Command="{Binding ShowViewCommand}" ToolTip.Tip="Ver as câmeras agora (Ctrl+1)" AutomationProperties.Name="Ao vivo">
-            <Panel><Border Classes="mark" /><StackPanel Spacing="4"><controls:FluentIcon Line="{StaticResource IconLive}" Shape="{StaticResource IconLiveShape}" /><TextBlock Text="Ao vivo" /></StackPanel></Panel>
-          </Button>
-          <Button x:Name="NavPlayback" Classes="rail" Classes.selected="{Binding IsPlaybackPage}" Command="{Binding ShowPlaybackCommand}" ToolTip.Tip="Assistir e salvar o que já foi gravado (Ctrl+2)" AutomationProperties.Name="Gravações">
-            <Panel><Border Classes="mark" /><StackPanel Spacing="4"><controls:FluentIcon Line="{StaticResource IconRecordings}" Shape="{StaticResource IconRecordingsShape}" /><TextBlock Text="Gravações" /></StackPanel></Panel>
-          </Button>
-          <Button x:Name="NavRecording" Classes="rail" Classes.selected="{Binding IsRecordingPage}" Command="{Binding ShowRecordingCommand}" ToolTip.Tip="Gravar as câmeras neste computador (Ctrl+3)" AutomationProperties.Name="Gravar">
-            <Panel><Border Classes="mark" /><StackPanel Spacing="4"><controls:FluentIcon Line="{StaticResource IconRecord}" Shape="{StaticResource IconRecordShape}" /><TextBlock Text="Gravar" /></StackPanel></Panel>
-          </Button>
-          <Button x:Name="NavDevices" Classes="rail" Classes.selected="{Binding IsDevicesPage}" Command="{Binding ShowDevicesCommand}" ToolTip.Tip="Adicionar ou editar DVRs e câmeras (Ctrl+4)" AutomationProperties.Name="Câmeras">
-            <Panel><Border Classes="mark" /><StackPanel Spacing="4"><controls:FluentIcon Line="{StaticResource IconCamera}" Shape="{StaticResource IconCameraShape}" /><TextBlock Text="Câmeras" /></StackPanel></Panel>
-          </Button>
-          </StackPanel>
-          <StackPanel Grid.Row="2" Spacing="8">
-          <Button x:Name="NavOptions" Classes="rail" Classes.selected="{Binding IsOptionsPage}" Command="{Binding ShowOptionsCommand}" ToolTip.Tip="Aparência, inicialização e vídeo (Ctrl+5)" AutomationProperties.Name="Ajustes">
-            <Panel><Border Classes="mark" /><StackPanel Spacing="4"><controls:FluentIcon Line="{StaticResource IconSettings}" Shape="{StaticResource IconSettingsShape}" /><TextBlock Text="Ajustes" /></StackPanel></Panel>
-          </Button>
-            <TextBlock Text="{Binding AppVersion}" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
-          </StackPanel>
-        </Grid>
-      </Border>
-      <Grid x:Name="ContentRoot" Grid.Column="1" RowDefinitions="*,Auto">
+    <Grid.Resources>
+      <controls:BooleanNegationConverter x:Key="NotConverter" />
+    </Grid.Resources>
+    <fa:FANavigationView x:Name="NavView"
+                       IsVisible="{Binding IsTvMode, Converter={StaticResource NotConverter}}"
+                       PaneDisplayMode="LeftCompact"
+                       IsPaneOpen="False"
+                       IsPaneToggleButtonVisible="True"
+                       IsSettingsVisible="False"
+                       IsBackButtonVisible="False"
+                       OpenPaneLength="280"
+                       CompactPaneLength="56"
+                       MenuItemsSource="{Binding NavMenuItems}"
+                       SelectedItem="{Binding SelectedNavItem, Mode=TwoWay}">
+    <fa:FANavigationView.PaneHeader>
+      <controls:BrandMark Width="32" Height="32" HorizontalAlignment="Center" Margin="{StaticResource MarginT4B2}" ToolTip.Tip="DvrNext" AutomationProperties.Name="DvrNext" />
+    </fa:FANavigationView.PaneHeader>
+    <fa:FANavigationView.MenuItemTemplate>
+      <DataTemplate x:DataType="vm:NavMenuItemViewModel">
+        <fa:FANavigationViewItem Content="{Binding Label}"
+                                 Tag="{Binding Tag}"
+                                 ToolTip.Tip="{Binding ToolTip}">
+          <fa:FANavigationViewItem.IconSource>
+            <fa:FASymbolIconSource Symbol="{Binding Icon}" />
+          </fa:FANavigationViewItem.IconSource>
+        </fa:FANavigationViewItem>
+      </DataTemplate>
+    </fa:FANavigationView.MenuItemTemplate>
+
+      <Grid x:Name="ContentRoot" RowDefinitions="*,Auto">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="224" MinWidth="160" MaxWidth="460" />
           <ColumnDefinition Width="4" />
           <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
+
         <!-- ===================== PAINEL CONTEXTUAL ===================== -->
-        <Border x:Name="SidePanel" Grid.Column="0">
-            <Grid>
-          <!-- Visualização -->
-          <Grid Classes="sidePanel" IsVisible="{Binding IsViewPage}" RowDefinitions="Auto,Auto,*,Auto">
-            <StackPanel Grid.Row="0" Spacing="4">
-              <TextBlock Classes="sectionTitle" Text="Suas câmeras" />
-              <TextBlock Classes="label" Text="Clique no nome para abrir." TextWrapping="Wrap" />
-            </StackPanel>
-            <TextBox x:Name="SidebarSearch" Grid.Row="1" Classes="field" Margin="0,12,0,0" PlaceholderText="Procurar" Text="{Binding Search, Mode=TwoWay}" AutomationProperties.Name="Procurar câmeras" />
-            <Grid Grid.Row="2" Margin="0,12,0,0">
-              <!-- A barra de rolagem fica na margem do painel, fora do conteúdo. -->
-              <ScrollViewer Margin="0,0,-12,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <!-- O Tab entra na lista uma vez; dentro dela, setas e Enter. -->
-                <ItemsControl x:Name="SidebarList" Margin="0,0,12,0" ItemsSource="{Binding Devices}" KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="Suas câmeras">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:DeviceRowViewModel">
-                      <StackPanel>
-                        <Border Height="48" CornerRadius="6" Padding="4,0" Classes="sidebarRow" Classes.selected="{Binding IsSelected}" Focusable="True" Cursor="Hand" PointerPressed="OnSidebarDevicePressed" ToolTip.Tip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
-                          <Grid ColumnDefinitions="24,24,*,Auto">
-                            <Border Grid.Column="0" Background="Transparent" Cursor="Hand" PointerPressed="OnSidebarChevronPressed">
-                              <Grid Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Path Width="8" Height="4" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Data="{StaticResource IconChevronDown}" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsExpanded}" />
-                                <Path Width="4" Height="8" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Data="{StaticResource IconChevronRight}" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsExpanded}" />
-                              </Grid>
-                            </Border>
-                            <controls:FluentIcon Line="{StaticResource IconDevice}" Shape="{StaticResource IconDeviceShape}" Grid.Column="1" Size="20" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
-                            <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="8,0">
-                              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource DvrTextBrush}" TextTrimming="CharacterEllipsis" />
-                              <TextBlock Text="{Binding StateText}" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <controls:StatusMark Grid.Column="3" Kind="{Binding Mark}" />
-                          </Grid>
-                        </Border>
-                        <ItemsControl ItemsSource="{Binding Channels}" IsVisible="{Binding IsExpanded}">
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:SidebarChannelViewModel">
-                              <Border Height="32" Classes="sidebarRow" Focusable="True" Margin="24,0,0,0" Padding="4,0" CornerRadius="5" Cursor="Hand" PointerPressed="OnSidebarChannelPressed" PointerMoved="OnSidebarChannelPointerMoved" PointerReleased="OnSidebarChannelPointerReleased" PointerCaptureLost="OnSidebarChannelCaptureLost" ToolTip.Tip="{Binding StatusText}" AutomationProperties.Name="{Binding Text}" AutomationProperties.HelpText="{Binding StatusText}">
-                                <Grid ColumnDefinitions="20,*,Auto">
-                                  <controls:FluentIcon Line="{StaticResource IconCamera}" Shape="{StaticResource IconCameraShape}" Grid.Column="0" Size="16" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
-                                  <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" Foreground="{DynamicResource DvrTextBrush}" VerticalAlignment="Center" Margin="8,0" TextTrimming="CharacterEllipsis" />
-                                  <controls:StatusMark Grid.Column="2" Kind="{Binding Mark}" />
+        <Border x:Name="SidePanel" Grid.Column="0" Background="{DynamicResource DvrBackgroundBrush}" BorderBrush="{DynamicResource DvrBorderBrush}" BorderThickness="0,0,1,0">
+          <Grid>
+            <!-- Visualização -->
+            <Grid Classes="sidePanel" IsVisible="{Binding IsViewPage}" RowDefinitions="Auto,Auto,*,Auto">
+              <StackPanel Grid.Row="0" Spacing="{StaticResource Space1}">
+                <TextBlock Classes="sectionTitle" Text="Suas câmeras" />
+                <TextBlock Classes="label" Text="Clique no nome para abrir." TextWrapping="Wrap" />
+              </StackPanel>
+              <TextBox x:Name="SidebarSearch" Grid.Row="1" Classes="field" Margin="{StaticResource MarginT3}" PlaceholderText="Procurar" Text="{Binding Search, Mode=TwoWay}" AutomationProperties.Name="Procurar câmeras" />
+              <Grid Grid.Row="2" Margin="{StaticResource MarginT3}">
+                <ScrollViewer Margin="{StaticResource MarginNegR12}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <ItemsControl x:Name="SidebarList" Margin="{StaticResource MarginR3}" ItemsSource="{Binding Devices}" KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="Suas câmeras">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:DeviceRowViewModel">
+                        <StackPanel>
+                          <Border Height="48" CornerRadius="{StaticResource CornerRadiusMd}" Padding="{StaticResource PaddingH1}" Classes="sidebarRow animated" Classes.selected="{Binding IsSelected}" Classes.loaded="True" Focusable="True" Cursor="Hand" PointerPressed="OnSidebarDevicePressed" ToolTip.Tip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
+                            <Grid ColumnDefinitions="24,24,*,Auto">
+                              <Border Grid.Column="0" Background="Transparent" Cursor="Hand" PointerPressed="OnSidebarChevronPressed">
+                                <Grid Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                  <Path Width="8" Height="4" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Data="{StaticResource IconChevronDown}" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsExpanded}" />
+                                  <Path Width="4" Height="8" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Data="{StaticResource IconChevronRight}" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsExpanded}" />
                                 </Grid>
                               </Border>
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                      </StackPanel>
+                              <controls:FluentIcon Line="{StaticResource IconDevice}" Shape="{StaticResource IconDeviceShape}" Grid.Column="1" Size="20" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+                              <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="{StaticResource MarginH2}">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="{StaticResource FontSizeMd}" Foreground="{DynamicResource DvrTextBrush}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding StateText}" FontSize="{StaticResource FontSizeSm}" Foreground="{DynamicResource DvrTextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                              </StackPanel>
+                              <controls:StatusMark Grid.Column="3" Kind="{Binding Mark}" />
+                            </Grid>
+                          </Border>
+                          <ItemsControl ItemsSource="{Binding Channels}" IsVisible="{Binding IsExpanded}">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:SidebarChannelViewModel">
+                                <Border Height="32" Classes="sidebarRow animated" Classes.loaded="True" Focusable="True" Margin="{StaticResource MarginL6}" Padding="{StaticResource PaddingH1}" CornerRadius="{StaticResource CornerRadiusSm}" Cursor="Hand" PointerPressed="OnSidebarChannelPressed" PointerMoved="OnSidebarChannelPointerMoved" PointerReleased="OnSidebarChannelPointerReleased" PointerCaptureLost="OnSidebarChannelCaptureLost" ToolTip.Tip="{Binding StatusText}" AutomationProperties.Name="{Binding Text}" AutomationProperties.HelpText="{Binding StatusText}">
+                                  <Grid ColumnDefinitions="20,*,Auto">
+                                    <controls:FluentIcon Line="{StaticResource IconCamera}" Shape="{StaticResource IconCameraShape}" Grid.Column="0" Size="16" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="{StaticResource FontSizeBase}" Foreground="{DynamicResource DvrTextBrush}" VerticalAlignment="Center" Margin="{StaticResource MarginH2}" TextTrimming="CharacterEllipsis" />
+                                    <controls:StatusMark Grid.Column="2" Kind="{Binding Mark}" />
+                                  </Grid>
+                                </Border>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <TextBlock Text="Nenhuma câmera na lista." Classes="label" TextWrapping="Wrap" IsVisible="{Binding HasNoDevices}" VerticalAlignment="Top" Margin="{StaticResource MarginAll3}" />
+              </Grid>
+              <StackPanel Grid.Row="3" Spacing="{StaticResource Space2}" Margin="{StaticResource MarginT3}" IsVisible="{Binding HasSelectedDevice}">
+                <TextBlock Classes="label" Text="{Binding ChannelScanSummary}" TextWrapping="Wrap" />
+                <Button Classes="action" Content="{Binding ChannelScanButtonText}" Command="{Binding ScanChannelsCommand}" IsEnabled="{Binding CanScanChannels}" HorizontalAlignment="Stretch" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Confere quais câmeras deste equipamento estão com imagem" />
+              </StackPanel>
+            </Grid>
+
+            <!-- Reprodução -->
+            <Grid Classes="sidePanel" IsVisible="{Binding IsPlaybackPage}" VerticalAlignment="Top" RowDefinitions="Auto,*,Auto">
+              <StackPanel Spacing="{StaticResource Space4}">
+                <StackPanel Spacing="{StaticResource Space1}">
+                  <TextBlock Classes="sectionTitle" Text="Buscar gravações" />
+                  <TextBlock Classes="label" Text="Siga os três passos." />
+                </StackPanel>
+                <StackPanel Spacing="{StaticResource Space2}">
+                  <TextBlock Text="1. Câmera" Classes="panelTitle" />
+                  <ComboBox Classes="combo" ItemsSource="{Binding Playback.DeviceNames}" SelectedIndex="{Binding Playback.SelectedDeviceIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Equipamento" />
+                  <StackPanel Spacing="{StaticResource Space1}" IsVisible="{Binding Playback.CanChooseSource}">
+                    <TextBlock Text="Onde foi gravado" Classes="label" />
+                    <ComboBox Classes="combo" ItemsSource="{Binding Playback.SourceOptions}" SelectedIndex="{Binding Playback.SourceIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Onde foi gravado" />
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+              <ScrollViewer x:Name="PlaybackChannels" Grid.Row="1" MinHeight="64" Margin="{StaticResource MarginT2NegR12}" VerticalScrollBarVisibility="Auto">
+                <ItemsControl Margin="{StaticResource MarginR3}" ItemsSource="{Binding Playback.Channels}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ChannelOption">
+                      <RadioButton Content="{Binding Name}" GroupName="PlaybackCamera" IsChecked="{Binding IsChecked, Mode=TwoWay}" Margin="{StaticResource MarginT1}" />
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
               </ScrollViewer>
-              <TextBlock Text="Nenhuma câmera na lista." Classes="label" TextWrapping="Wrap" IsVisible="{Binding HasNoDevices}" VerticalAlignment="Top" />
-            </Grid>
-            <StackPanel Grid.Row="3" Spacing="8" Margin="0,12,0,0" IsVisible="{Binding HasSelectedDevice}">
-              <TextBlock Classes="label" Text="{Binding ChannelScanSummary}" TextWrapping="Wrap" />
-              <Button Classes="action" Content="{Binding ChannelScanButtonText}" Command="{Binding ScanChannelsCommand}" IsEnabled="{Binding CanScanChannels}" HorizontalAlignment="Stretch" ToolTip.Tip="Confere quais câmeras deste equipamento estão com imagem" />
-            </StackPanel>
-          </Grid>
-          <!-- Reprodução: a lista de câmeras usa a altura que sobrar -->
-          <Grid Classes="sidePanel" IsVisible="{Binding IsPlaybackPage}" VerticalAlignment="Top" RowDefinitions="Auto,*,Auto">
-            <StackPanel Spacing="16">
-              <StackPanel Spacing="4">
-                <TextBlock Classes="sectionTitle" Text="Buscar gravações" />
-                <TextBlock Classes="label" Text="Siga os três passos." />
-              </StackPanel>
-              <StackPanel Spacing="8">
-                <TextBlock Text="1. Câmera" Classes="panelTitle" />
-                <ComboBox Classes="combo" ItemsSource="{Binding Playback.DeviceNames}" SelectedIndex="{Binding Playback.SelectedDeviceIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="Equipamento" />
-                <StackPanel Spacing="4" IsVisible="{Binding Playback.CanChooseSource}">
-                  <TextBlock Text="Onde foi gravado" Classes="label" />
-                  <ComboBox Classes="combo" ItemsSource="{Binding Playback.SourceOptions}" SelectedIndex="{Binding Playback.SourceIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="Onde foi gravado" />
+              <StackPanel Grid.Row="2" Spacing="{StaticResource Space4}" Margin="{StaticResource MarginT4}">
+                <StackPanel Spacing="{StaticResource Space2}">
+                  <TextBlock Text="2. Dia" Classes="panelTitle" />
+                  <Grid>
+                    <Button x:Name="DateButton" Classes="action" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Height="{StaticResource ControlHeightLg}" Command="{Binding Playback.OpenCalendarCommand}" AutomationProperties.Name="Escolher data">
+                      <TextBlock Text="{Binding Playback.DateLabel}" VerticalAlignment="Center" />
+                    </Button>
+                    <Path Data="{StaticResource IconChevronDown}" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1" StrokeLineCap="Round" StrokeJoin="Round" Width="8" Height="4" Stretch="Uniform" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="{StaticResource MarginR4}" IsHitTestVisible="False" />
+                    <Popup x:Name="CalendarPopup" PlacementTarget="{Binding #DateButton}" Placement="BottomEdgeAlignedLeft" ShouldUseOverlayLayer="True" IsLightDismissEnabled="True" IsOpen="{Binding Playback.Calendar.IsOpen, Mode=TwoWay}">
+                      <Border Padding="{StaticResource PaddingV1}"><views:CalendarView DataContext="{Binding Playback.Calendar}" /></Border>
+                    </Popup>
+                  </Grid>
                 </StackPanel>
+                <StackPanel Spacing="{StaticResource Space2}">
+                  <TextBlock Text="3. Horário" Classes="panelTitle" />
+                  <Grid ColumnDefinitions="*,8,*">
+                    <StackPanel Spacing="{StaticResource Space1}">
+                      <TextBlock Text="Das" Classes="label" />
+                      <TextBox Classes="field" Text="{Binding Playback.SearchFrom, Mode=TwoWay}" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Hora inicial" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="{StaticResource Space1}">
+                      <TextBlock Text="Até" Classes="label" />
+                      <TextBox Classes="field" Text="{Binding Playback.SearchTo, Mode=TwoWay}" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Hora final" />
+                    </StackPanel>
+                  </Grid>
+                </StackPanel>
+                <Button Classes="action accent" HorizontalAlignment="Stretch" Height="{StaticResource ControlHeightLg}" Content="{Binding Playback.SearchButtonText}" Command="{Binding Playback.SearchCommand}" IsEnabled="{Binding !Playback.IsBusy}" />
               </StackPanel>
-            </StackPanel>
-            <ScrollViewer x:Name="PlaybackChannels" Grid.Row="1" MinHeight="64" Margin="0,8,-12,0" VerticalScrollBarVisibility="Auto">
-              <ItemsControl Margin="0,0,12,0" ItemsSource="{Binding Playback.Channels}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:ChannelOption">
-                    <RadioButton Content="{Binding Name}" GroupName="PlaybackCamera" IsChecked="{Binding IsChecked, Mode=TwoWay}" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-            <StackPanel Grid.Row="2" Spacing="16" Margin="0,16,0,0">
-              <StackPanel Spacing="8">
-                <TextBlock Text="2. Dia" Classes="panelTitle" />
-                <Grid>
-                  <Button x:Name="DateButton" Classes="action" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Command="{Binding Playback.OpenCalendarCommand}" AutomationProperties.Name="Escolher data">
-                    <TextBlock Text="{Binding Playback.DateLabel}" />
-                  </Button>
-                  <Path Data="{StaticResource IconChevronDown}" Stroke="{DynamicResource DvrTextSecondaryBrush}" StrokeThickness="1" StrokeLineCap="Round" StrokeJoin="Round" Width="8" Height="4" Stretch="Uniform" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0" IsHitTestVisible="False" />
-                  <Popup x:Name="CalendarPopup" PlacementTarget="{Binding #DateButton}" Placement="BottomEdgeAlignedLeft" ShouldUseOverlayLayer="True" IsLightDismissEnabled="True" IsOpen="{Binding Playback.Calendar.IsOpen, Mode=TwoWay}">
-                    <Border Padding="0,4"><views:CalendarView DataContext="{Binding Playback.Calendar}" /></Border>
-                  </Popup>
-                </Grid>
-              </StackPanel>
-              <StackPanel Spacing="8">
-                <TextBlock Text="3. Horário" Classes="panelTitle" />
-                <Grid ColumnDefinitions="*,8,*">
-                  <StackPanel Spacing="4">
-                    <TextBlock Text="Das" Classes="label" />
-                    <TextBox Classes="field" Text="{Binding Playback.SearchFrom, Mode=TwoWay}" AutomationProperties.Name="Hora inicial" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="2" Spacing="4">
-                    <TextBlock Text="Até" Classes="label" />
-                    <TextBox Classes="field" Text="{Binding Playback.SearchTo, Mode=TwoWay}" AutomationProperties.Name="Hora final" />
-                  </StackPanel>
-                </Grid>
-              </StackPanel>
-              <Button Classes="action accent" HorizontalAlignment="Stretch" Content="{Binding Playback.SearchButtonText}" Command="{Binding Playback.SearchCommand}" IsEnabled="{Binding !Playback.IsBusy}" />
-            </StackPanel>
-          </Grid>
             </Grid>
+
+            <!-- Dispositivos -->
+            <Grid Classes="sidePanel" IsVisible="{Binding IsDevicesPage}" VerticalAlignment="Top" RowDefinitions="Auto,*">
+              <StackPanel Spacing="{StaticResource Space2}">
+                <TextBlock Classes="sectionTitle" Text="Buscar" />
+                <TextBox Classes="field" PlaceholderText="Procurar por nome ou endereço" Text="{Binding Search, Mode=TwoWay}" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Procurar equipamentos" />
+              </StackPanel>
+              <ScrollViewer Grid.Row="1" Margin="{StaticResource MarginT2NegR12}" VerticalScrollBarVisibility="Auto">
+                <ItemsControl Margin="{StaticResource MarginR3}" ItemsSource="{Binding Devices}" KeyboardNavigation.TabNavigation="Once">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:DeviceRowViewModel">
+                      <Border Height="48" Classes="sidebarRow animated" Classes.selected="{Binding IsSelected}" Classes.loaded="True" Focusable="True" Cursor="Hand" PointerPressed="OnSidebarDevicePressed" ToolTip.Tip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
+                        <Grid ColumnDefinitions="24,*,Auto">
+                          <controls:FluentIcon Line="{StaticResource IconDevice}" Shape="{StaticResource IconDeviceShape}" Grid.Column="0" Size="20" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="{StaticResource MarginH2}">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="{StaticResource FontSizeMd}" Foreground="{DynamicResource DvrTextBrush}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Endpoint}" FontSize="{StaticResource FontSizeSm}" Foreground="{DynamicResource DvrTextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                          <controls:StatusMark Grid.Column="2" Kind="{Binding Mark}" />
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+
+            <!-- Gravação -->
+            <Grid Classes="sidePanel" IsVisible="{Binding IsRecordingPage}" VerticalAlignment="Top" RowDefinitions="Auto,*">
+              <StackPanel Spacing="{StaticResource Space2}">
+                <TextBlock Classes="sectionTitle" Text="Buscar" />
+                <TextBox Classes="field" PlaceholderText="Procurar por nome" Text="{Binding Search, Mode=TwoWay}" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Procurar câmeras" />
+              </StackPanel>
+              <ScrollViewer Grid.Row="1" Margin="{StaticResource MarginT2NegR12}" VerticalScrollBarVisibility="Auto">
+                <ItemsControl Margin="{StaticResource MarginR3}" ItemsSource="{Binding LocalRecording.Rows}" KeyboardNavigation.TabNavigation="Once">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:RecordingRowViewModel">
+                      <Border Height="48" Classes="sidebarRow animated" Classes.loaded="True" Focusable="True" Cursor="Hand" PointerPressed="OnSidebarDevicePressed" ToolTip.Tip="{Binding ChannelName}" AutomationProperties.Name="{Binding ChannelName}">
+                        <Grid ColumnDefinitions="24,*,Auto">
+                          <controls:FluentIcon Line="{StaticResource IconRecord}" Shape="{StaticResource IconRecordShape}" Grid.Column="0" Size="20" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="{StaticResource MarginH2}">
+                            <TextBlock Text="{Binding ChannelName}" FontWeight="SemiBold" FontSize="{StaticResource FontSizeMd}" Foreground="{DynamicResource DvrTextBrush}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding DeviceName}" FontSize="{StaticResource FontSizeSm}" Foreground="{DynamicResource DvrTextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="{StaticResource MarginR2}">
+                            <controls:StatusMark Kind="Ok" IsVisible="{Binding IsRecording}" />
+                            <controls:StatusMark Kind="Error" IsVisible="{Binding IsProblem}" />
+                          </StackPanel>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+
+            <!-- Ajustes -->
+            <Grid Classes="sidePanel" IsVisible="{Binding IsOptionsPage}" VerticalAlignment="Top" RowDefinitions="Auto,*">
+              <StackPanel Spacing="{StaticResource Space2}">
+                <TextBlock Classes="sectionTitle" Text="Buscar" />
+                <TextBox Classes="field" PlaceholderText="Procurar ajuste" Text="{Binding Search, Mode=TwoWay}" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Procurar ajustes" />
+              </StackPanel>
+              <ScrollViewer Grid.Row="1" Margin="{StaticResource MarginT2NegR12}" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="{StaticResource MarginR3}" Spacing="{StaticResource Space4}">
+                  <TextBlock Text="Inicialização" Classes="sectionTitle" />
+                  <ToggleSwitch Content="Abrir com as mesmas câmeras da última vez" IsChecked="{Binding OptionRestore, Mode=TwoWay}" />
+                  <StackPanel IsVisible="{Binding StartupSupported}" Spacing="{StaticResource Space2}">
+                    <ToggleSwitch Content="{Binding StartupTitle}" IsChecked="{Binding OptionStartup, Mode=TwoWay}" />
+                    <TextBlock Text="{Binding StartupDescription}" Classes="hint" />
+                  </StackPanel>
+                  <Rectangle Classes="divider" />
+                  <TextBlock Text="Aparência" Classes="sectionTitle" />
+                  <StackPanel Spacing="{StaticResource Space2}">
+                    <Grid ColumnDefinitions="Auto,*" Margin="{StaticResource HintIndent}">
+                      <TextBlock Text="Tema" Classes="label" VerticalAlignment="Center" Margin="{StaticResource MarginR3}" />
+                      <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding ThemeOptions}" SelectedIndex="{Binding OptionThemeIndex, Mode=TwoWay}" Width="160" HorizontalAlignment="Left" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Tema" ToolTip.Tip="Tema da interface: Sistema, Claro, Escuro ou Sparxie" />
+                    </Grid>
+                    <TextBlock Text="Sistema acompanha o tema do computador." Classes="hint" />
+                  </StackPanel>
+                  <StackPanel Spacing="{StaticResource Space1}">
+                    <ToggleSwitch Content="Mostrar o nome da câmera nos vídeos" IsChecked="{Binding OptionShowCameraName, Mode=TwoWay}" AutomationProperties.Name="Mostrar o nome da câmera nos vídeos" ToolTip.Tip="Exibe o nome da câmera no canto superior esquerdo de cada vídeo" />
+                    <TextBlock Text="Mostra o nome no canto de cada vídeo." Classes="hint" />
+                  </StackPanel>
+                  <Rectangle Classes="divider" />
+                  <TextBlock Text="Vídeo" Classes="sectionTitle" />
+                  <StackPanel Spacing="{StaticResource Space1}">
+                    <ToggleSwitch Content="Não deixar o computador dormir com câmeras abertas" IsChecked="{Binding OptionPreventSleep, Mode=TwoWay}" AutomationProperties.Name="Impedir que o PC durma durante o vídeo ao vivo" ToolTip.Tip="Mantém o sistema ativo enquanto houver câmera aberta, mesmo reconectando; no modo TV a tela também permanece acesa" />
+                    <TextBlock Text="Vale também enquanto grava. Em tela cheia, o monitor também fica aceso." Classes="hint" />
+                  </StackPanel>
+                  <Rectangle Classes="divider" />
+                  <TextBlock Text="Teclado" Classes="sectionTitle" />
+                  <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button Classes="action" Content="Ver atalhos do teclado" Command="{Binding OpenShortcutsCommand}" Height="{StaticResource ControlHeightLg}" />
+                    <TextBlock Text="Ou aperte F1 em qualquer tela." Classes="label" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <Rectangle Classes="divider" />
+                  <TextBlock Text="Atualizações" Classes="sectionTitle" />
+                  <StackPanel Spacing="{StaticResource Space2}">
+                    <Grid ColumnDefinitions="Auto,340" Margin="{StaticResource HintIndent}">
+                      <TextBlock Text="Versão nova" Classes="label" VerticalAlignment="Center" Margin="{StaticResource MarginR3}" />
+                      <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding UpdateOptions}" SelectedIndex="{Binding OptionUpdatesIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="O que fazer com uma versão nova" />
+                    </Grid>
+                    <TextBlock Text="{Binding UpdateText}" Classes="hint" AutomationProperties.LiveSetting="Polite" />
+                    <Button Classes="action" Content="{Binding UpdateActionText}" Command="{Binding UpdateActionCommand}" IsEnabled="{Binding CanUpdateAction}" HorizontalAlignment="Left" Margin="{StaticResource HintIndent}" Height="{StaticResource ControlHeightLg}" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding VersionNote}" Classes="label" TextWrapping="Wrap" IsVisible="{Binding VersionNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <Expander Header="Avançado (T.I.)" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="{StaticResource Space4}">
+                      <StackPanel Spacing="{StaticResource Space1}">
+                        <ToggleSwitch Content="Ativar aceleração por GPU" IsChecked="{Binding OptionGpu, Mode=TwoWay}" />
+                        <TextBlock Text="{Binding GpuDescription}" Classes="hint" />
+                        <TextBlock Text="{Binding GpuStatus}" Classes="hint" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding RendererStatus}" Classes="hint" />
+                        <TextBlock Text="Qualidade padrão: SD (substream), HD (até 720p), HD+ (até 1080p) ou Auto (HD+ para 1 câmera, HD até 4, SD acima). O seletor da tela Ao vivo aplica na hora." Classes="hint" />
+                      </StackPanel>
+                      <StackPanel Spacing="{StaticResource Space2}">
+                        <Grid ColumnDefinitions="Auto,340" Margin="{StaticResource HintIndent}">
+                          <TextBlock Text="Modo leve" Classes="label" VerticalAlignment="Center" Margin="{StaticResource MarginR3}" />
+                          <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding LiteModeOptions}" SelectedIndex="{Binding OptionLiteModeIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Modo leve" />
+                        </Grid>
+                        <TextBlock Text="Nas câmeras pequenas, reduz para 12 quadros por segundo e diminui a imagem; se ainda pesar, 6 quadros e vídeo secundário. A câmera ampliada e a gravação não mudam." Classes="hint" />
+                      </StackPanel>
+                      <StackPanel Spacing="{StaticResource Space1}">
+                        <ToggleSwitch Content="Reabrir automaticamente se fechar com erro" IsChecked="{Binding OptionAutoReopen, Mode=TwoWay}" AutomationProperties.Name="Reabrir automaticamente se fechar com erro" ToolTip.Tip="Se o aplicativo fechar com erro, um supervisor leve o reabre após 5 segundos, até 5 vezes em 10 minutos" />
+                        <TextBlock Text="Um supervisor leve reabre o app após 5 segundos em caso de saída com erro, até 5 vezes em 10 minutos. Vale na próxima abertura." Classes="hint" />
+                      </StackPanel>
+                      <StackPanel Spacing="{StaticResource Space2}">
+                        <Button Classes="action" Content="Abrir pasta de registros" Command="{Binding OpenLogsFolderCommand}" HorizontalAlignment="Left" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Abre a pasta logs ao lado do banco em uso" AutomationProperties.Name="Abrir pasta de registros" />
+                        <TextBlock Text="Os registros ficam na subpasta logs ao lado do banco em uso, em um arquivo por dia, sem senhas ou usuários." Classes="label" TextWrapping="Wrap" />
+                      </StackPanel>
+                      <TextBlock Text="{Binding CredentialNote}" Classes="label" TextWrapping="Wrap" />
+                      <Border Background="{DynamicResource DvrPaneBrush}" CornerRadius="{StaticResource CornerRadiusMd}" Padding="{StaticResource PaddingH3V2}">
+                        <TextBlock Classes="label" Text="Interface com FluentAvaloniaUI 3.1 · Avalonia 12 · .NET 10" />
+                      </Border>
+                    </StackPanel>
+                  </Expander>
+                  <Rectangle Classes="divider" />
+                  <TextBlock Text="Sobre" Classes="sectionTitle" />
+                  <StackPanel Spacing="{StaticResource Space1}">
+                    <TextBlock Text="DvrNext" FontWeight="SemiBold" FontSize="{StaticResource FontSizeLg}" />
+                    <TextBlock Text="{Binding AppVersion}" Classes="label" />
+                    <TextBlock Text="Feito por SD Fortuna de SD Soares, Setor de Tecnologia da Informação." TextWrapping="Wrap" />
+                  </StackPanel>
+                </StackPanel>
+              </ScrollViewer>
+            </Grid>
+          </Grid>
         </Border>
+
         <!-- ===================== CONTEÚDO ===================== -->
         <GridSplitter x:Name="PaneSplitter" Grid.Column="1" Width="4" ResizeDirection="Columns"
                       Background="Transparent" AutomationProperties.Name="Redimensionar painel lateral" />
         <Border x:Name="Tray" Grid.Column="2" Classes="tray" Classes.overStatus="{Binding ShowStatusBar}" Classes.tv="{Binding IsTvMode}">
-        <Grid>
-          <Grid RowDefinitions="Auto,*,Auto" IsVisible="{Binding IsViewPage}">
-            <Grid x:Name="LiveToolbar" Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto" Margin="24,16,24,12" IsVisible="{Binding !IsTvMode}">
-              <Button Classes="panelToggle" Margin="-8,0,0,0" Command="{Binding TogglePanelCommand}" ToolTip.Tip="Mostrar ou esconder a lista" AutomationProperties.Name="Mostrar ou esconder a lista"><controls:FluentIcon Line="{StaticResource IconList}" Shape="{StaticResource IconListShape}" /></Button>
-              <TextBlock x:Name="LayoutLabel" Grid.Column="1" Text="Câmeras na tela" VerticalAlignment="Center" Margin="8,0,0,0" />
-              <Border Grid.Column="2" Classes="segmented" Margin="12,0,0,0">
-                <StackPanel Orientation="Horizontal" Spacing="4">
-                  <Button Classes="segment" Classes.selected="{Binding LayoutPresets[0].IsSelected}" Command="{Binding LayoutPresets[0].SelectCommand}" Content="1" ToolTip.Tip="Mostrar 1 câmera" AutomationProperties.Name="Mostrar 1 câmera" />
-                  <Button Classes="segment" Classes.selected="{Binding LayoutPresets[1].IsSelected}" Command="{Binding LayoutPresets[1].SelectCommand}" Content="4" ToolTip.Tip="Mostrar 4 câmeras" AutomationProperties.Name="Mostrar 4 câmeras" />
-                  <Button Classes="segment" Classes.selected="{Binding LayoutPresets[2].IsSelected}" Command="{Binding LayoutPresets[2].SelectCommand}" Content="9" ToolTip.Tip="Mostrar 9 câmeras" AutomationProperties.Name="Mostrar 9 câmeras" />
-                  <Button Classes="segment" Classes.selected="{Binding LayoutPresets[3].IsSelected}" Command="{Binding LayoutPresets[3].SelectCommand}" Content="16" ToolTip.Tip="Mostrar 16 câmeras" AutomationProperties.Name="Mostrar 16 câmeras" />
-                  <Button Classes="segment" Classes.selected="{Binding IsOtherLayout}" Command="{Binding OpenLayoutChooserCommand}" Content="Outros…" ToolTip.Tip="Mais formatos de tela" AutomationProperties.Name="Outros formatos de tela" />
-                </StackPanel>
-              </Border>
-              <Button Grid.Column="4" Classes="action" Classes.accent="{Binding IsRotating}" Command="{Binding OpenViewsCommand}" Margin="8,0,0,0" ToolTip.Tip="Guardar esta tela com um nome ou trocar as câmeras sozinho" AutomationProperties.Name="Telas salvas e rodízio">
-                <TextBlock Text="{Binding ViewsButtonText}" VerticalAlignment="Center" />
-              </Button>
-              <ComboBox Grid.Column="5" Classes="combo" ItemsSource="{Binding QualityOptions}" SelectedIndex="{Binding GlobalQualityIndex, Mode=TwoWay}" Width="144" Margin="8,0" AutomationProperties.Name="Qualidade da imagem"
-                        ToolTip.Tip="Qualidade da imagem. Economia usa menos internet e deixa o computador mais leve." />
-              <Button Grid.Column="6" Classes="action" Classes.accent="{Binding IsSecondScreenOpen}" Command="{Binding ToggleSecondScreenCommand}" IsVisible="{Binding HasSecondScreen}" Margin="0,0,8,0" ToolTip.Tip="Mostrar as câmeras também no outro monitor. Clique de novo para fechar." AutomationProperties.Name="Segunda tela">
-                <TextBlock x:Name="SecondScreenLabel" Text="Segunda tela" VerticalAlignment="Center" />
-              </Button>
-              <Button Grid.Column="7" Classes="action" Command="{Binding ToggleTvModeCommand}" ToolTip.Tip="Só as câmeras, sem menus (F11). Esc volta." AutomationProperties.Name="Tela cheia">
-                <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconScreen}" Shape="{StaticResource IconScreenShape}" /><TextBlock x:Name="FullScreenLabel" Text="Tela cheia" VerticalAlignment="Center" /></StackPanel>
-              </Button>
-            </Grid>
-            <Border Grid.Row="1" Classes="card mosaicCard" Classes.tv="{Binding IsTvMode}" ClipToBounds="True" Background="{DynamicResource DvrVideoBrush}" BorderBrush="{DynamicResource DvrVideoBorderBrush}">
-              <Grid>
-                <controls:RendererProbe x:Name="Renderer" HorizontalAlignment="Left" VerticalAlignment="Top" />
-                <controls:MosaicPanel x:Name="Mosaic" PresetIndex="{Binding LayoutIndex}" IsExpanded="{Binding TileExpanded}"
-                                      CustomColumns="{Binding CustomColumns}" CustomRows="{Binding CustomRows}" />
-                <Border x:Name="StartCard" Classes="dialog" IsVisible="{Binding ShowStartCard}" MaxWidth="420" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center">
-                  <StackPanel Spacing="12">
-                    <TextBlock Text="{Binding StartTitle}" FontSize="19" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding StartText}" Foreground="{DynamicResource DvrTextSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
-                    <WrapPanel ItemSpacing="8" LineSpacing="8" Margin="0,4,0,0" HorizontalAlignment="Center">
-                      <Button Classes="action" Height="44" Padding="24,0" Command="{Binding EditStartCommand}" IsVisible="{Binding ShowStartEdit}" Content="Editar cadastro" />
-                      <Button Classes="action accent" Height="44" Padding="24,0" Command="{Binding StartCommand}" IsVisible="{Binding ShowStartButton}" AutomationProperties.Name="{Binding StartButtonText}">
-                        <TextBlock Text="{Binding StartButtonText}" TextTrimming="CharacterEllipsis" />
-                      </Button>
-                    </WrapPanel>
+          <Grid>
+            <Grid RowDefinitions="Auto,*,Auto" IsVisible="{Binding IsViewPage}">
+              <Grid x:Name="LiveToolbar" Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto" Margin="{StaticResource PageMargin},{StaticResource Space4},{StaticResource PageMargin},{StaticResource Space3}" IsVisible="{Binding !IsTvMode}">
+                <Button Classes="panelToggle animated" Margin="-8,0,0,0" Command="{Binding TogglePanelCommand}" ToolTip.Tip="Mostrar ou esconder a lista" AutomationProperties.Name="Mostrar ou esconder a lista"><controls:FluentIcon Line="{StaticResource IconList}" Shape="{StaticResource IconListShape}" Size="20" /></Button>
+                <TextBlock x:Name="LayoutLabel" Grid.Column="1" Text="Câmeras na tela" VerticalAlignment="Center" Margin="{StaticResource MarginL2}" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+                <Border Grid.Column="2" Classes="segmented" Margin="{StaticResource MarginL3}">
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <Button Classes="segment animated" Classes.selected="{Binding LayoutPresets[0].IsSelected}" Command="{Binding LayoutPresets[0].SelectCommand}" Content="1" ToolTip.Tip="Mostrar 1 câmera" AutomationProperties.Name="Mostrar 1 câmera" />
+                    <Button Classes="segment animated" Classes.selected="{Binding LayoutPresets[1].IsSelected}" Command="{Binding LayoutPresets[1].SelectCommand}" Content="4" ToolTip.Tip="Mostrar 4 câmeras" AutomationProperties.Name="Mostrar 4 câmeras" />
+                    <Button Classes="segment animated" Classes.selected="{Binding LayoutPresets[2].IsSelected}" Command="{Binding LayoutPresets[2].SelectCommand}" Content="9" ToolTip.Tip="Mostrar 9 câmeras" AutomationProperties.Name="Mostrar 9 câmeras" />
+                    <Button Classes="segment animated" Classes.selected="{Binding LayoutPresets[3].IsSelected}" Command="{Binding LayoutPresets[3].SelectCommand}" Content="16" ToolTip.Tip="Mostrar 16 câmeras" AutomationProperties.Name="Mostrar 16 câmeras" />
+                    <Button Classes="segment animated" Classes.selected="{Binding IsOtherLayout}" Command="{Binding OpenLayoutChooserCommand}" Content="Outros…" ToolTip.Tip="Mais formatos de tela" AutomationProperties.Name="Outros formatos de tela" />
                   </StackPanel>
                 </Border>
+                <Button Grid.Column="4" Classes="action animated" Classes.accent="{Binding IsRotating}" Command="{Binding OpenViewsCommand}" Margin="{StaticResource MarginL2}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Guardar esta tela com um nome ou trocar as câmeras sozinho" AutomationProperties.Name="Telas salvas e rodízio">
+                  <TextBlock Text="{Binding ViewsButtonText}" VerticalAlignment="Center" />
+                </Button>
+                <ComboBox Grid.Column="5" Classes="combo" ItemsSource="{Binding QualityOptions}" SelectedIndex="{Binding GlobalQualityIndex, Mode=TwoWay}" Width="144" Margin="{StaticResource MarginH2}" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Qualidade da imagem"
+                          ToolTip.Tip="Qualidade da imagem. Economia usa menos internet e deixa o computador mais leve." />
+                <Button Grid.Column="6" Classes="action animated" Classes.accent="{Binding IsSecondScreenOpen}" Command="{Binding ToggleSecondScreenCommand}" IsVisible="{Binding HasSecondScreen}" Margin="{StaticResource MarginR2}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Mostrar as câmeras também no outro monitor. Clique de novo para fechar." AutomationProperties.Name="Segunda tela">
+                  <TextBlock x:Name="SecondScreenLabel" Text="Segunda tela" VerticalAlignment="Center" />
+                </Button>
+                <Button Grid.Column="7" Classes="action animated" Command="{Binding ToggleTvModeCommand}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Só as câmeras, sem menus (F11). Esc volta." AutomationProperties.Name="Tela cheia">
+                  <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconScreen}" Shape="{StaticResource IconScreenShape}" Size="20" /><TextBlock x:Name="FullScreenLabel" Text="Tela cheia" VerticalAlignment="Center" /></StackPanel>
+                </Button>
               </Grid>
-            </Border>
-            <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="24,12,24,16" IsVisible="{Binding !IsTvMode}">
-              <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                <TextBlock Text="{Binding SelectedCameraName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedCameraName}" />
-                <TextBlock Text="{Binding SelectedCameraHint}" Classes="label" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedCameraHint}" />
-              </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                <Button Classes="action" Command="{Binding ToggleExpandCommand}" IsEnabled="{Binding CanToggleExpand}" ToolTip.Tip="Mostrar só esta câmera, ou voltar para todas">
-                  <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconExpand}" /><TextBlock Text="{Binding ExpandButtonText}" VerticalAlignment="Center" /></StackPanel>
-                </Button>
-                <Button Classes="action" Command="{Binding SaveSelectedPhotoCommand}" IsEnabled="{Binding SelectedStream.CanSavePhoto}" ToolTip.Tip="Salvar uma foto desta câmera (S)" AutomationProperties.Name="Salvar foto">
-                  <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconPhoto}" Shape="{StaticResource IconPhotoShape}" /><TextBlock x:Name="PhotoLabel" Text="Foto" VerticalAlignment="Center" /></StackPanel>
-                </Button>
-                <Button Classes="action" Command="{Binding OpenSelectedRecordingCommand}" IsEnabled="{Binding CanCloseSelected}" ToolTip.Tip="Ver o que esta câmera gravou" AutomationProperties.Name="Ver gravações desta câmera">
-                  <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconRecordings}" Shape="{StaticResource IconRecordingsShape}" /><TextBlock x:Name="RecordingsLabel" Text="Gravações" VerticalAlignment="Center" /></StackPanel>
-                </Button>
-                <Button Classes="action" Command="{Binding CloseSelectedCommand}" IsEnabled="{Binding CanCloseSelected}" ToolTip.Tip="Tirar esta câmera da tela" AutomationProperties.Name="Fechar câmera">
-                  <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconClose}" /><TextBlock x:Name="CloseLabel" Text="Fechar" VerticalAlignment="Center" /></StackPanel>
-                </Button>
-                <Button Classes="action" Content="Fechar todas" Command="{Binding StopAllSlotsCommand}" IsEnabled="{Binding CanStopAll}" ToolTip.Tip="Tirar todas as câmeras da tela" />
-              </StackPanel>
-            </Grid>
-          </Grid>
-          <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" IsVisible="{Binding IsPlaybackPage}">
-            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="24,24,24,12">
-              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
-                <Button Classes="panelToggle" Margin="-8,0,0,0" Command="{Binding TogglePanelCommand}" ToolTip.Tip="Mostrar ou esconder a lista" AutomationProperties.Name="Mostrar ou esconder a lista"><controls:FluentIcon Line="{StaticResource IconList}" Shape="{StaticResource IconListShape}" /></Button>
-                <StackPanel Spacing="4">
-                  <TextBlock Classes="pageTitle" Text="Gravações" />
-                  <TextBlock Classes="label" Text="Assista ao que foi gravado e salve um trecho" />
-                </StackPanel>
-              </StackPanel>
-              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-                <Button Classes="action" Content="{Binding Playback.LocalProtectionLabel}" Command="{Binding Playback.ToggleLocalProtectionCommand}" IsVisible="{Binding Playback.CanProtectLocal}" ToolTip.Tip="A limpeza automática não apaga as gravações protegidas" AutomationProperties.Name="Proteger ou desproteger as gravações deste período" />
-                <Button Classes="action" Command="{Binding SavePlaybackPhotoCommand}" IsEnabled="{Binding Playback.CanSavePhoto}" ToolTip.Tip="Salvar imagem da gravação no horário exibido (S)" AutomationProperties.Name="Salvar foto da gravação">
-                  <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconPhoto}" Shape="{StaticResource IconPhotoShape}" /><TextBlock Text="Salvar foto" VerticalAlignment="Center" /></StackPanel>
-                </Button>
-                <Button Classes="action" Command="{Binding Playback.PrepareExportCommand}" IsEnabled="{Binding Playback.CanExport}">
-                  <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconSave}" /><TextBlock Text="Salvar vídeo…" VerticalAlignment="Center" /></StackPanel>
-                </Button>
-              </StackPanel>
-            </Grid>
-            <Border Grid.Row="1" Classes="card" Margin="24,0" Background="{DynamicResource DvrVideoBrush}" BorderBrush="{DynamicResource DvrVideoBorderBrush}" ClipToBounds="True"
-                    PointerWheelChanged="OnPlaybackWheel" PointerPressed="OnPlaybackPressed" PointerMoved="OnPlaybackMoved" PointerReleased="OnPlaybackReleased" PointerCaptureLost="OnPlaybackCaptureLost">
-              <Grid>
-                <controls:VideoSurface x:Name="PlaybackSurface" Source="{Binding Playback.Bitmap}" ZoomKey="{Binding Playback.TileTitle}" IsVisible="{Binding Playback.IsPlaying}" Margin="{StaticResource DvrOutlineInset}" IsHitTestVisible="False" />
-                <TextBlock Text="{Binding Playback.TileText}" Foreground="{DynamicResource DvrOverlayTextBrush}" FontSize="14" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" />
-              </Grid>
-            </Border>
-            <Border Grid.Row="2" Background="Transparent" Margin="24,12,24,8">
-              <TextBlock Text="{Binding Playback.BufferingLabel}" Classes="label" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-            </Border>
-            <Border Grid.Row="3" Classes="card" Margin="24,0" Padding="8">
-              <Grid RowDefinitions="24,Auto">
-                <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="{StaticResource DvrTimelineLabels}">
-                  <TextBlock Text="{Binding Playback.Clock}" Classes="label" Foreground="{DynamicResource DvrAccentTextBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="Cores da linha do tempo">
-                    <Border Classes="legend" Background="{DynamicResource DvrTimelineNormalBrush}" />
-                    <TextBlock Text="Normal" Classes="label" VerticalAlignment="Center" />
-                    <Border Classes="legend" Background="{DynamicResource DvrTimelineMotionBrush}" Margin="8,0,0,0" />
-                    <TextBlock Text="Movimento" Classes="label" VerticalAlignment="Center" />
-                    <Border Classes="legend" Background="{DynamicResource DvrTimelineAlarmBrush}" Margin="8,0,0,0" />
-                    <TextBlock Text="Alarme" Classes="label" VerticalAlignment="Center" />
-                  </StackPanel>
-                </Grid>
-                <controls:TimelineControl Grid.Row="1"
-                                          ChannelNames="{Binding Playback.Names}"
-                                          Segments="{Binding Playback.Segments}"
-                                          Playhead="{Binding Playback.Cursor}"
-                                          StartSecond="{Binding Playback.RangeStart}"
-                                          EndSecond="{Binding Playback.RangeEnd}"
-                                          SelectedSlot="0"
-                                          IsReady="{Binding Playback.IsReady}"
-                                          SeekRequested="OnTimelineSeek"
-                                          SlotSelected="OnTimelineSlotSelected" />
-              </Grid>
-            </Border>
-            <Grid Grid.Row="4" Margin="24,12,24,16" ColumnDefinitions="*,Auto,*">
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                <Button Classes="action" Content="−10 s" Command="{Binding Playback.SkipBackCommand}" IsEnabled="{Binding Playback.CanSkip}" ToolTip.Tip="Voltar 10 segundos" AutomationProperties.Name="Voltar 10 segundos" />
-                <Button Classes="action accent" Content="{Binding Playback.PlayPauseLabel}" Command="{Binding Playback.TogglePlayPauseCommand}" IsEnabled="{Binding Playback.CanPlayPause}" MinWidth="96" />
-                <Button Classes="action" Content="+10 s" Command="{Binding Playback.SkipForwardCommand}" IsEnabled="{Binding Playback.CanSkip}" ToolTip.Tip="Avançar 10 segundos" AutomationProperties.Name="Avançar 10 segundos" />
-                <Button Classes="action" Content="Parar" Command="{Binding Playback.StopCommand}" IsEnabled="{Binding Playback.CanStop}" MinWidth="76" />
-                <ComboBox Classes="combo" ItemsSource="{Binding Playback.SpeedOptions}" SelectedIndex="{Binding Playback.SpeedIndex, Mode=TwoWay}" Width="88" AutomationProperties.Name="Velocidade de reprodução" />
-              </StackPanel>
-            </Grid>
-          </Grid>
-          <Grid Classes="page" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" IsVisible="{Binding IsDevicesPage}">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="{StaticResource DvrPageMaxWidth}" /></Grid.ColumnDefinitions>
-            <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto">
-              <StackPanel Spacing="4">
-                <TextBlock Classes="pageTitle" Text="Câmeras" />
-                <TextBlock Classes="label" Text="DVRs e câmeras que este computador conhece" />
-              </StackPanel>
-              <Button Grid.Column="1" Classes="action" Content="Mais opções…" IsEnabled="{Binding !Busy}" Margin="0,0,8,0">
-                <Button.Flyout>
-                  <MenuFlyout Placement="BottomEdgeAlignedRight">
-                    <MenuItem Header="Importar cópia ou ZIP do SIM Next…" Command="{Binding BrowseZipCommand}" />
-                    <MenuItem Header="Salvar cópia ou levar ao servidor…" Command="{Binding OpenExportDevicesCommand}" />
-                  </MenuFlyout>
-                </Button.Flyout>
-              </Button>
-              <Button Grid.Column="2" Classes="action accent" Command="{Binding NewDeviceCommand}" IsEnabled="{Binding !Busy}" MinWidth="110" ToolTip.Tip="Adicionar um DVR, uma câmera ou um servidor DvrNext">
-                  <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconAdd}" /><TextBlock Text="Adicionar" VerticalAlignment="Center" /></StackPanel>
-                </Button>
-            </Grid>
-            <TextBox Grid.Row="1" Classes="field" PlaceholderText="Procurar por nome ou endereço" Text="{Binding Search, Mode=TwoWay}" Margin="0,16,0,0" AutomationProperties.Name="Procurar equipamentos" />
-            <TextBlock Grid.Row="2" Text="{Binding Total}" Classes="label" Margin="0,12,0,8" />
-            <Border Grid.Row="3" Classes="card" ClipToBounds="True">
-              <Grid RowDefinitions="38,*">
-                <Border Grid.Row="0" Background="{DynamicResource DvrPaneBrush}" BorderBrush="{DynamicResource DvrBorderBrush}" BorderThickness="0,0,0,1">
-                  <Grid ColumnDefinitions="*,100,120" Margin="16,0">
-                    <TextBlock Grid.Column="0" Text="Nome e endereço" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextSecondaryBrush}" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="Câmeras" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextSecondaryBrush}" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="2" Text="Situação" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextSecondaryBrush}" VerticalAlignment="Center" />
-                  </Grid>
-                </Border>
-                <Grid Grid.Row="1">
-                  <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <ItemsControl ItemsSource="{Binding Devices}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:DeviceRowViewModel">
-                          <Border Height="64" Classes="deviceRow" Classes.selected="{Binding IsSelected}" Classes.odd="{Binding IsOdd}" Cursor="Hand" PointerPressed="OnDeviceRowPressed">
-                            <Grid ColumnDefinitions="*,100,120" Margin="16,0">
-                              <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="4">
-                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding Endpoint}" Classes="label" TextTrimming="CharacterEllipsis" />
-                              </StackPanel>
-                              <TextBlock Grid.Column="1" Text="{Binding Summary}" Classes="label" VerticalAlignment="Center" />
-                              <TextBlock Grid.Column="2" Text="{Binding StateText}" Classes="label" VerticalAlignment="Center" />
-                            </Grid>
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </ScrollViewer>
-                  <StackPanel Spacing="12" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasNoDevices}">
-                    <TextBlock Text="{Binding EmptyListText}" Classes="label" TextWrapping="Wrap" TextAlignment="Center" />
-                    <Button Classes="action" Content="Restaurar o cadastro" Command="{Binding OpenRecoveryCommand}" IsVisible="{Binding CanRestoreCopy}" HorizontalAlignment="Center" />
-                  </StackPanel>
-                </Grid>
-              </Grid>
-            </Border>
-            <Grid Grid.Row="4" Margin="0,12,0,0">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="action" Content="Editar" Command="{Binding EditSelectedCommand}" IsEnabled="{Binding CanEditSelected}" MinWidth="80" />
-                <Button Classes="action" Content="Excluir" Command="{Binding RequestDeleteCommand}" IsEnabled="{Binding CanEditSelected}" MinWidth="80" />
-              </StackPanel>
-              <TextBlock Text="{Binding SelectedManufacturer}" Classes="label" VerticalAlignment="Center" HorizontalAlignment="Right" />
-            </Grid>
-            <StackPanel Grid.Row="5" Spacing="4" Margin="0,12,0,0">
-              <TextBlock Text="{Binding Status}" Classes="label" TextWrapping="Wrap" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-              <TextBlock Text="Os cadastros ficam só neste computador, com as senhas protegidas." Classes="label" TextWrapping="Wrap" />
-            </StackPanel>
-          </Grid>
-          <!-- Em cima (Top), o Salvar acompanha o conteúdo; sem espaço, a lista rola e ele continua à vista. -->
-          <Grid Classes="page" VerticalAlignment="Top" RowDefinitions="Auto,*,Auto" IsVisible="{Binding IsRecordingPage}">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="{StaticResource DvrPageMaxWidth}" /></Grid.ColumnDefinitions>
-            <StackPanel Grid.Row="0" Spacing="4">
-              <TextBlock Classes="pageTitle" Text="Gravação no PC" />
-              <TextBlock Classes="label" Text="Escolha quais câmeras este computador grava, mesmo com os vídeos fechados" />
-            </StackPanel>
-            <ScrollViewer Grid.Row="1" Margin="0,16,-16,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-              <StackPanel Spacing="12" Margin="0,0,16,0" DataContext="{Binding LocalRecording}">
-                <Border Classes="card box">
-                  <StackPanel Spacing="4">
-                    <TextBlock Text="{Binding Summary}" Classes="sectionTitle" />
-                    <TextBlock Text="{Binding StorageText}" Classes="label" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding StorageProblem}" IsVisible="{Binding HasStorageProblem}" Foreground="{DynamicResource DvrErrorBrush}" FontSize="13" TextWrapping="Wrap" />
-                    <Button Classes="action" Content="Gravar nesta pasta mesmo assim" Command="{Binding AcceptDiskCommand}" IsVisible="{Binding IsDiskMissing}" Margin="0,8,0,0" />
-                    <TextBlock Text="{Binding ClockProblem}" IsVisible="{Binding HasClockProblem}" Foreground="{DynamicResource DvrErrorBrush}" FontSize="13" TextWrapping="Wrap" />
-                    <Button Classes="action" Content="A data está certa" Command="{Binding ConfirmClockCommand}" IsVisible="{Binding HasClockProblem}" Margin="0,8,0,0" />
-                  </StackPanel>
-                </Border>
-                <Border Classes="card box">
-                  <StackPanel Spacing="8">
-                    <Grid ColumnDefinitions="*,Auto,Auto">
-                      <TextBlock Text="Câmeras" Classes="sectionTitle" VerticalAlignment="Center" />
-                      <Button Grid.Column="1" Classes="action" Content="Gravar todas" Command="{Binding RecordAllCommand}" />
-                      <Button Grid.Column="2" Classes="action" Content="Nenhuma" Command="{Binding RecordNoneCommand}" Margin="8,0,0,0" />
-                    </Grid>
-                    <TextBlock Text="Cada câmera gravada abre mais uma conexão com o DVR. Se alguma ficar sem imagem, use SD." Classes="label" TextWrapping="Wrap" />
-                    <TextBlock Text="Nenhuma câmera cadastrada. Adicione um DVR em Câmeras." Classes="label" IsVisible="{Binding HasNoRows}" />
-                    <ItemsControl ItemsSource="{Binding Rows}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:RecordingRowViewModel">
-                          <Border BorderBrush="{DynamicResource DvrBorderBrush}" BorderThickness="0,1,0,0" Padding="0,8">
-                            <Grid ColumnDefinitions="*,132,84" RowDefinitions="Auto,Auto">
-                              <StackPanel Spacing="4" VerticalAlignment="Center" Margin="0,0,12,0">
-                                <TextBlock Text="{Binding ChannelName}" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" TextTrimming="CharacterEllipsis" />
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                  <controls:StatusMark Kind="Ok" IsVisible="{Binding IsRecording}" />
-                                  <controls:StatusMark Kind="Error" IsVisible="{Binding IsProblem}" />
-                                  <TextBlock Text="{Binding DeviceName}" Classes="label" />
-                                  <TextBlock Text="{Binding StatusText}" Classes="label" ToolTip.Tip="{Binding StatusText}" />
-                                </StackPanel>
-                              </StackPanel>
-                              <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding ModeOptions}" SelectedIndex="{Binding ModeIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="Quando gravar" />
-                              <ComboBox Grid.Column="2" Classes="combo" ItemsSource="{Binding QualityOptions}" SelectedIndex="{Binding QualityIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" Margin="8,0,0,0" AutomationProperties.Name="Qualidade da gravação" ToolTip.Tip="HD: imagem completa · SD: imagem menor, ocupa bem menos disco" />
-                              <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0" HorizontalAlignment="Right" IsVisible="{Binding IsSchedule}">
-                                <ComboBox Classes="combo" ItemsSource="{Binding DayOptions}" SelectedIndex="{Binding DayIndex, Mode=TwoWay}" Width="150" AutomationProperties.Name="Dias da agenda" />
-                                <TextBlock Text="das" Classes="label" VerticalAlignment="Center" />
-                                <TextBox Classes="field" Text="{Binding Start, Mode=TwoWay}" Width="68" MinWidth="0" MaxLength="5" AutomationProperties.Name="Início da agenda" />
-                                <TextBlock Text="às" Classes="label" VerticalAlignment="Center" />
-                                <TextBox Classes="field" Text="{Binding End, Mode=TwoWay}" Width="68" MinWidth="0" MaxLength="5" AutomationProperties.Name="Fim da agenda" />
-                              </StackPanel>
-                            </Grid>
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </Border>
-                <Border Classes="card box">
-                  <StackPanel Spacing="8">
-                    <TextBlock Text="Onde guardar" Classes="sectionTitle" />
-                    <Grid ColumnDefinitions="*,Auto,Auto">
-                      <TextBox Classes="field" Text="{Binding Folder, Mode=TwoWay}" AutomationProperties.Name="Pasta das gravações" />
-                      <Button Grid.Column="1" Classes="action" Content="Escolher…" Command="{Binding ChooseFolderCommand}" Margin="8,0,0,0" />
-                      <Button Grid.Column="2" Classes="action" Content="Abrir" Command="{Binding OpenFolderCommand}" Margin="8,0,0,0" />
-                    </Grid>
-                    <WrapPanel Orientation="Horizontal" ItemSpacing="16" LineSpacing="8">
-                      <StackPanel Spacing="4">
-                        <TextBlock Text="Manter por (dias)" Classes="label" />
-                        <TextBox Classes="field" Text="{Binding RetentionDays, Mode=TwoWay}" Width="130" HorizontalAlignment="Left" AutomationProperties.Name="Dias para manter" ToolTip.Tip="0 mantém até faltar espaço" />
-                      </StackPanel>
-                      <StackPanel Spacing="4">
-                        <TextBlock Text="Tamanho máximo (GB)" Classes="label" />
-                        <TextBox Classes="field" Text="{Binding MaxGb, Mode=TwoWay}" Width="130" HorizontalAlignment="Left" AutomationProperties.Name="Tamanho máximo em GB" ToolTip.Tip="0 não limita" />
-                      </StackPanel>
-                    </WrapPanel>
-                    <TextBlock Text="As gravações mais antigas são apagadas sozinhas quando vencem ou quando falta espaço. Use 0 para não limitar. Uma câmera a 4 Mbps ocupa cerca de 43 GB por dia." Classes="label" TextWrapping="Wrap" />
-                    <StackPanel Spacing="4">
-                      <TextBlock Text="Completar falhas do DVR (dias)" Classes="label" />
-                      <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBox Classes="field" Text="{Binding BackfillDays, Mode=TwoWay}" Width="130" HorizontalAlignment="Left" AutomationProperties.Name="Completar falhas do DVR nos últimos dias" ToolTip.Tip="0 desliga" />
-                        <Button Classes="action" Content="Completar agora" Command="{Binding BackfillNowCommand}" AutomationProperties.Name="Completar falhas agora" ToolTip.Tip="Procura no DVR os trechos que faltam e copia agora" />
-                      </StackPanel>
-                      <TextBlock Text="{Binding BackfillText}" Classes="label" TextWrapping="Wrap" />
-                      <TextBlock Text="Copia do DVR os trechos que faltam na gravação local dos últimos N dias, só nos horários em que a câmera deveria estar gravando aqui. Respeita a retenção, o tamanho máximo e o espaço livre mínimo." Classes="label" TextWrapping="Wrap" />
+              <Border Grid.Row="1" Classes="card mosaicCard animated" Classes.tv="{Binding IsTvMode}" ClipToBounds="True" Background="{DynamicResource DvrVideoBrush}" BorderBrush="{DynamicResource DvrVideoBorderBrush}">
+                <Grid>
+                  <controls:RendererProbe x:Name="Renderer" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                  <controls:MosaicPanel x:Name="Mosaic" PresetIndex="{Binding LayoutIndex}" IsExpanded="{Binding TileExpanded}"
+                                        CustomColumns="{Binding CustomColumns}" CustomRows="{Binding CustomRows}" />
+                  <Border x:Name="StartCard" Classes="dialog" IsVisible="{Binding ShowStartCard}" MaxWidth="420" Margin="{StaticResource MarginAll4}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <StackPanel Spacing="{StaticResource Space3}">
+                      <TextBlock Text="{Binding StartTitle}" FontSize="{StaticResource FontSize4xl}" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding StartText}" Foreground="{DynamicResource DvrTextSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
+                      <WrapPanel ItemSpacing="{StaticResource Space2}" LineSpacing="{StaticResource Space2}" HorizontalAlignment="Center">
+                        <Button Classes="action" Height="{StaticResource ControlHeightXl}" Padding="{StaticResource PaddingH6}" Command="{Binding EditStartCommand}" IsVisible="{Binding ShowStartEdit}" Content="Editar cadastro" />
+                        <Button Classes="action accent" Height="{StaticResource ControlHeightXl}" Padding="{StaticResource PaddingH6}" Command="{Binding StartCommand}" IsVisible="{Binding ShowStartButton}" AutomationProperties.Name="{Binding StartButtonText}">
+                          <TextBlock Text="{Binding StartButtonText}" TextTrimming="CharacterEllipsis" />
+                        </Button>
+                      </WrapPanel>
                     </StackPanel>
-                    <CheckBox Content="Ao fechar a janela, continuar gravando na bandeja" IsChecked="{Binding KeepInTray, Mode=TwoWay}" IsVisible="{Binding TraySupported}" AutomationProperties.Name="Continuar gravando na bandeja ao fechar a janela" />
-                    <Expander Header="Avançado (T.I.)" HorizontalAlignment="Stretch">
-                      <StackPanel Spacing="12">
-                        <StackPanel Spacing="4">
-                          <TextBlock Text="Deixar livre no disco (GB)" Classes="label" />
-                          <TextBox Classes="field" Text="{Binding MinFreeGb, Mode=TwoWay}" Width="130" HorizontalAlignment="Left" AutomationProperties.Name="Espaço livre mínimo em GB" />
+                  </Border>
+                </Grid>
+              </Border>
+              <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="{StaticResource PageMargin},{StaticResource Space3},{StaticResource PageMargin},{StaticResource Space4}" IsVisible="{Binding !IsTvMode}">
+                <StackPanel VerticalAlignment="Center" Margin="{StaticResource MarginR3}">
+                  <TextBlock Text="{Binding SelectedCameraName}" FontWeight="SemiBold" FontSize="{StaticResource FontSizeMd}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedCameraName}" />
+                  <TextBlock Text="{Binding SelectedCameraHint}" Classes="label" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedCameraHint}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                  <Button Classes="action animated" Command="{Binding ToggleExpandCommand}" IsEnabled="{Binding CanToggleExpand}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Mostrar só esta câmera, ou voltar para todas">
+                    <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconExpand}" Size="18" /><TextBlock Text="{Binding ExpandButtonText}" VerticalAlignment="Center" /></StackPanel>
+                  </Button>
+                  <Button Classes="action animated" Command="{Binding SaveSelectedPhotoCommand}" IsEnabled="{Binding SelectedStream.CanSavePhoto}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Salvar uma foto desta câmera (S)" AutomationProperties.Name="Salvar foto">
+                    <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconPhoto}" Shape="{StaticResource IconPhotoShape}" Size="18" /><TextBlock x:Name="PhotoLabel" Text="Foto" VerticalAlignment="Center" /></StackPanel>
+                  </Button>
+                  <Button Classes="action animated" Command="{Binding OpenSelectedRecordingCommand}" IsEnabled="{Binding CanCloseSelected}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Ver o que esta câmera gravou" AutomationProperties.Name="Ver gravações desta câmera">
+                    <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconRecordings}" Shape="{StaticResource IconRecordingsShape}" Size="18" /><TextBlock x:Name="RecordingsLabel" Text="Gravações" VerticalAlignment="Center" /></StackPanel>
+                  </Button>
+                  <Button Classes="action animated" Command="{Binding CloseSelectedCommand}" IsEnabled="{Binding CanCloseSelected}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Tirar esta câmera da tela" AutomationProperties.Name="Fechar câmera">
+                    <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconClose}" Size="18" /><TextBlock x:Name="CloseLabel" Text="Fechar" VerticalAlignment="Center" /></StackPanel>
+                  </Button>
+                  <Button Classes="action" Content="Fechar todas" Command="{Binding StopAllSlotsCommand}" IsEnabled="{Binding CanStopAll}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Tirar todas as câmeras da tela" />
+                </StackPanel>
+              </Grid>
+            </Grid>
+
+            <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" IsVisible="{Binding IsPlaybackPage}">
+              <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="{StaticResource PageMargin},{StaticResource Space6},{StaticResource PageMargin},{StaticResource Space3}">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                  <Button Classes="panelToggle animated" Margin="-8,0,0,0" Command="{Binding TogglePanelCommand}" ToolTip.Tip="Mostrar ou esconder a lista" AutomationProperties.Name="Mostrar ou esconder a lista"><controls:FluentIcon Line="{StaticResource IconList}" Shape="{StaticResource IconListShape}" Size="20" /></Button>
+                  <StackPanel Spacing="{StaticResource Space1}">
+                    <TextBlock Classes="pageTitle" Text="Gravações" />
+                    <TextBlock Classes="label" Text="Assista ao que foi gravado e salve um trecho" />
+                  </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                  <Button Classes="action animated" Content="{Binding Playback.LocalProtectionLabel}" Command="{Binding Playback.ToggleLocalProtectionCommand}" IsVisible="{Binding Playback.CanProtectLocal}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="A limpeza automática não apaga as gravações protegidas" AutomationProperties.Name="Proteger ou desproteger as gravações deste período" />
+                  <Button Classes="action animated" Command="{Binding SavePlaybackPhotoCommand}" IsEnabled="{Binding Playback.CanSavePhoto}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Salvar imagem da gravação no horário exibido (S)" AutomationProperties.Name="Salvar foto da gravação">
+                    <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconPhoto}" Shape="{StaticResource IconPhotoShape}" Size="18" /><TextBlock Text="Salvar foto" VerticalAlignment="Center" /></StackPanel>
+                  </Button>
+                  <Button Classes="action animated" Command="{Binding Playback.PrepareExportCommand}" IsEnabled="{Binding Playback.CanExport}" Height="{StaticResource ControlHeightLg}">
+                    <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconSave}" Size="18" /><TextBlock Text="Salvar vídeo…" VerticalAlignment="Center" /></StackPanel>
+                  </Button>
+                </StackPanel>
+              </Grid>
+              <Border Grid.Row="1" Classes="card animated" Margin="{StaticResource PageMargin},0" Background="{DynamicResource DvrVideoBrush}" BorderBrush="{DynamicResource DvrVideoBorderBrush}" ClipToBounds="True"
+                      PointerWheelChanged="OnPlaybackWheel" PointerPressed="OnPlaybackPressed" PointerMoved="OnPlaybackMoved" PointerReleased="OnPlaybackReleased" PointerCaptureLost="OnPlaybackCaptureLost">
+                <Grid>
+                  <controls:VideoSurface x:Name="PlaybackSurface" Source="{Binding Playback.Bitmap}" ZoomKey="{Binding Playback.TileTitle}" IsVisible="{Binding Playback.IsPlaying}" Margin="{StaticResource OutlineInset}" IsHitTestVisible="False" />
+                  <TextBlock Text="{Binding Playback.TileText}" Foreground="{DynamicResource DvrOverlayTextBrush}" FontSize="{StaticResource FontSizeMd}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{StaticResource MarginAll4}" />
+                </Grid>
+              </Border>
+              <Border Grid.Row="2" Background="Transparent" Margin="{StaticResource PageMargin},{StaticResource Space3},{StaticResource PageMargin},{StaticResource Space2}">
+                <TextBlock Text="{Binding Playback.BufferingLabel}" Classes="label" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+              </Border>
+              <Border Grid.Row="3" Classes="card animated" Margin="{StaticResource PageMargin},0" Padding="{StaticResource Padding2}">
+                <Grid RowDefinitions="24,Auto">
+                  <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="{StaticResource DvrTimelineLabels}">
+                    <TextBlock Text="{Binding Playback.Clock}" Classes="label" Foreground="{DynamicResource DvrAccentTextBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource Space1}" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="Cores da linha do tempo">
+                      <Border Classes="legend" Background="{DynamicResource DvrTimelineNormalBrush}" />
+                      <TextBlock Text="Normal" Classes="label" VerticalAlignment="Center" />
+                      <Border Classes="legend" Background="{DynamicResource DvrTimelineMotionBrush}" Margin="{StaticResource MarginL2}" />
+                      <TextBlock Text="Movimento" Classes="label" VerticalAlignment="Center" />
+                      <Border Classes="legend" Background="{DynamicResource DvrTimelineAlarmBrush}" Margin="{StaticResource MarginL2}" />
+                      <TextBlock Text="Alarme" Classes="label" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Grid>
+                  <controls:TimelineControl Grid.Row="1"
+                                            ChannelNames="{Binding Playback.Names}"
+                                            Segments="{Binding Playback.Segments}"
+                                            Playhead="{Binding Playback.Cursor}"
+                                            StartSecond="{Binding Playback.RangeStart}"
+                                            EndSecond="{Binding Playback.RangeEnd}"
+                                            SelectedSlot="0"
+                                            IsReady="{Binding Playback.IsReady}"
+                                            SeekRequested="OnTimelineSeek"
+                                            SlotSelected="OnTimelineSlotSelected" />
+                </Grid>
+              </Border>
+              <Grid Grid.Row="4" Margin="{StaticResource PageMargin},{StaticResource Space3},{StaticResource PageMargin},{StaticResource Space4}" ColumnDefinitions="*,Auto,*">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                  <Button Classes="action animated" Content="−10 s" Command="{Binding Playback.SkipBackCommand}" IsEnabled="{Binding Playback.CanSkip}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Voltar 10 segundos" AutomationProperties.Name="Voltar 10 segundos" />
+                  <Button Classes="action accent animated" Content="{Binding Playback.PlayPauseLabel}" Command="{Binding Playback.TogglePlayPauseCommand}" IsEnabled="{Binding Playback.CanPlayPause}" MinWidth="96" Height="{StaticResource ControlHeightLg}" />
+                  <Button Classes="action animated" Content="+10 s" Command="{Binding Playback.SkipForwardCommand}" IsEnabled="{Binding Playback.CanSkip}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Avançar 10 segundos" AutomationProperties.Name="Avançar 10 segundos" />
+                  <Button Classes="action animated" Content="Parar" Command="{Binding Playback.StopCommand}" IsEnabled="{Binding Playback.CanStop}" MinWidth="76" Height="{StaticResource ControlHeightLg}" />
+                  <ComboBox Classes="combo" ItemsSource="{Binding Playback.SpeedOptions}" SelectedIndex="{Binding Playback.SpeedIndex, Mode=TwoWay}" Width="88" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Velocidade de reprodução" />
+                </StackPanel>
+              </Grid>
+            </Grid>
+
+            <Grid Classes="page" VerticalAlignment="Top" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" IsVisible="{Binding IsDevicesPage}">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="{StaticResource DvrPageMaxWidth}" /></Grid.ColumnDefinitions>
+              <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto">
+                <StackPanel Spacing="{StaticResource Space1}">
+                  <TextBlock Classes="pageTitle" Text="Câmeras" />
+                  <TextBlock Classes="label" Text="DVRs e câmeras que este computador conhece" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="action animated" Content="Mais opções…" IsEnabled="{Binding !Busy}" Height="{StaticResource ControlHeightLg}" Margin="{StaticResource MarginR2}">
+                  <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                      <MenuItem Header="Importar cópia ou ZIP do SIM Next…" Command="{Binding BrowseZipCommand}" />
+                      <MenuItem Header="Salvar cópia ou levar ao servidor…" Command="{Binding OpenExportDevicesCommand}" />
+                    </MenuFlyout>
+                  </Button.Flyout>
+                </Button>
+                <Button Grid.Column="2" Classes="action accent animated" Command="{Binding NewDeviceCommand}" IsEnabled="{Binding !Busy}" MinWidth="110" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Adicionar um DVR, uma câmera ou um servidor DvrNext">
+                  <StackPanel Orientation="Horizontal" Spacing="8"><controls:FluentIcon Line="{StaticResource IconAdd}" Size="18" /><TextBlock Text="Adicionar" VerticalAlignment="Center" /></StackPanel>
+                </Button>
+              </Grid>
+              <TextBox Grid.Row="1" Classes="field" PlaceholderText="Procurar por nome ou endereço" Text="{Binding Search, Mode=TwoWay}" Height="{StaticResource ControlHeightLg}" Margin="{StaticResource MarginT4}" AutomationProperties.Name="Procurar equipamentos" />
+              <TextBlock Grid.Row="2" Text="{Binding Total}" Classes="label" Margin="{StaticResource MarginT3B2}" />
+              <Border Grid.Row="3" Classes="card animated" ClipToBounds="True">
+                <Grid RowDefinitions="38,*">
+                  <Border Grid.Row="0" Background="{DynamicResource DvrPaneBrush}" BorderBrush="{DynamicResource DvrBorderBrush}" BorderThickness="0,0,0,1">
+                    <Grid ColumnDefinitions="*,100,120" Margin="{StaticResource PageMargin},0">
+                      <TextBlock Grid.Column="0" Text="Nome e endereço" FontSize="{StaticResource FontSizeSm}" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextSecondaryBrush}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="Câmeras" FontSize="{StaticResource FontSizeSm}" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextSecondaryBrush}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Text="Situação" FontSize="{StaticResource FontSizeSm}" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextSecondaryBrush}" VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                  <Grid Grid.Row="1">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                      <ItemsControl ItemsSource="{Binding Devices}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DeviceRowViewModel">
+                            <Border Height="64" Classes="deviceRow animated" Classes.selected="{Binding IsSelected}" Classes.odd="{Binding IsOdd}" Cursor="Hand" PointerPressed="OnDeviceRowPressed">
+                              <Grid ColumnDefinitions="*,100,120" Margin="{StaticResource PageMargin},0">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="{StaticResource Space1}">
+                                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" TextTrimming="CharacterEllipsis" />
+                                  <TextBlock Text="{Binding Endpoint}" Classes="label" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{Binding Summary}" Classes="label" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="{Binding StateText}" Classes="label" VerticalAlignment="Center" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                    <StackPanel Spacing="{StaticResource Space3}" Margin="{StaticResource MarginAll6}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasNoDevices}">
+                      <TextBlock Text="{Binding EmptyListText}" Classes="label" TextWrapping="Wrap" TextAlignment="Center" />
+                      <Button Classes="action accent animated" Content="Restaurar o cadastro" Command="{Binding OpenRecoveryCommand}" IsVisible="{Binding CanRestoreCopy}" HorizontalAlignment="Center" Height="{StaticResource ControlHeightLg}" />
+                    </StackPanel>
+                  </Grid>
+                </Grid>
+              </Border>
+              <Grid Grid.Row="4" Margin="{StaticResource MarginT3}">
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                  <Button Classes="action animated" Content="Editar" Command="{Binding EditSelectedCommand}" IsEnabled="{Binding CanEditSelected}" MinWidth="80" Height="{StaticResource ControlHeightLg}" />
+                  <Button Classes="action animated" Content="Excluir" Command="{Binding RequestDeleteCommand}" IsEnabled="{Binding CanEditSelected}" MinWidth="80" Height="{StaticResource ControlHeightLg}" />
+                </StackPanel>
+                <TextBlock Text="{Binding SelectedManufacturer}" Classes="label" VerticalAlignment="Center" HorizontalAlignment="Right" />
+              </Grid>
+              <StackPanel Grid.Row="5" Spacing="{StaticResource Space1}" Margin="{StaticResource MarginT3}">
+                <TextBlock Text="{Binding Status}" Classes="label" TextWrapping="Wrap" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Text="Os cadastros ficam só neste computador, com as senhas protegidas." Classes="label" TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+
+            <Grid Classes="page" VerticalAlignment="Top" RowDefinitions="Auto,*,Auto" IsVisible="{Binding IsRecordingPage}">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="{StaticResource DvrPageMaxWidth}" /></Grid.ColumnDefinitions>
+              <StackPanel Grid.Row="0" Spacing="{StaticResource Space1}">
+                <TextBlock Classes="pageTitle" Text="Gravação no PC" />
+                <TextBlock Classes="label" Text="Escolha quais câmeras este computador grava, mesmo com os vídeos fechados" />
+              </StackPanel>
+              <ScrollViewer Grid.Row="1" Margin="{StaticResource MarginT4NegR16}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="{StaticResource Space3}" Margin="{StaticResource MarginR4}" DataContext="{Binding LocalRecording}">
+                  <Border Classes="card box animated">
+                    <StackPanel Spacing="{StaticResource Space1}">
+                      <TextBlock Text="{Binding Summary}" Classes="sectionTitle" />
+                      <TextBlock Text="{Binding StorageText}" Classes="label" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding StorageProblem}" IsVisible="{Binding HasStorageProblem}" Foreground="{DynamicResource DvrErrorBrush}" FontSize="{StaticResource FontSizeMd}" TextWrapping="Wrap" />
+                      <Button Classes="action animated" Content="Gravar nesta pasta mesmo assim" Command="{Binding AcceptDiskCommand}" IsVisible="{Binding IsDiskMissing}" Margin="{StaticResource MarginT2}" Height="{StaticResource ControlHeightLg}" />
+                      <TextBlock Text="{Binding ClockProblem}" IsVisible="{Binding HasClockProblem}" Foreground="{DynamicResource DvrErrorBrush}" FontSize="{StaticResource FontSizeMd}" TextWrapping="Wrap" />
+                      <Button Classes="action animated" Content="A data está certa" Command="{Binding ConfirmClockCommand}" IsVisible="{Binding HasClockProblem}" Margin="{StaticResource MarginT2}" Height="{StaticResource ControlHeightLg}" />
+                    </StackPanel>
+                  </Border>
+                  <Border Classes="card box animated">
+                    <StackPanel Spacing="{StaticResource Space2}">
+                      <Grid ColumnDefinitions="*,Auto,Auto">
+                        <TextBlock Text="Câmeras" Classes="sectionTitle" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Classes="action animated" Content="Gravar todas" Command="{Binding RecordAllCommand}" Height="{StaticResource ControlHeightLg}" />
+                        <Button Grid.Column="2" Classes="action animated" Content="Nenhuma" Command="{Binding RecordNoneCommand}" Margin="{StaticResource MarginL2}" Height="{StaticResource ControlHeightLg}" />
+                      </Grid>
+                      <TextBlock Text="Cada câmera gravada abre mais uma conexão com o DVR. Se alguma ficar sem imagem, use SD." Classes="label" TextWrapping="Wrap" />
+                      <TextBlock Text="Nenhuma câmera cadastrada. Adicione um DVR em Câmeras." Classes="label" IsVisible="{Binding HasNoRows}" />
+                      <ItemsControl ItemsSource="{Binding Rows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:RecordingRowViewModel">
+                            <Border BorderBrush="{DynamicResource DvrBorderBrush}" BorderThickness="0,1,0,0" Padding="{StaticResource PaddingV2}">
+                              <Grid ColumnDefinitions="*,132,84" RowDefinitions="Auto,Auto">
+                                <StackPanel Spacing="{StaticResource Space1}" VerticalAlignment="Center" Margin="{StaticResource MarginR3}">
+                                  <TextBlock Text="{Binding ChannelName}" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" TextTrimming="CharacterEllipsis" />
+                                  <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                                    <controls:StatusMark Kind="Ok" IsVisible="{Binding IsRecording}" />
+                                    <controls:StatusMark Kind="Error" IsVisible="{Binding IsProblem}" />
+                                    <TextBlock Text="{Binding DeviceName}" Classes="label" />
+                                    <TextBlock Text="{Binding StatusText}" Classes="label" ToolTip.Tip="{Binding StatusText}" />
+                                  </StackPanel>
+                                </StackPanel>
+                                <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding ModeOptions}" SelectedIndex="{Binding ModeIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Quando gravar" />
+                                <ComboBox Grid.Column="2" Classes="combo" ItemsSource="{Binding QualityOptions}" SelectedIndex="{Binding QualityIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" Margin="{StaticResource MarginL2}" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Qualidade da gravação" ToolTip.Tip="HD: imagem completa · SD: imagem menor, ocupa bem menos disco" />
+                                <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="{StaticResource Space2}" Margin="{StaticResource MarginT2}" HorizontalAlignment="Right" IsVisible="{Binding IsSchedule}">
+                                  <ComboBox Classes="combo" ItemsSource="{Binding DayOptions}" SelectedIndex="{Binding DayIndex, Mode=TwoWay}" Width="150" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Dias da agenda" />
+                                  <TextBlock Text="das" Classes="label" VerticalAlignment="Center" />
+                                  <TextBox Classes="field" Text="{Binding Start, Mode=TwoWay}" Width="68" MinWidth="0" MaxLength="5" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Início da agenda" />
+                                  <TextBlock Text="às" Classes="label" VerticalAlignment="Center" />
+                                  <TextBox Classes="field" Text="{Binding End, Mode=TwoWay}" Width="68" MinWidth="0" MaxLength="5" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Fim da agenda" />
+                                </StackPanel>
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
+                  <Border Classes="card box animated">
+                    <StackPanel Spacing="{StaticResource Space2}">
+                      <TextBlock Text="Onde guardar" Classes="sectionTitle" />
+                      <Grid ColumnDefinitions="*,Auto,Auto">
+                        <TextBox Classes="field" Text="{Binding Folder, Mode=TwoWay}" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Pasta das gravações" />
+                        <Button Grid.Column="1" Classes="action animated" Content="Escolher…" Command="{Binding ChooseFolderCommand}" Margin="{StaticResource MarginL2}" Height="{StaticResource ControlHeightLg}" />
+                        <Button Grid.Column="2" Classes="action animated" Content="Abrir" Command="{Binding OpenFolderCommand}" Margin="{StaticResource MarginL2}" Height="{StaticResource ControlHeightLg}" />
+                      </Grid>
+                      <WrapPanel Orientation="Horizontal" ItemSpacing="{StaticResource Space4}" LineSpacing="{StaticResource Space2}">
+                        <StackPanel Spacing="{StaticResource Space1}">
+                          <TextBlock Text="Manter por (dias)" Classes="label" />
+                          <TextBox Text="{Binding RetentionDays, Mode=TwoWay}" Width="130" HorizontalAlignment="Left" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Dias para manter" ToolTip.Tip="0 mantém até faltar espaço" />
                         </StackPanel>
-                        <StackPanel Spacing="4">
-                          <TextBlock Text="Compactar depois de (dias)" Classes="label" />
-                          <TextBox Classes="field" Text="{Binding CompactDays, Mode=TwoWay}" Width="130" HorizontalAlignment="Left" AutomationProperties.Name="Compactar depois de quantos dias" ToolTip.Tip="0 desliga" />
-                          <TextBlock Text="Depois desse prazo, fica o vídeo completo onde houve movimento e só fotos onde a cena estava parada. Usa o movimento marcado pelo DVR." Classes="label" TextWrapping="Wrap" />
+                        <StackPanel Spacing="{StaticResource Space1}">
+                          <TextBlock Text="Tamanho máximo (GB)" Classes="label" />
+                          <TextBox Text="{Binding MaxGb, Mode=TwoWay}" Width="130" HorizontalAlignment="Left" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Tamanho máximo em GB" ToolTip.Tip="0 não limita" />
                         </StackPanel>
-                        <CheckBox Content="Procurar movimento no vídeo quando o DVR não informar (pesa em PC antigo)" IsChecked="{Binding CompactAnalyze, Mode=TwoWay}" AutomationProperties.Name="Procurar movimento no vídeo quando o DVR não informar" />
+                      </WrapPanel>
+                      <TextBlock Text="As gravações mais antigas são apagadas sozinhas quando vencem ou quando falta espaço. Use 0 para não limitar. Uma câmera a 4 Mbps ocupa cerca de 43 GB por dia." Classes="label" TextWrapping="Wrap" />
+                      <StackPanel Spacing="{StaticResource Space1}">
+                        <TextBlock Text="Completar falhas do DVR (dias)" Classes="label" />
+                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                          <TextBox Text="{Binding BackfillDays, Mode=TwoWay}" Width="130" HorizontalAlignment="Left" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Completar falhas do DVR nos últimos dias" ToolTip.Tip="0 desliga" />
+                          <Button Classes="action animated" Content="Completar agora" Command="{Binding BackfillNowCommand}" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Completar falhas agora" ToolTip.Tip="Procura no DVR os trechos que faltam e copia agora" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding BackfillText}" Classes="label" TextWrapping="Wrap" />
+                        <TextBlock Text="Copia do DVR os trechos que faltam na gravação local dos últimos N dias, só nos horários em que a câmera deveria estar gravando aqui. Respeita a retenção, o tamanho máximo e o espaço livre mínimo." Classes="label" TextWrapping="Wrap" />
+                      </StackPanel>
+                      <ToggleSwitch Content="Ao fechar a janela, continuar gravando na bandeja" IsChecked="{Binding KeepInTray, Mode=TwoWay}" IsVisible="{Binding TraySupported}" AutomationProperties.Name="Continuar gravando na bandeja ao fechar a janela" />
+                      <Expander Header="Avançado (T.I.)" HorizontalAlignment="Stretch">
+                        <StackPanel Spacing="{StaticResource Space3}">
+                          <StackPanel Spacing="{StaticResource Space1}">
+                            <TextBlock Text="Deixar livre no disco (GB)" Classes="label" />
+                            <TextBox Text="{Binding MinFreeGb, Mode=TwoWay}" Width="130" HorizontalAlignment="Left" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Espaço livre mínimo em GB" />
+                          </StackPanel>
+                          <StackPanel Spacing="{StaticResource Space1}">
+                            <TextBlock Text="Compactar depois de (dias)" Classes="label" />
+                            <TextBox Text="{Binding CompactDays, Mode=TwoWay}" Width="130" HorizontalAlignment="Left" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Compactar depois de quantos dias" ToolTip.Tip="0 desliga" />
+                            <TextBlock Text="Depois desse prazo, fica o vídeo completo onde houve movimento e só fotos onde a cena estava parada. Usa o movimento marcado pelo DVR." Classes="label" TextWrapping="Wrap" />
+                          </StackPanel>
+                          <ToggleSwitch Content="Procurar movimento no vídeo quando o DVR não informar (pesa em PC antigo)" IsChecked="{Binding CompactAnalyze, Mode=TwoWay}" AutomationProperties.Name="Procurar movimento no vídeo quando o DVR não informar" />
+                        </StackPanel>
+                      </Expander>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </ScrollViewer>
+              <Grid Grid.Row="2" ColumnDefinitions="Auto,*" Margin="{StaticResource MarginT4}">
+                <Button Classes="action accent animated" Content="Salvar" Command="{Binding LocalRecording.SaveCommand}" MinWidth="96" Height="{StaticResource ControlHeightLg}" />
+                <TextBlock Grid.Column="1" Text="{Binding LocalRecording.Notice}" Classes="label" TextWrapping="Wrap" VerticalAlignment="Center" Margin="{StaticResource MarginL3}" />
+              </Grid>
+            </Grid>
+
+            <Grid Classes="page" VerticalAlignment="Top" RowDefinitions="Auto,*,Auto" IsVisible="{Binding IsOptionsPage}">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="{StaticResource DvrPageMaxWidth}" /></Grid.ColumnDefinitions>
+              <StackPanel Grid.Row="0" Spacing="{StaticResource Space1}">
+                <TextBlock Classes="pageTitle" Text="Ajustes" />
+                <TextBlock Classes="label" Text="Nada muda até você clicar em Salvar ajustes" />
+              </StackPanel>
+              <ScrollViewer Grid.Row="1" Margin="{StaticResource MarginT4NegR16}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Border Classes="card box animated" VerticalAlignment="Top" Margin="{StaticResource MarginR4}">
+                  <StackPanel Spacing="{StaticResource Space4}">
+                    <Expander Header="Inicialização" IsExpanded="True">
+                      <StackPanel Spacing="{StaticResource Space3}">
+                        <ToggleSwitch Content="Abrir com as mesmas câmeras da última vez" IsChecked="{Binding OptionRestore, Mode=TwoWay}" />
+                        <StackPanel IsVisible="{Binding StartupSupported}" Spacing="{StaticResource Space2}">
+                          <ToggleSwitch Content="{Binding StartupTitle}" IsChecked="{Binding OptionStartup, Mode=TwoWay}" />
+                          <TextBlock Text="{Binding StartupDescription}" Classes="hint" />
+                        </StackPanel>
                       </StackPanel>
                     </Expander>
+                    <Expander Header="Aparência" IsExpanded="True">
+                      <StackPanel Spacing="{StaticResource Space3}">
+                        <Grid ColumnDefinitions="Auto,*" Margin="{StaticResource HintIndent}">
+                          <TextBlock Text="Tema" Classes="label" VerticalAlignment="Center" Margin="{StaticResource MarginR3}" />
+                          <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding ThemeOptions}" SelectedIndex="{Binding OptionThemeIndex, Mode=TwoWay}" Width="160" HorizontalAlignment="Left" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Tema" ToolTip.Tip="Tema da interface: Sistema, Claro, Escuro ou Sparxie" />
+                        </Grid>
+                        <TextBlock Text="Sistema acompanha o tema do computador." Classes="hint" />
+                        <ToggleSwitch Content="Mostrar o nome da câmera nos vídeos" IsChecked="{Binding OptionShowCameraName, Mode=TwoWay}" AutomationProperties.Name="Mostrar o nome da câmera nos vídeos" ToolTip.Tip="Exibe o nome da câmera no canto superior esquerdo de cada vídeo" />
+                        <TextBlock Text="Mostra o nome no canto de cada vídeo." Classes="hint" />
+                      </StackPanel>
+                    </Expander>
+                    <Expander Header="Vídeo" IsExpanded="True">
+                      <StackPanel Spacing="{StaticResource Space3}">
+                        <ToggleSwitch Content="Não deixar o computador dormir com câmeras abertas" IsChecked="{Binding OptionPreventSleep, Mode=TwoWay}" AutomationProperties.Name="Impedir que o PC durma durante o vídeo ao vivo" ToolTip.Tip="Mantém o sistema ativo enquanto houver câmera aberta, mesmo reconectando; no modo TV a tela também permanece acesa" />
+                        <TextBlock Text="Vale também enquanto grava. Em tela cheia, o monitor também fica aceso." Classes="hint" />
+                      </StackPanel>
+                    </Expander>
+                    <Expander Header="Teclado" IsExpanded="True">
+                      <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space3}">
+                        <Button Classes="action animated" Content="Ver atalhos do teclado" Command="{Binding OpenShortcutsCommand}" Height="{StaticResource ControlHeightLg}" />
+                        <TextBlock Text="Ou aperte F1 em qualquer tela." Classes="label" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Expander>
+                    <Expander Header="Atualizações" IsExpanded="True">
+                      <StackPanel Spacing="{StaticResource Space3}">
+                        <Grid ColumnDefinitions="Auto,340" Margin="{StaticResource HintIndent}">
+                          <TextBlock Text="Versão nova" Classes="label" VerticalAlignment="Center" Margin="{StaticResource MarginR3}" />
+                          <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding UpdateOptions}" SelectedIndex="{Binding OptionUpdatesIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="O que fazer com uma versão nova" />
+                        </Grid>
+                        <TextBlock Text="{Binding UpdateText}" Classes="hint" AutomationProperties.LiveSetting="Polite" />
+                        <Button Classes="action animated" Content="{Binding UpdateActionText}" Command="{Binding UpdateActionCommand}" IsEnabled="{Binding CanUpdateAction}" HorizontalAlignment="Left" Margin="{StaticResource HintIndent}" Height="{StaticResource ControlHeightLg}" />
+                        <TextBlock Text="{Binding VersionNote}" Classes="label" TextWrapping="Wrap" IsVisible="{Binding VersionNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      </StackPanel>
+                    </Expander>
+                    <Expander Header="Avançado (T.I.)" IsExpanded="False">
+                      <StackPanel Spacing="{StaticResource Space4}">
+                        <StackPanel Spacing="{StaticResource Space1}">
+                          <ToggleSwitch Content="Ativar aceleração por GPU" IsChecked="{Binding OptionGpu, Mode=TwoWay}" />
+                          <TextBlock Text="{Binding GpuDescription}" Classes="hint" />
+                          <TextBlock Text="{Binding GpuStatus}" Classes="hint" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding RendererStatus}" Classes="hint" />
+                          <TextBlock Text="Qualidade padrão: SD (substream), HD (até 720p), HD+ (até 1080p) ou Auto (HD+ para 1 câmera, HD até 4, SD acima). O seletor da tela Ao vivo aplica na hora." Classes="hint" />
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource Space2}">
+                          <Grid ColumnDefinitions="Auto,340" Margin="{StaticResource HintIndent}">
+                            <TextBlock Text="Modo leve" Classes="label" VerticalAlignment="Center" Margin="{StaticResource MarginR3}" />
+                            <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding LiteModeOptions}" SelectedIndex="{Binding OptionLiteModeIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Modo leve" />
+                          </Grid>
+                          <TextBlock Text="Nas câmeras pequenas, reduz para 12 quadros por segundo e diminui a imagem; se ainda pesar, 6 quadros e vídeo secundário. A câmera ampliada e a gravação não mudam." Classes="hint" />
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource Space1}">
+                          <ToggleSwitch Content="Reabrir automaticamente se fechar com erro" IsChecked="{Binding OptionAutoReopen, Mode=TwoWay}" AutomationProperties.Name="Reabrir automaticamente se fechar com erro" ToolTip.Tip="Se o aplicativo fechar com erro, um supervisor leve o reabre após 5 segundos, até 5 vezes em 10 minutos" />
+                          <TextBlock Text="Um supervisor leve reabre o app após 5 segundos em caso de saída com erro, até 5 vezes em 10 minutos. Vale na próxima abertura." Classes="hint" />
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource Space2}">
+                          <Button Classes="action animated" Content="Abrir pasta de registros" Command="{Binding OpenLogsFolderCommand}" HorizontalAlignment="Left" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Abre a pasta logs ao lado do banco em uso" AutomationProperties.Name="Abrir pasta de registros" />
+                          <TextBlock Text="Os registros ficam na subpasta logs ao lado do banco em uso, em um arquivo por dia, sem senhas ou usuários." Classes="label" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding CredentialNote}" Classes="label" TextWrapping="Wrap" />
+                        <Border Background="{DynamicResource DvrPaneBrush}" CornerRadius="{StaticResource CornerRadiusMd}" Padding="{StaticResource PaddingH3V2}">
+                          <TextBlock Classes="label" Text="Interface com FluentAvaloniaUI 3.1 · Avalonia 12 · .NET 10" />
+                        </Border>
+                      </StackPanel>
+                    </Expander>
+                    <TextBlock Text="Sobre" Classes="sectionTitle" />
+                    <StackPanel Spacing="{StaticResource Space1}">
+                      <TextBlock Text="DvrNext" FontWeight="SemiBold" FontSize="{StaticResource FontSizeLg}" />
+                      <TextBlock Text="{Binding AppVersion}" Classes="label" />
+                      <TextBlock Text="Feito por SD Fortuna de SD Soares, Setor de Tecnologia da Informação." TextWrapping="Wrap" />
+                    </StackPanel>
                   </StackPanel>
                 </Border>
-              </StackPanel>
-            </ScrollViewer>
-            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" Margin="0,16,0,0">
-              <Button Classes="action accent" Content="Salvar" Command="{Binding LocalRecording.SaveCommand}" MinWidth="96" />
-              <TextBlock Grid.Column="1" Text="{Binding LocalRecording.Notice}" Classes="label" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0,0,0" />
+              </ScrollViewer>
+              <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*" Margin="{StaticResource MarginT4}">
+                <Button Classes="action accent animated" Content="Salvar ajustes" Command="{Binding SaveOptionsCommand}" IsEnabled="{Binding !Busy}" Height="{StaticResource ControlHeightLg}" />
+                <Button Grid.Column="1" Classes="action animated" Content="Desfazer" Command="{Binding ResetOptionsCommand}" IsVisible="{Binding HasUnsavedOptions}" Margin="{StaticResource MarginL2}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Voltar aos ajustes salvos" />
+                <TextBlock Grid.Column="2" Text="{Binding OptionsNotice}" Classes="label" TextWrapping="Wrap" VerticalAlignment="Center" Margin="{StaticResource MarginL3}" />
+              </Grid>
             </Grid>
           </Grid>
-          <Grid Classes="page" VerticalAlignment="Top" RowDefinitions="Auto,*,Auto" IsVisible="{Binding IsOptionsPage}">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="{StaticResource DvrPageMaxWidth}" /></Grid.ColumnDefinitions>
-            <StackPanel Grid.Row="0" Spacing="4">
-              <TextBlock Classes="pageTitle" Text="Ajustes" />
-              <TextBlock Classes="label" Text="Nada muda até você clicar em Salvar ajustes" />
-            </StackPanel>
-            <ScrollViewer Grid.Row="1" Margin="0,16,-16,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <Border Classes="card box" VerticalAlignment="Top" Margin="0,0,16,0">
-              <StackPanel Spacing="16">
-                <TextBlock Text="Inicialização" Classes="sectionTitle" />
-                <CheckBox Content="Abrir com as mesmas câmeras da última vez" IsChecked="{Binding OptionRestore, Mode=TwoWay}" />
-                <StackPanel IsVisible="{Binding StartupSupported}">
-                  <CheckBox Content="{Binding StartupTitle}" IsChecked="{Binding OptionStartup, Mode=TwoWay}" />
-                  <TextBlock Text="{Binding StartupDescription}" Classes="hint" />
-                </StackPanel>
-                <Rectangle Classes="divider" />
-                <TextBlock Text="Aparência" Classes="sectionTitle" />
-                <StackPanel Spacing="8">
-                  <Grid ColumnDefinitions="Auto,*" Margin="{StaticResource DvrHintIndent}">
-                    <TextBlock Text="Tema" Classes="label" VerticalAlignment="Center" Margin="0,0,12,0" />
-                    <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding ThemeOptions}" SelectedIndex="{Binding OptionThemeIndex, Mode=TwoWay}" Width="160" HorizontalAlignment="Left" AutomationProperties.Name="Tema" ToolTip.Tip="Tema da interface: Sistema, Claro, Escuro ou Sparxie" />
-                  </Grid>
-                  <TextBlock Text="Sistema acompanha o tema do computador." Classes="hint" />
-                </StackPanel>
-                <StackPanel>
-                  <CheckBox Content="Mostrar o nome da câmera nos vídeos" IsChecked="{Binding OptionShowCameraName, Mode=TwoWay}" AutomationProperties.Name="Mostrar o nome da câmera nos vídeos" ToolTip.Tip="Exibe o nome da câmera no canto superior esquerdo de cada vídeo" />
-                  <TextBlock Text="Mostra o nome no canto de cada vídeo." Classes="hint" />
-                </StackPanel>
-                <Rectangle Classes="divider" />
-                <TextBlock Text="Vídeo" Classes="sectionTitle" />
-                <StackPanel>
-                  <CheckBox Content="Não deixar o computador dormir com câmeras abertas" IsChecked="{Binding OptionPreventSleep, Mode=TwoWay}" AutomationProperties.Name="Impedir que o PC durma durante o vídeo ao vivo" ToolTip.Tip="Mantém o sistema ativo enquanto houver câmera aberta, mesmo reconectando; no modo TV a tela também permanece acesa" />
-                  <TextBlock Text="Vale também enquanto grava. Em tela cheia, o monitor também fica aceso." Classes="hint" />
-                </StackPanel>
-                <Rectangle Classes="divider" />
-                <TextBlock Text="Teclado" Classes="sectionTitle" />
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                  <Button Classes="action" Content="Ver atalhos do teclado" Command="{Binding OpenShortcutsCommand}" />
-                  <TextBlock Text="Ou aperte F1 em qualquer tela." Classes="label" VerticalAlignment="Center" />
-                </StackPanel>
-                <Rectangle Classes="divider" />
-                <TextBlock Text="Atualizações" Classes="sectionTitle" />
-                <StackPanel Spacing="8">
-                  <Grid ColumnDefinitions="Auto,340" Margin="{StaticResource DvrHintIndent}">
-                    <TextBlock Text="Versão nova" Classes="label" VerticalAlignment="Center" Margin="0,0,12,0" />
-                    <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding UpdateOptions}" SelectedIndex="{Binding OptionUpdatesIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="O que fazer com uma versão nova" />
-                  </Grid>
-                  <TextBlock Text="{Binding UpdateText}" Classes="hint" AutomationProperties.LiveSetting="Polite" />
-                  <Button Classes="action" Content="{Binding UpdateActionText}" Command="{Binding UpdateActionCommand}" IsEnabled="{Binding CanUpdateAction}" HorizontalAlignment="Left" Margin="{StaticResource DvrHintIndent}" />
-                </StackPanel>
-                <TextBlock Text="{Binding VersionNote}" Classes="label" TextWrapping="Wrap" IsVisible="{Binding VersionNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                <Expander Header="Avançado (T.I.)" HorizontalAlignment="Stretch">
-                  <StackPanel Spacing="16">
-                    <StackPanel>
-                      <CheckBox Content="Ativar aceleração por GPU" IsChecked="{Binding OptionGpu, Mode=TwoWay}" />
-                      <TextBlock Text="{Binding GpuDescription}" Classes="hint" />
-                      <TextBlock Text="{Binding GpuStatus}" Classes="hint" FontWeight="SemiBold" />
-                      <TextBlock Text="{Binding RendererStatus}" Classes="hint" />
-                      <TextBlock Text="Qualidade padrão: SD (substream), HD (até 720p), HD+ (até 1080p) ou Auto (HD+ para 1 câmera, HD até 4, SD acima). O seletor da tela Ao vivo aplica na hora." Classes="hint" />
-                    </StackPanel>
-                    <StackPanel Spacing="8">
-                      <Grid ColumnDefinitions="Auto,340" Margin="{StaticResource DvrHintIndent}">
-                        <TextBlock Text="Modo leve" Classes="label" VerticalAlignment="Center" Margin="0,0,12,0" />
-                        <ComboBox Grid.Column="1" Classes="combo" ItemsSource="{Binding LiteModeOptions}" SelectedIndex="{Binding OptionLiteModeIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="Modo leve" />
-                      </Grid>
-                      <TextBlock Text="Nas câmeras pequenas, reduz para 12 quadros por segundo e diminui a imagem; se ainda pesar, 6 quadros e vídeo secundário. A câmera ampliada e a gravação não mudam." Classes="hint" />
-                    </StackPanel>
-                    <StackPanel>
-                      <CheckBox Content="Reabrir automaticamente se fechar com erro" IsChecked="{Binding OptionAutoReopen, Mode=TwoWay}" AutomationProperties.Name="Reabrir automaticamente se fechar com erro" ToolTip.Tip="Se o aplicativo fechar com erro, um supervisor leve o reabre após 5 segundos, até 5 vezes em 10 minutos" />
-                      <TextBlock Text="Um supervisor leve reabre o app após 5 segundos em caso de saída com erro, até 5 vezes em 10 minutos. Vale na próxima abertura." Classes="hint" />
-                    </StackPanel>
-                    <StackPanel Spacing="8">
-                      <Button Classes="action" Content="Abrir pasta de registros" Command="{Binding OpenLogsFolderCommand}" HorizontalAlignment="Left" ToolTip.Tip="Abre a pasta logs ao lado do banco em uso" AutomationProperties.Name="Abrir pasta de registros" />
-                      <TextBlock Text="Os registros ficam na subpasta logs ao lado do banco em uso, em um arquivo por dia, sem senhas ou usuários." Classes="label" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <TextBlock Text="{Binding CredentialNote}" Classes="label" TextWrapping="Wrap" />
-                    <Border Background="{DynamicResource DvrPaneBrush}" CornerRadius="6" Padding="12,8">
-                      <TextBlock Classes="label" Text="Interface com FluentAvaloniaUI 3.1 · Avalonia 12 · .NET 10" />
-                    </Border>
-                  </StackPanel>
-                </Expander>
-                <Rectangle Classes="divider" />
-                <TextBlock Text="Sobre" Classes="sectionTitle" />
-                <StackPanel Spacing="4">
-                  <TextBlock Text="DvrNext" FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding AppVersion}" Classes="label" />
-                  <TextBlock Text="Feito por SD Fortuna de SD Soares, Setor de Tecnologia da Informação." TextWrapping="Wrap" />
-                </StackPanel>
-              </StackPanel>
-            </Border>
-            </ScrollViewer>
-            <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*" Margin="0,16,0,0">
-              <Button Classes="action accent" Content="Salvar ajustes" Command="{Binding SaveOptionsCommand}" IsEnabled="{Binding !Busy}" />
-              <Button Grid.Column="1" Classes="action" Content="Desfazer" Command="{Binding ResetOptionsCommand}" IsVisible="{Binding HasUnsavedOptions}" Margin="8,0,0,0" ToolTip.Tip="Voltar aos ajustes salvos" />
-              <TextBlock Grid.Column="2" Text="{Binding OptionsNotice}" Classes="label" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0,0,0" />
-            </Grid>
-          </Grid>
-        </Grid>
         </Border>
+
         <!-- ===================== BARRA TÉCNICA (T.I.) ===================== -->
-        <Border Grid.Row="1" Grid.ColumnSpan="3" Classes="statusBar" IsVisible="{Binding ShowStatusBar}" AutomationProperties.Name="Status da transmissão">
-          <StackPanel Spacing="4">
+        <Border Grid.Row="1" Grid.ColumnSpan="3" Classes="statusBar animated" IsVisible="{Binding ShowStatusBar}" AutomationProperties.Name="Status da transmissão">
+          <StackPanel Spacing="{StaticResource Space1}">
             <Grid x:Name="StatusRow" ColumnDefinitions="Auto,*">
-              <Border Classes="statusPill" Classes.live="{Binding IsSelectedStreamLive}" Margin="0,0,16,0">
-                <TextBlock Text="{Binding SelectedStreamState}" FontSize="12" FontWeight="SemiBold" />
+              <Border Classes="statusPill" Classes.live="{Binding IsSelectedStreamLive}" Margin="{StaticResource MarginR4}">
+                <TextBlock Text="{Binding SelectedStreamState}" FontSize="{StaticResource FontSizeSm}" FontWeight="SemiBold" />
               </Border>
               <ItemsControl Grid.Column="1" VerticalAlignment="Center" ItemsSource="{Binding StatusFields}">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel Orientation="Horizontal" ItemSpacing="16" LineSpacing="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel Orientation="Horizontal" ItemSpacing="{StaticResource Space4}" LineSpacing="{StaticResource Space1}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:StatusField">
                     <StackPanel MinWidth="44">
@@ -614,145 +802,152 @@
             <Rectangle Classes="divider" />
             <Grid ColumnDefinitions="Auto,*,Auto">
               <TextBlock Text="{Binding LiveSummary}" Classes="meterValue" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="1" Text="{Binding SystemSummary}" Classes="technical" VerticalAlignment="Center" Margin="16,0,12,0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SystemSummary}" />
-              <Button Grid.Column="2" Classes="action" Height="28" MinHeight="28" Padding="8,0" Command="{Binding ShowRecordingCommand}" IsVisible="{Binding LocalRecording.IsActive}" ToolTip.Tip="{Binding LocalRecording.Summary}" AutomationProperties.Name="Estado da gravação no PC">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <controls:StatusMark Kind="Ok" IsVisible="{Binding !LocalRecording.HasProblem}" />
-                  <controls:StatusMark Kind="Error" IsVisible="{Binding LocalRecording.HasProblem}" />
-                  <TextBlock Text="{Binding LocalRecording.ShortSummary}" FontSize="12" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="{Binding SystemSummary}" Classes="technical" VerticalAlignment="Center" Margin="{StaticResource MarginL4R3}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SystemSummary}" />
+              <Button Grid.Column="2" Classes="action animated" Height="{StaticResource ControlHeightSm}" MinHeight="{StaticResource ControlHeightSm}" Padding="{StaticResource PaddingH2}" Command="{Binding ShowRecordingCommand}" IsVisible="{Binding LocalRecording.IsActive}" ToolTip.Tip="{Binding LocalRecording.Summary}" AutomationProperties.Name="Estado da gravação no PC">
+                <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                  <controls:StatusMark Kind="Ok" IsVisible="{Binding !LocalRecording.HasProblem}" Width="14" Height="14" />
+                  <controls:StatusMark Kind="Error" IsVisible="{Binding LocalRecording.HasProblem}" Width="14" Height="14" />
+                  <TextBlock Text="{Binding LocalRecording.ShortSummary}" FontSize="{StaticResource FontSizeSm}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
             </Grid>
           </StackPanel>
         </Border>
       </Grid>
+  </fa:FANavigationView>
+
+  <!-- Toast de foto -->
+  <Border x:Name="PhotoToast" Classes="photoToast" Classes.error="{Binding IsPhotoMessageError}" IsVisible="{Binding IsPhotoMessageVisible}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="{StaticResource MarginAll6}" MaxWidth="760" Padding="{StaticResource PaddingH4V2}" CornerRadius="{StaticResource CornerRadiusMd}" BoxShadow="{StaticResource ShadowLg}" IsHitTestVisible="{Binding ToastActionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" AutomationProperties.Name="{Binding PhotoMessage}" AutomationProperties.LiveSetting="Assertive" ToolTip.Tip="{Binding PhotoMessage}">
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock Text="{Binding PhotoMessage}" FontSize="{StaticResource FontSizeMd}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+      <Button Grid.Column="1" Classes="action accent animated" Margin="{StaticResource MarginL4}" Content="{Binding ToastActionText}" Command="{Binding RunToastActionCommand}" IsVisible="{Binding ToastActionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Height="{StaticResource ControlHeightLg}" />
     </Grid>
-    <Border x:Name="PhotoToast" Classes="photoToast" Classes.error="{Binding IsPhotoMessageError}" IsVisible="{Binding IsPhotoMessageVisible}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" MaxWidth="760" Padding="16,8" CornerRadius="6" BoxShadow="0 4 14 0 #55000000" IsHitTestVisible="{Binding ToastActionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" AutomationProperties.Name="{Binding PhotoMessage}" AutomationProperties.LiveSetting="Assertive" ToolTip.Tip="{Binding PhotoMessage}">
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Text="{Binding PhotoMessage}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-        <Button Grid.Column="1" Classes="action accent" Margin="16,0,0,0" Content="{Binding ToastActionText}" Command="{Binding RunToastActionCommand}" IsVisible="{Binding ToastActionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      </Grid>
+  </Border>
+
+  <!-- Dica TV -->
+  <Border x:Name="TvHint" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="{StaticResource MarginAll6}" Padding="{StaticResource PaddingH3V2}" CornerRadius="{StaticResource CornerRadiusMd}" Background="#B0000000" IsHitTestVisible="False">
+    <TextBlock Text="Tela cheia · aperte Esc para sair" Foreground="White" FontSize="{StaticResource FontSizeMd}" />
+  </Border>
+
+  <!-- Seletor de layouts -->
+  <Grid x:Name="LayoutChooser" IsVisible="{Binding IsLayoutChooserOpen}">
+    <Border Background="{DynamicResource DvrBackdropBrush}" PointerPressed="OnLayoutBackdropPressed" />
+    <Border x:Name="LayoutChooserDialog" Classes="dialog" Width="622" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="{StaticResource DvrBelowToolbarCenter}">
+      <StackPanel Spacing="{StaticResource Space4}">
+        <TextBlock Text="Como dividir a tela" FontSize="{StaticResource FontSizeXl}" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
+        <ItemsControl ItemsSource="{Binding LayoutPresets}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" ItemSpacing="{StaticResource Space2}" LineSpacing="{StaticResource Space2}" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:LayoutPresetViewModel">
+              <Button Classes="layoutOption animated" Classes.selected="{Binding IsSelected}" Command="{Binding SelectCommand}" ToolTip.Tip="{Binding Label}">
+                <StackPanel Spacing="{StaticResource Space1}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <controls:LayoutPreviewControl Cells="{Binding Cells}" Width="36" Height="28" />
+                  <TextBlock Text="{Binding CountText}" FontSize="{StaticResource FontSizeSm}" Foreground="{DynamicResource DvrTextBrush}" HorizontalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Rectangle Classes="divider" />
+        <Grid ColumnDefinitions="Auto,Auto,Auto">
+          <Button Classes="layoutOption animated" Classes.selected="{Binding IsCustomLayout}" Command="{Binding ChooseCustomLayoutCommand}" ToolTip.Tip="Grade personalizada (colunas × linhas)" AutomationProperties.Name="Layout personalizado">
+            <StackPanel Spacing="{StaticResource Space1}" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <controls:LayoutPreviewControl Cells="{Binding CustomLayoutCells}" Width="36" Height="28" />
+              <TextBlock Text="Livre" FontSize="{StaticResource FontSizeSm}" Foreground="{DynamicResource DvrTextBrush}" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource Space2}" VerticalAlignment="Center" Margin="{StaticResource MarginL4}">
+            <TextBlock Text="Colunas" Classes="label" VerticalAlignment="Center" />
+            <Button Classes="action animated" Content="−" Command="{Binding DecreaseColumnsCommand}" IsEnabled="{Binding CanDecreaseColumns}" Width="28" MinWidth="28" Padding="{StaticResource PaddingNone}" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Menos colunas" />
+            <TextBlock Text="{Binding CustomColumns}" VerticalAlignment="Center" MinWidth="14" TextAlignment="Center" />
+            <Button Classes="action animated" Content="+" Command="{Binding IncreaseColumnsCommand}" IsEnabled="{Binding CanIncreaseColumns}" Width="28" MinWidth="28" Padding="{StaticResource PaddingNone}" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Mais colunas" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource Space2}" VerticalAlignment="Center" Margin="{StaticResource MarginL6}">
+            <TextBlock Text="Linhas" Classes="label" VerticalAlignment="Center" />
+            <Button Classes="action animated" Content="−" Command="{Binding DecreaseRowsCommand}" IsEnabled="{Binding CanDecreaseRows}" Width="28" MinWidth="28" Padding="{StaticResource PaddingNone}" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Menos linhas" />
+            <TextBlock Text="{Binding CustomRows}" VerticalAlignment="Center" MinWidth="14" TextAlignment="Center" />
+            <Button Classes="action animated" Content="+" Command="{Binding IncreaseRowsCommand}" IsEnabled="{Binding CanIncreaseRows}" Width="28" MinWidth="28" Padding="{StaticResource PaddingNone}" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Mais linhas" />
+          </StackPanel>
+        </Grid>
+      </StackPanel>
     </Border>
-    <Border x:Name="TvHint" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="24" Padding="12,8" CornerRadius="6" Background="#B0000000" IsHitTestVisible="False">
-      <TextBlock Text="Tela cheia · aperte Esc para sair" Foreground="White" FontSize="13" />
-    </Border>
-    <!-- Seletor de layouts -->
-    <Grid x:Name="LayoutChooser" IsVisible="{Binding IsLayoutChooserOpen}">
-      <Border Background="{DynamicResource DvrBackdropBrush}" PointerPressed="OnLayoutBackdropPressed" />
-      <Border x:Name="LayoutChooserDialog" Classes="dialog" Width="622" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="{StaticResource DvrBelowToolbarCenter}">
-        <StackPanel Spacing="16">
-          <TextBlock Text="Como dividir a tela" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
-          <ItemsControl ItemsSource="{Binding LayoutPresets}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
+  </Grid>
+
+  <!-- Telas salvas e rodízio -->
+  <Grid x:Name="ViewsPanel" IsVisible="{Binding IsViewsOpen}">
+    <Border Background="{DynamicResource DvrBackdropBrush}" PointerPressed="OnViewsBackdropPressed" />
+    <Border x:Name="ViewsDialog" Classes="dialog" Width="440" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="{StaticResource DvrBelowToolbarRight}">
+      <StackPanel Spacing="{StaticResource Space3}">
+        <Grid ColumnDefinitions="*,Auto" Margin="{StaticResource MarginToastNeg}">
+          <TextBlock Text="Minhas telas" FontSize="{StaticResource FontSizeXl}" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="panelToggle animated" Command="{Binding CloseViewsCommand}" AutomationProperties.Name="Fechar"><controls:FluentIcon Line="{StaticResource IconClose}" Size="20" /></Button>
+        </Grid>
+        <TextBlock Text="Monte a tela com as câmeras que quiser, dê um nome e abra de novo com um clique." Classes="label" TextWrapping="Wrap" IsVisible="{Binding HasNoSavedViews}" />
+        <ScrollViewer MaxHeight="212" Margin="{StaticResource MarginNegR16}" IsVisible="{Binding !HasNoSavedViews}">
+          <ItemsControl Margin="{StaticResource MarginR4}" ItemsSource="{Binding SavedViews}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Space2}" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:LayoutPresetViewModel">
-                <Button Classes="layoutOption" Classes.selected="{Binding IsSelected}" Command="{Binding SelectCommand}" ToolTip.Tip="{Binding Label}">
-                  <StackPanel Spacing="4" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <controls:LayoutPreviewControl Cells="{Binding Cells}" Width="36" Height="28" />
-                    <TextBlock Text="{Binding CountText}" FontSize="12" Foreground="{DynamicResource DvrTextBrush}" HorizontalAlignment="Center" />
-                  </StackPanel>
-                </Button>
+              <DataTemplate x:DataType="vm:SavedViewItem">
+                <Grid ColumnDefinitions="*,Auto">
+                  <Button Classes="action animated" Command="{Binding OpenCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="{StaticResource PaddingH3}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Abrir esta tela" AutomationProperties.Name="{Binding Name}">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding Detail}" Classes="label" VerticalAlignment="Center" Margin="{StaticResource MarginL3}" />
+                    </Grid>
+                  </Button>
+                  <Button Grid.Column="1" Classes="action animated" Command="{Binding DeleteCommand}" MinWidth="0" Margin="{StaticResource MarginL2}" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Excluir esta tela" AutomationProperties.Name="Excluir esta tela">
+                    <Panel>
+                      <controls:FluentIcon Line="{StaticResource IconClose}" Size="18" IsVisible="{Binding !AskDelete}" />
+                      <TextBlock Text="Excluir?" IsVisible="{Binding AskDelete}" VerticalAlignment="Center" />
+                    </Panel>
+                  </Button>
+                </Grid>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <Rectangle Classes="divider" />
-          <Grid ColumnDefinitions="Auto,Auto,Auto">
-            <Button Classes="layoutOption" Classes.selected="{Binding IsCustomLayout}" Command="{Binding ChooseCustomLayoutCommand}" ToolTip.Tip="Grade personalizada (colunas × linhas)" AutomationProperties.Name="Layout personalizado">
-              <StackPanel Spacing="4" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <controls:LayoutPreviewControl Cells="{Binding CustomLayoutCells}" Width="36" Height="28" />
-                <TextBlock Text="Livre" FontSize="12" Foreground="{DynamicResource DvrTextBrush}" HorizontalAlignment="Center" />
-              </StackPanel>
-            </Button>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
-              <TextBlock Text="Colunas" Classes="label" VerticalAlignment="Center" />
-              <Button Classes="action" Content="−" Command="{Binding DecreaseColumnsCommand}" IsEnabled="{Binding CanDecreaseColumns}" Width="28" MinWidth="28" Padding="0" AutomationProperties.Name="Menos colunas" />
-              <TextBlock Text="{Binding CustomColumns}" VerticalAlignment="Center" MinWidth="14" TextAlignment="Center" />
-              <Button Classes="action" Content="+" Command="{Binding IncreaseColumnsCommand}" IsEnabled="{Binding CanIncreaseColumns}" Width="28" MinWidth="28" Padding="0" AutomationProperties.Name="Mais colunas" />
-            </StackPanel>
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="24,0,0,0">
-              <TextBlock Text="Linhas" Classes="label" VerticalAlignment="Center" />
-              <Button Classes="action" Content="−" Command="{Binding DecreaseRowsCommand}" IsEnabled="{Binding CanDecreaseRows}" Width="28" MinWidth="28" Padding="0" AutomationProperties.Name="Menos linhas" />
-              <TextBlock Text="{Binding CustomRows}" VerticalAlignment="Center" MinWidth="14" TextAlignment="Center" />
-              <Button Classes="action" Content="+" Command="{Binding IncreaseRowsCommand}" IsEnabled="{Binding CanIncreaseRows}" Width="28" MinWidth="28" Padding="0" AutomationProperties.Name="Mais linhas" />
-            </StackPanel>
-          </Grid>
+        </ScrollViewer>
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBox Classes="field" Text="{Binding NewViewName, Mode=TwoWay}" MaxLength="40" PlaceholderText="Nome, por exemplo: Entrada" AutomationProperties.Name="Nome da tela" Height="{StaticResource ControlHeightLg}">
+            <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding SaveCurrentViewCommand}" /></TextBox.KeyBindings>
+          </TextBox>
+          <Button Grid.Column="1" Classes="action animated" Content="Salvar esta tela" Command="{Binding SaveCurrentViewCommand}" Margin="{StaticResource MarginL2}" Height="{StaticResource ControlHeightLg}" />
+        </Grid>
+        <Rectangle Classes="divider" />
+        <TextBlock Text="Rodízio" FontSize="{StaticResource FontSizeXl}" FontWeight="SemiBold" />
+        <TextBlock Text="Troca as câmeras sozinho. Bom para TV ou portaria. Espera enquanto uma câmera estiver ampliada ou com zoom." Classes="label" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,8,*">
+          <ComboBox Classes="combo" ItemsSource="{Binding RotationSources}" SelectedIndex="{Binding RotationSourceIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="O que mostrar no rodízio" />
+          <ComboBox Grid.Column="2" Classes="combo" ItemsSource="{Binding RotationIntervals}" SelectedIndex="{Binding RotationIntervalIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" Height="{StaticResource ControlHeightLg}" ToolTip.Tip="Tempo de cada tela" AutomationProperties.Name="Tempo de cada tela" />
+        </Grid>
+        <Button Classes="action accent animated" Content="{Binding RotationButtonText}" Command="{Binding ToggleRotationCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="{StaticResource ControlHeightLg}" />
+        <TextBlock Text="{Binding ViewsMessage}" TextWrapping="Wrap" IsVisible="{Binding HasViewsMessage}" />
+      </StackPanel>
+    </Border>
+  </Grid>
+
+  <!-- Diálogos -->
+  <views:ExportDialog x:Name="ExportVideoDialog" DataContext="{Binding Playback.Export}" />
+  <views:DeviceDialog x:Name="DeviceFormDialog" DataContext="{Binding DeviceDialog}" />
+  <views:ImportDialog x:Name="ImportZipDialog" DataContext="{Binding ImportDialog}" />
+  <views:ExportDevicesDialog x:Name="TransferDialog" DataContext="{Binding ExportDevices}" />
+  <views:ShortcutsDialog x:Name="KeysDialog" />
+  <views:RecoveryDialog x:Name="RestoreDialog" />
+  <Grid x:Name="DeleteDialog" IsVisible="{Binding DeleteDialogOpen}" Background="{DynamicResource DvrBackdropBrush}">
+    <Border x:Name="DeleteDialogBox" Classes="dialog" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel Spacing="{StaticResource Space4}">
+        <TextBlock Text="Excluir equipamento" FontSize="{StaticResource FontSize2xl}" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
+        <Rectangle Classes="divider" />
+        <TextBlock Text="{Binding DeleteConfirmationText}" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{StaticResource Space2}">
+          <Button Classes="action animated" Content="Cancelar" Command="{Binding CancelDeleteCommand}" Height="{StaticResource ControlHeightLg}" />
+          <Button Classes="action danger animated" Content="Excluir" Command="{Binding ConfirmDeleteCommand}" MinWidth="86" Height="{StaticResource ControlHeightLg}" />
         </StackPanel>
-      </Border>
-    </Grid>
-    <!-- Telas salvas e rodízio -->
-    <Grid x:Name="ViewsPanel" IsVisible="{Binding IsViewsOpen}">
-      <Border Background="{DynamicResource DvrBackdropBrush}" PointerPressed="OnViewsBackdropPressed" />
-      <Border Classes="dialog" Width="440" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="{StaticResource DvrBelowToolbarRight}">
-        <StackPanel Spacing="12">
-          <Grid ColumnDefinitions="*,Auto" Margin="0,-8,-8,-8">
-            <TextBlock Text="Minhas telas" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="panelToggle" Command="{Binding CloseViewsCommand}" AutomationProperties.Name="Fechar"><controls:FluentIcon Line="{StaticResource IconClose}" /></Button>
-          </Grid>
-          <TextBlock Text="Monte a tela com as câmeras que quiser, dê um nome e abra de novo com um clique." Classes="label" TextWrapping="Wrap" IsVisible="{Binding HasNoSavedViews}" />
-          <ScrollViewer MaxHeight="212" Margin="0,0,-16,0" IsVisible="{Binding !HasNoSavedViews}">
-            <ItemsControl Margin="0,0,16,0" ItemsSource="{Binding SavedViews}">
-              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:SavedViewItem">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <Button Classes="action" Command="{Binding OpenCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,0" ToolTip.Tip="Abrir esta tela" AutomationProperties.Name="{Binding Name}">
-                      <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1" Text="{Binding Detail}" Classes="label" VerticalAlignment="Center" Margin="12,0,0,0" />
-                      </Grid>
-                    </Button>
-                    <Button Grid.Column="1" Classes="action" Command="{Binding DeleteCommand}" MinWidth="0" Margin="8,0,0,0" ToolTip.Tip="Excluir esta tela" AutomationProperties.Name="Excluir esta tela">
-                      <Panel>
-                        <controls:FluentIcon Line="{StaticResource IconClose}" IsVisible="{Binding !AskDelete}" />
-                        <TextBlock Text="Excluir?" IsVisible="{Binding AskDelete}" VerticalAlignment="Center" />
-                      </Panel>
-                    </Button>
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBox Classes="field" Text="{Binding NewViewName, Mode=TwoWay}" MaxLength="40" PlaceholderText="Nome, por exemplo: Entrada" AutomationProperties.Name="Nome da tela">
-              <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding SaveCurrentViewCommand}" /></TextBox.KeyBindings>
-            </TextBox>
-            <Button Grid.Column="1" Classes="action" Content="Salvar esta tela" Command="{Binding SaveCurrentViewCommand}" Margin="8,0,0,0" />
-          </Grid>
-          <Rectangle Classes="divider" />
-          <TextBlock Text="Rodízio" FontSize="16" FontWeight="SemiBold" />
-          <TextBlock Text="Troca as câmeras sozinho. Bom para TV ou portaria. Espera enquanto uma câmera estiver ampliada ou com zoom." Classes="label" TextWrapping="Wrap" />
-          <Grid ColumnDefinitions="*,8,*">
-            <ComboBox Classes="combo" ItemsSource="{Binding RotationSources}" SelectedIndex="{Binding RotationSourceIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="O que mostrar no rodízio" />
-            <ComboBox Grid.Column="2" Classes="combo" ItemsSource="{Binding RotationIntervals}" SelectedIndex="{Binding RotationIntervalIndex, Mode=TwoWay}" HorizontalAlignment="Stretch" ToolTip.Tip="Tempo de cada tela" AutomationProperties.Name="Tempo de cada tela" />
-          </Grid>
-          <Button Classes="action accent" Content="{Binding RotationButtonText}" Command="{Binding ToggleRotationCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-          <TextBlock Text="{Binding ViewsMessage}" TextWrapping="Wrap" IsVisible="{Binding HasViewsMessage}" />
-        </StackPanel>
-      </Border>
-    </Grid>
-    <!-- Diálogos -->
-    <views:ExportDialog x:Name="ExportVideoDialog" DataContext="{Binding Playback.Export}" />
-    <views:DeviceDialog x:Name="DeviceFormDialog" DataContext="{Binding DeviceDialog}" />
-    <views:ImportDialog x:Name="ImportZipDialog" DataContext="{Binding ImportDialog}" />
-    <views:ExportDevicesDialog x:Name="TransferDialog" DataContext="{Binding ExportDevices}" />
-    <views:ShortcutsDialog x:Name="KeysDialog" />
-    <views:RecoveryDialog x:Name="RestoreDialog" />
-    <Grid x:Name="DeleteDialog" IsVisible="{Binding DeleteDialogOpen}" Background="{DynamicResource DvrBackdropBrush}">
-      <Border Classes="dialog" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <StackPanel Spacing="16">
-          <TextBlock Text="Excluir equipamento" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
-          <Rectangle Classes="divider" />
-          <TextBlock Text="{Binding DeleteConfirmationText}" TextWrapping="Wrap" />
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Classes="action" Content="Cancelar" Command="{Binding CancelDeleteCommand}" />
-            <Button Classes="action danger" Content="Excluir" Command="{Binding ConfirmDeleteCommand}" MinWidth="86" />
-          </StackPanel>
-        </StackPanel>
-      </Border>
-    </Grid>
+      </StackPanel>
+    </Border>
+  </Grid>
   </Grid>
 </Window>

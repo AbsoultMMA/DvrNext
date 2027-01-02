@@ -1,0 +1,589 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <!-- 
+    DvrNext - String Resources (pt-BR)
+    Portuguese (Brazil) translations
+  -->
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <!-- Application -->
+  <data name="AppTitle" xml:space="preserve">
+    <value>DvrNext</value>
+  </data>
+  <data name="AppVersionFormat" xml:space="preserve">
+    <value>v{0}</value>
+  </data>
+
+  <!-- Navigation -->
+  <data name="NavLive" xml:space="preserve">
+    <value>Ao vivo</value>
+  </data>
+  <data name="NavPlayback" xml:space="preserve">
+    <value>Gravações</value>
+  </data>
+  <data name="NavRecording" xml:space="preserve">
+    <value>Gravar</value>
+  </data>
+  <data name="NavDevices" xml:space="preserve">
+    <value>Câmeras</value>
+  </data>
+  <data name="NavOptions" xml:space="preserve">
+    <value>Ajustes</value>
+  </data>
+
+  <!-- Navigation Tooltips -->
+  <data name="TooltipLive" xml:space="preserve">
+    <value>Ver as câmeras agora (Ctrl+1)</value>
+  </data>
+  <data name="TooltipPlayback" xml:space="preserve">
+    <value>Assistir e salvar o que já foi gravado (Ctrl+2)</value>
+  </data>
+  <data name="TooltipRecording" xml:space="preserve">
+    <value>Gravar as câmeras neste computador (Ctrl+3)</value>
+  </data>
+  <data name="TooltipDevices" xml:space="preserve">
+    <value>Adicionar ou editar DVRs e câmeras (Ctrl+4)</value>
+  </data>
+  <data name="TooltipOptions" xml:space="preserve">
+    <value>Aparência, inicialização e vídeo (Ctrl+5)</value>
+  </data>
+
+  <!-- Live View -->
+  <data name="YourCameras" xml:space="preserve">
+    <value>Suas câmeras</value>
+  </data>
+  <data name="ClickToOpen" xml:space="preserve">
+    <value>Clique no nome para abrir</value>
+  </data>
+  <data name="SearchPlaceholder" xml:space="preserve">
+    <value>Procurar</value>
+  </data>
+  <data name="SearchA11y" xml:space="preserve">
+    <value>Procurar câmeras</value>
+  </data>
+  <data name="NoCameras" xml:space="preserve">
+    <value>Nenhuma câmera adicionada</value>
+  </data>
+  <data name="AddFirstCamera" xml:space="preserve">
+    <value>Adicione sua primeira câmera em Ajustes</value>
+  </data>
+  <data name="CameraOffline" xml:space="preserve">
+    <value>Offline</value>
+  </data>
+  <data name="CameraConnecting" xml:space="preserve">
+    <value>Conectando...</value>
+  </data>
+  <data name="CameraError" xml:space="preserve">
+    <value>Erro</value>
+  </data>
+
+  <!-- Playback -->
+  <data name="PlaybackDate" xml:space="preserve">
+    <value>Data</value>
+  </data>
+  <data name="PlaybackClock" xml:space="preserve">
+    <value>Hora</value>
+  </data>
+  <data name="PlaybackCamera" xml:space="preserve">
+    <value>Câmera</value>
+  </data>
+  <data name="PlaybackSearch" xml:space="preserve">
+    <value>Buscar</value>
+  </data>
+  <data name="PlaybackNoRecordings" xml:space="preserve">
+    <value>Nenhuma gravação neste período</value>
+  </data>
+  <data name="PlaybackPrevDay" xml:space="preserve">
+    <value>Dia anterior</value>
+  </data>
+  <data name="PlaybackNextDay" xml:space="preserve">
+    <value>Próximo dia</value>
+  </data>
+  <data name="PlaybackQuality" xml:space="preserve">
+    <value>Qualidade</value>
+  </data>
+  <data name="PlaybackSpeed" xml:space="preserve">
+    <value>Velocidade</value>
+  </data>
+  <data name="PlaybackPhoto" xml:space="preserve">
+    <value>Salvar foto</value>
+  </data>
+  <data name="PlaybackExport" xml:space="preserve">
+    <value>Exportar MP4</value>
+  </data>
+
+  <!-- Recording -->
+  <data name="RecordingTitle" xml:space="preserve">
+    <value>Gravação Local</value>
+  </data>
+  <data name="RecordingFolder" xml:space="preserve">
+    <value>Pasta</value>
+  </data>
+  <data name="RecordingBrowse" xml:space="preserve">
+    <value>Procurar</value>
+  </data>
+  <data name="RecordingSchedule" xml:space="preserve">
+    <value>Agenda</value>
+  </data>
+  <data name="RecordingContinuous" xml:space="preserve">
+    <value>Contínua</value>
+  </data>
+  <data name="RecordingMotionOnly" xml:space="preserve">
+    <value>Só movimento</value>
+  </data>
+  <data name="RecordingCustom" xml:space="preserve">
+    <value>Agenda personalizada</value>
+  </data>
+  <data name="RecordingQuality" xml:space="preserve">
+    <value>Qualidade</value>
+  </data>
+  <data name="RecordingRetention" xml:space="preserve">
+    <value>Retenção (dias)</value>
+  </data>
+  <data name="RecordingMaxSize" xml:space="preserve">
+    <value>Tamanho máx. (GB)</value>
+  </data>
+  <data name="RecordingMinFree" xml:space="preserve">
+    <value>Espaço livre mín. (GB)</value>
+  </data>
+  <data name="RecordingSegment" xml:space="preserve">
+    <value>Segmento (min)</value>
+  </data>
+  <data name="RecordingBackfill" xml:space="preserve">
+    <value>Completar falhas do DVR</value>
+  </data>
+  <data name="RecordingBackfillDays" xml:space="preserve">
+    <value>Dias para buscar (0=desliga)</value>
+  </data>
+  <data name="RecordingBackfillNow" xml:space="preserve">
+    <value>Completar agora</value>
+  </data>
+  <data name="RecordingProtect" xml:space="preserve">
+    <value>Proteger</value>
+  </data>
+  <data name="RecordingUnprotect" xml:space="preserve">
+    <value>Desproteger</value>
+  </data>
+  <data name="RecordingStart" xml:space="preserve">
+    <value>Iniciar gravação</value>
+  </data>
+  <data name="RecordingStop" xml:space="preserve">
+    <value>Parar gravação</value>
+  </data>
+  <data name="RecordingStatusIdle" xml:space="preserve">
+    <value>Parado</value>
+  </data>
+  <data name="RecordingStatusRunning" xml:space="preserve">
+    <value>Gravando</value>
+  </data>
+  <data name="RecordingStatusError" xml:space="preserve">
+    <value>Erro</value>
+  </data>
+
+  <!-- Devices -->
+  <data name="DevicesTitle" xml:space="preserve">
+    <value>Câmeras e DVRs</value>
+  </data>
+  <data name="DevicesAdd" xml:space="preserve">
+    <value>Adicionar</value>
+  </data>
+  <data name="DevicesEdit" xml:space="preserve">
+    <value>Editar</value>
+  </data>
+  <data name="DevicesDelete" xml:space="preserve">
+    <value>Excluir</value>
+  </data>
+  <data name="DevicesTest" xml:space="preserve">
+    <value>Testar canais</value>
+  </data>
+  <data name="DevicesStopTest" xml:space="preserve">
+    <value>Parar teste</value>
+  </data>
+  <data name="DevicesName" xml:space="preserve">
+    <value>Nome</value>
+  </data>
+  <data name="DevicesType" xml:space="preserve">
+    <value>Tipo</value>
+  </data>
+  <data name="DevicesAddress" xml:space="preserve">
+    <value>Endereço</value>
+  </data>
+  <data name="DevicesPort" xml:space="preserve">
+    <value>Porta</value>
+  </data>
+  <data name="DevicesUsername" xml:space="preserve">
+    <value>Usuário</value>
+  </data>
+  <data name="DevicesPassword" xml:space="preserve">
+    <value>Senha</value>
+  </data>
+  <data name="DevicesChannelCount" xml:space="preserve">
+    <value>Canais</value>
+  </data>
+  <data name="DevicesManufacturer" xml:space="preserve">
+    <value>Fabricante</value>
+  </data>
+  <data name="DevicesIsServer" xml:space="preserve">
+    <value>Servidor DvrNext</value>
+  </data>
+  <data name="DevicesShowName" xml:space="preserve">
+    <value>Mostrar nome da câmera</value>
+  </data>
+
+  <!-- Device Types -->
+  <data name="TypeDahua" xml:space="preserve">
+    <value>Intelbras / Dahua</value>
+  </data>
+  <data name="TypeJufeng" xml:space="preserve">
+    <value>Jufeng / Xiongmai</value>
+  </data>
+  <data name="TypeServer" xml:space="preserve">
+    <value>Servidor DvrNext</value>
+  </data>
+
+  <!-- Options -->
+  <data name="OptionsTitle" xml:space="preserve">
+    <value>Ajustes</value>
+  </data>
+  <data name="OptionsGeneral" xml:space="preserve">
+    <value>Geral</value>
+  </data>
+  <data name="OptionsAppearance" xml:space="preserve">
+    <value>Aparência</value>
+  </data>
+  <data name="OptionsVideo" xml:space="preserve">
+    <value>Vídeo</value>
+  </data>
+  <data name="OptionsStartup" xml:space="preserve">
+    <value>Inicialização</value>
+  </data>
+  <data name="OptionsRestore" xml:space="preserve">
+    <value>Restaurar última sessão</value>
+  </data>
+  <data name="OptionsAutoReopen" xml:space="preserve">
+    <value>Reabrir último layout</value>
+  </data>
+  <data name="OptionsPreventSleep" xml:space="preserve">
+    <value>Impedir suspensão ao gravar</value>
+  </data>
+  <data name="OptionsGpu" xml:space="preserve">
+    <value>Usar aceleração por GPU</value>
+  </data>
+  <data name="OptionsTheme" xml:space="preserve">
+    <value>Tema</value>
+  </data>
+  <data name="OptionsThemeSystem" xml:space="preserve">
+    <value>Sistema</value>
+  </data>
+  <data name="OptionsThemeLight" xml:space="preserve">
+    <value>Claro</value>
+  </data>
+  <data name="OptionsThemeDark" xml:space="preserve">
+    <value>Escuro</value>
+  </data>
+  <data name="OptionsThemeSparxie" xml:space="preserve">
+    <value>Sparxie</value>
+  </data>
+  <data name="OptionsThemeTooltip" xml:space="preserve">
+    <value>Tema da interface: Sistema, Claro, Escuro ou Sparxie</value>
+  </data>
+  <data name="OptionsWindowSize" xml:space="preserve">
+    <value>Tamanho da janela</value>
+  </data>
+  <data name="OptionsLiteMode" xml:space="preserve">
+    <value>Modo leve</value>
+  </data>
+  <data name="OptionsLiteAuto" xml:space="preserve">
+    <value>Automático</value>
+  </data>
+  <data name="OptionsLiteOn" xml:space="preserve">
+    <value>Ligado</value>
+  </data>
+  <data name="OptionsLiteOff" xml:space="preserve">
+    <value>Desligado</value>
+  </data>
+  <data name="OptionsUpdates" xml:space="preserve">
+    <value>Atualizações</value>
+  </data>
+  <data name="OptionsUpdatesNotify" xml:space="preserve">
+    <value>Notificar</value>
+  </data>
+  <data name="OptionsUpdatesAuto" xml:space="preserve">
+    <value>Automático</value>
+  </data>
+  <data name="OptionsUpdatesOff" xml:space="preserve">
+    <value>Desligado</value>
+  </data>
+  <data name="OptionsQuality" xml:space="preserve">
+    <value>Qualidade padrão</value>
+  </data>
+  <data name="OptionsQualityEconomy" xml:space="preserve">
+    <value>Economia (SD)</value>
+  </data>
+  <data name="OptionsQualityGood" xml:space="preserve">
+    <value>Boa (HD)</value>
+  </data>
+  <data name="OptionsQualityBest" xml:space="preserve">
+    <value>Máxima (HD+)</value>
+  </data>
+  <data name="OptionsQualityAuto" xml:space="preserve">
+    <value>Automática</value>
+  </data>
+  <data name="OptionsRtspPort" xml:space="preserve">
+    <value>Porta RTSP local</value>
+  </data>
+  <data name="OptionsTvMode" xml:space="preserve">
+    <value>Modo TV ao iniciar</value>
+  </data>
+  <data name="OptionsSave" xml:space="preserve">
+    <value>Salvar ajustes</value>
+  </data>
+  <data name="OptionsSaved" xml:space="preserve">
+    <value>Ajustes salvos</value>
+  </data>
+  <data name="OptionsUnsavedChanges" xml:space="preserve">
+    <value>Você tem alterações não salvas</value>
+  </data>
+  <data name="OptionsSaveNow" xml:space="preserve">
+    <value>Salvar agora</value>
+  </data>
+
+  <!-- Dialogs -->
+  <data name="DialogCancel" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="DialogOk" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="DialogSave" xml:space="preserve">
+    <value>Salvar</value>
+  </data>
+  <data name="DialogDelete" xml:space="preserve">
+    <value>Excluir</value>
+  </data>
+  <data name="DialogConfirmDelete" xml:space="preserve">
+    <value>Excluir este item?</value>
+  </data>
+  <data name="DialogConfirmDeleteDesc" xml:space="preserve">
+    <value>Esta ação não pode ser desfeita.</value>
+  </data>
+  <data name="DialogError" xml:space="preserve">
+    <value>Erro</value>
+  </data>
+  <data name="DialogClose" xml:space="preserve">
+    <value>Fechar</value>
+  </data>
+
+  <!-- Export -->
+  <data name="ExportTitle" xml:space="preserve">
+    <value>Exportar MP4</value>
+  </data>
+  <data name="ExportCamera" xml:space="preserve">
+    <value>Câmera</value>
+  </data>
+  <data name="ExportRange" xml:space="preserve">
+    <value>Intervalo</value>
+  </data>
+  <data name="ExportStart" xml:space="preserve">
+    <value>Início</value>
+  </data>
+  <data name="ExportEnd" xml:space="preserve">
+    <value>Fim</value>
+  </data>
+  <data name="ExportQuality" xml:space="preserve">
+    <value>Qualidade</value>
+  </data>
+  <data name="ExportOutput" xml:space="preserve">
+    <value>Arquivo de saída</value>
+  </data>
+  <data name="ExportBrowse" xml:space="preserve">
+    <value>Procurar</value>
+  </data>
+  <data name="ExportStartBtn" xml:space="preserve">
+    <value>Iniciar exportação</value>
+  </data>
+  <data name="ExportProgress" xml:space="preserve">
+    <value>Exportando...</value>
+  </data>
+  <data name="ExportDone" xml:space="preserve">
+    <value>Exportação concluída</value>
+  </data>
+  <data name="ExportError" xml:space="preserve">
+    <value>Falha na exportação</value>
+  </data>
+
+  <!-- Import -->
+  <data name="ImportTitle" xml:space="preserve">
+    <value>Importar SIM Next</value>
+  </data>
+  <data name="ImportFile" xml:space="preserve">
+    <value>Arquivo</value>
+  </data>
+  <data name="ImportBrowse" xml:space="preserve">
+    <value>Procurar</value>
+  </data>
+  <data name="ImportPassword" xml:space="preserve">
+    <value>Senha (se criptografado)</value>
+  </data>
+  <data name="ImportStart" xml:space="preserve">
+    <value>Importar</value>
+  </data>
+
+  <!-- Status / Toast -->
+  <data name="StatusRecording" xml:space="preserve">
+    <value>Gravando</value>
+  </data>
+  <data name="StatusConnected" xml:space="preserve">
+    <value>Conectado</value>
+  </data>
+  <data name="StatusDisconnected" xml:space="preserve">
+    <value>Desconectado</value>
+  </data>
+  <data name="StatusError" xml:space="preserve">
+    <value>Erro</value>
+  </data>
+  <data name="ToastPhotoSaved" xml:space="preserve">
+    <value>Foto salva</value>
+  </data>
+  <data name="ToastNoImage" xml:space="preserve">
+    <value>Sem imagem para salvar</value>
+  </data>
+  <data name="ToastCameraError" xml:space="preserve">
+    <value>Erro na câmera</value>
+  </data>
+  <data name="ToastServerDown" xml:space="preserve">
+    <value>Servidor offline</value>
+  </data>
+  <data name="ToastServerUp" xml:space="preserve">
+    <value>Servidor online</value>
+  </data>
+  <data name="ToastDiskLow" xml:space="preserve">
+    <value>Espaço em disco baixo</value>
+  </data>
+
+  <!-- Shortcuts -->
+  <data name="ShortcutsTitle" xml:space="preserve">
+    <value>Atalhos do Teclado</value>
+  </data>
+  <data name="ShortcutLive" xml:space="preserve">
+    <value>Ctrl+1 — Ao vivo</value>
+  </data>
+  <data name="ShortcutPlayback" xml:space="preserve">
+    <value>Ctrl+2 — Gravações</value>
+  </data>
+  <data name="ShortcutRecording" xml:space="preserve">
+    <value>Ctrl+3 — Gravar</value>
+  </data>
+  <data name="ShortcutDevices" xml:space="preserve">
+    <value>Ctrl+4 — Câmeras</value>
+  </data>
+  <data name="ShortcutOptions" xml:space="preserve">
+    <value>Ctrl+5 — Ajustes</value>
+  </data>
+  <data name="ShortcutTv" xml:space="preserve">
+    <value>F11 — Alternar modo TV</value>
+  </data>
+  <data name="ShortcutPhoto" xml:space="preserve">
+    <value>S — Salvar foto</value>
+  </data>
+  <data name="ShortcutFullscreen" xml:space="preserve">
+    <value>Duplo clique / Enter — Tela cheia no tile</value>
+  </data>
+  <data name="ShortcutEsc" xml:space="preserve">
+    <value>Esc — Fechar diálogo / Sair tela cheia</value>
+  </data>
+
+  <!-- Quality Modes -->
+  <data name="QualityEconomy" xml:space="preserve">
+    <value>Economia (SD)</value>
+  </data>
+  <data name="QualityGood" xml:space="preserve">
+    <value>Boa (HD)</value>
+  </data>
+  <data name="QualityBest" xml:space="preserve">
+    <value>Máxima (HD+)</value>
+  </data>
+  <data name="QualityAuto" xml:space="preserve">
+    <value>Automática</value>
+  </data>
+
+  <!-- Manufacturers -->
+  <data name="MfrDahua" xml:space="preserve">
+    <value>Intelbras / Dahua</value>
+  </data>
+  <data name="MfrJufeng" xml:space="preserve">
+    <value>Jufeng / Xiongmai</value>
+  </data>
+  <data name="MfrServer" xml:space="preserve">
+    <value>Servidor DvrNext</value>
+  </data>
+
+  <!-- Error Messages -->
+  <data name="ErrConnectionFailed" xml:space="preserve">
+    <value>Falha na conexão</value>
+  </data>
+  <data name="ErrAuthFailed" xml:space="preserve">
+    <value>Falha na autenticação</value>
+  </data>
+  <data name="ErrNoStream" xml:space="preserve">
+    <value>Sem stream de vídeo</value>
+  </data>
+  <data name="ErrExportFailed" xml:space="preserve">
+    <value>Falha na exportação</value>
+  </data>
+  <data name="ErrImportFailed" xml:space="preserve">
+    <value>Falha na importação</value>
+  </data>
+  <data name="ErrSaveFailed" xml:space="preserve">
+    <value>Falha ao salvar</value>
+  </data>
+  <data name="ErrDeleteFailed" xml:space="preserve">
+    <value>Falha ao excluir</value>
+  </data>
+  <data name="ErrDiskFull" xml:space="preserve">
+    <value>Disco cheio</value>
+  </data>
+  <data name="ErrInvalidPath" xml:space="preserve">
+    <value>Caminho inválido</value>
+  </data>
+  <data name="ErrFfmpegNotFound" xml:space="preserve">
+    <value>FFmpeg não encontrado</value>
+  </data>
+
+  <!-- Accessibility / Automation -->
+  <data name="A11yLive" xml:space="preserve">
+    <value>Visualização ao vivo</value>
+  </data>
+  <data name="A11yPlayback" xml:space="preserve">
+    <value>Gravações</value>
+  </data>
+  <data name="A11yRecording" xml:space="preserve">
+    <value>Gravação</value>
+  </data>
+  <data name="A11yDevices" xml:space="preserve">
+    <value>Câmeras</value>
+  </data>
+  <data name="A11yOptions" xml:space="preserve">
+    <value>Ajustes</value>
+  </data>
+  <data name="A11yTile" xml:space="preserve">
+    <value>Tile da câmera</value>
+  </data>
+  <data name="A11yTimeline" xml:space="preserve">
+    <value>Linha do tempo</value>
+  </data>
+  <data name="A11yCalendar" xml:space="preserve">
+    <value>Calendário</value>
+  </data>
+</root>

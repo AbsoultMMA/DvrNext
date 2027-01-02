@@ -7,7 +7,7 @@ Feito por SD Fortuna de SD Soares, Setor de Tecnologia da Informação.
 
 ![Ao vivo](docs/screenshots/view-dark.png)
 
-## Estado atual (0.55.0)
+## Estado atual (0.56.0)
 
 O que já ficou pronto e o que vem depois está no [ROADMAP.md](ROADMAP.md).
 
@@ -68,7 +68,7 @@ Para capturar telas ou rodar os cenários de QA sem abrir janela no desktop:
 export DOTNET_ROLL_FORWARD=Major   # apenas se só houver runtime 11+ instalado
 xvfb-run -a -s '-screen 0 1920x1080x24' dotnet src/DvrNext.App/bin/Release/net10.0/DvrNext.dll \
   --db /tmp/dvrnext-qa/demo.db --no-restore --theme dark --scenario view --screenshot /tmp/view.png --smoke-test
-./scripts/publish.sh                # gera dist/DvrNext-0.55.0-linux-x64.tar.gz + .sha256 e o .deb
+./scripts/publish.sh                # gera dist/DvrNext-0.56.0-linux-x64.tar.gz + .sha256 e o .deb
 ```
 
 Para testar sem tocar no banco real, use `--db /caminho/teste.db`. Opções de linha de comando: `--db <arquivo>`, `--rtsp-port <porta>` (padrão 554), `--tv` (abre em modo TV/tela cheia), `--theme system|light|dark|sparxie`, `--window-size LARGURAxALTURA`, `--migrate-db <simneo.db>`, `--no-restore`, `--smoke-test`, `--screenshot <png>` e `--scenario <nome>` (`view`, `view-custom`, `panel-hidden`, `fake-live`, `tv`, `tv-live`, `tv-cycle`, `layout`, `layout-custom`, `layout-highlight`, `playback`, `calendar`, `devices`, `options`, `shortcuts`, `device-dialog`, `edit-dialog`, `device-dialog-both`, `import-dialog`, `delete-dialog`, `export-dialog`, `connect`, `photo-writer`, `names-8x8`). O tema do comando `--theme` vale para a execução; o padrão salvo em Opções prevalece nas execuções sem a flag. Atalhos: Esc fecha diálogos/overlays e sai do modo TV; F11 alterna o modo TV; Ctrl+1–5 alterna Ao vivo, Gravações, Gravar, Câmeras e Ajustes; F1 mostra os atalhos; setas navegam nos tiles e na linha do tempo; arrastar um tile sobre outro troca as câmeras de posição; botão direito no tile abre o menu (também Menu/Shift+F10); S salva foto; arrastar um canal da barra lateral para um tile substitui a câmera e Esc cancela.
@@ -76,18 +76,18 @@ Para testar sem tocar no banco real, use `--db /caminho/teste.db`. Opções de l
 Para instalar o aplicativo sem root e deixá-lo abrindo sozinho ao entrar na sessão gráfica, use o pacote publicado:
 
 ```bash
-./scripts/publish.sh                                      # gera dist/DvrNext-0.55.0-linux-x64.tar.gz, .sha256 e .deb
-./dist/DvrNext-0.55.0-linux-x64/install.sh               # instala em ~/.local/lib/dvrnext e ativa o autostart
-./dist/DvrNext-0.55.0-linux-x64/install.sh --uninstall   # remove a instalação do usuário, mantendo o cadastro
+./scripts/publish.sh                                      # gera dist/DvrNext-0.56.0-linux-x64.tar.gz, .sha256 e .deb
+./dist/DvrNext-0.56.0-linux-x64/install.sh               # instala em ~/.local/lib/dvrnext e ativa o autostart
+./dist/DvrNext-0.56.0-linux-x64/install.sh --uninstall   # remove a instalação do usuário, mantendo o cadastro
 ```
 
-O instalador copia o app para `~/.local/lib/dvrnext`, cria o atalho `~/.local/bin/dvrnext`, a entrada no menu e `~/.config/autostart/dvrnext.desktop`. Assim o DvrNext sobe junto com a sessão gráfica (com login automático, junto com o computador); em uma estação sem login gráfico, o serviço do DvrNext Server é que sobe no boot. Opções: `--no-autostart`, `--no-start`, `--restart` e `--uninstall`. O `.deb` do app (`sudo apt install ./dist/DvrNext-0.55.0-linux-x64.deb`) instala para todos os usuários; para iniciar com a sessão, marque **Iniciar com o sistema** em **Ajustes**.
+O instalador copia o app para `~/.local/lib/dvrnext`, cria o atalho `~/.local/bin/dvrnext`, a entrada no menu e `~/.config/autostart/dvrnext.desktop`. Assim o DvrNext sobe junto com a sessão gráfica (com login automático, junto com o computador); em uma estação sem login gráfico, o serviço do DvrNext Server é que sobe no boot. Opções: `--no-autostart`, `--no-start`, `--restart` e `--uninstall`. O `.deb` do app (`sudo apt install ./dist/DvrNext-0.56.0-linux-x64.deb`) instala para todos os usuários; para iniciar com a sessão, marque **Iniciar com o sistema** em **Ajustes**.
 
 Para ver o app ao vivo sem DVR real, rode `./scripts/run-fake-dvr.sh`: ele cria o banco de demonstração local (`127.0.0.1:37777`, 6 canais), compila e sobe o `FakeDvr` com RTSP em `127.0.0.1:8554` (imagens aleatórias H.264 por canal/substream; por padrão os canais 3 e 5 não têm vídeo) e abre o DvrNext com `--rtsp-port 8554`. Clique em **DVR Local (teste)** na barra lateral: a verificação roda sozinha, marca os canais que funcionam e preenche o mosaico com eles. Use `FAKE_DVR_CHANNELS` / `FAKE_DVR_FAIL_CHANNELS` para simular outra quantidade/falhas e `FAKE_DVR_RTSP_PORT` se a porta 8554 estiver ocupada (ajustando `--rtsp-port`); para DVRs reais o padrão continua 554.
 
 ## Executar no Windows
 
-O pacote autocontido x64 (gerado por `scripts\publish.ps1`) fica em `dist\DvrNext-0.55.0-win-x64.zip`: extraia e execute `DvrNext.exe`. A pasta `ffmpeg\` deve continuar ao lado do executável.
+O pacote autocontido x64 (gerado por `scripts\publish.ps1`) fica em `dist\DvrNext-0.56.0-win-x64.zip`: extraia e execute `DvrNext.exe`. A pasta `ffmpeg\` deve continuar ao lado do executável.
 
 Para testar sem tocar no banco real:
 
@@ -103,14 +103,14 @@ Requisitos: .NET SDK 10 (testado com 10.0.405 no Windows e 11.0.101 no Linux).
 .\scripts\fetch-ffmpeg.ps1          # baixa FFmpeg 8.1 LGPL shared (BtbN) para third_party\ffmpeg\win-x64
 dotnet build DvrNext.slnx -c Release
 dotnet test tests\DvrNext.Tests\DvrNext.Tests.csproj -c Release
-.\scripts\publish.ps1               # gera dist\DvrNext-0.55.0-win-x64 e o ZIP
+.\scripts\publish.ps1               # gera dist\DvrNext-0.56.0-win-x64 e o ZIP
 ```
 
 ```bash
 ./scripts/fetch-ffmpeg.sh           # baixa FFmpeg 8.1 LGPL estático (BtbN) para third_party/ffmpeg/linux-x64
 dotnet build DvrNext.slnx -c Release
 dotnet test tests/DvrNext.Tests/DvrNext.Tests.csproj -c Release
-./scripts/publish.sh                # gera dist/DvrNext-0.55.0-linux-x64.tar.gz, .sha256 e .deb
+./scripts/publish.sh                # gera dist/DvrNext-0.56.0-linux-x64.tar.gz, .sha256 e .deb
 ```
 
 `DVRNEXT_FFMPEG` e `DVRNEXT_FFPROBE` podem apontar para binários próprios; sem eles o app procura `ffmpeg/` ao lado do executável (ou `ffmpeg\` no Windows) e depois no `PATH`.

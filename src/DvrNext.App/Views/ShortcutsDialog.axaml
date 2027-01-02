@@ -6,14 +6,14 @@
              IsVisible="{Binding IsShortcutsOpen}">
   <UserControl.DataTemplates>
     <DataTemplate x:DataType="vm:ShortcutGroup">
-      <StackPanel Spacing="8" Margin="0,0,0,16">
+      <StackPanel Spacing="{StaticResource Space2}" Margin="{StaticResource MarginB4}">
         <TextBlock Text="{Binding Title}" Classes="sectionTitle" />
         <ItemsControl ItemsSource="{Binding Items}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:Shortcut">
-              <Grid ColumnDefinitions="108,*" Margin="0,0,0,4">
-                <Border Classes="key" HorizontalAlignment="Left"><TextBlock Text="{Binding Keys}" FontSize="12" FontWeight="SemiBold" /></Border>
-                <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource DvrTextBrush}" />
+              <Grid ColumnDefinitions="108,*" Margin="{StaticResource MarginB1}">
+                <Border Classes="key" HorizontalAlignment="Left"><TextBlock Text="{Binding Keys}" FontSize="{StaticResource FontSizeSm}" FontWeight="SemiBold" /></Border>
+                <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="{StaticResource FontSizeBase}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource DvrTextBrush}" />
               </Grid>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
@@ -22,15 +22,16 @@
     </DataTemplate>
   </UserControl.DataTemplates>
   <Grid Background="{DynamicResource DvrBackdropBrush}">
-    <Border Classes="dialog" Width="760" HorizontalAlignment="Center" VerticalAlignment="Center">
-      <StackPanel Spacing="16">
-        <TextBlock Text="Atalhos do teclado" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
+    <Border Classes="dialog animated" Width="760" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel Spacing="{StaticResource Space4}">
+        <TextBlock Text="Atalhos do teclado" FontSize="{StaticResource FontSize2xl}" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
         <Grid ColumnDefinitions="*,24,*">
           <ItemsControl ItemsSource="{x:Static vm:Shortcuts.General}" />
           <ItemsControl Grid.Column="2" ItemsSource="{x:Static vm:Shortcuts.Cameras}" />
         </Grid>
-        <Button Classes="action" Content="Fechar" Command="{Binding CloseShortcutsCommand}" HorizontalAlignment="Right" MinWidth="96" />
+        <Button Classes="action animated" Content="Fechar" Command="{Binding CloseShortcutsCommand}" HorizontalAlignment="Right" MinWidth="96" Height="{StaticResource ControlHeightLg}" />
       </StackPanel>
     </Border>
   </Grid>
 </UserControl>
+

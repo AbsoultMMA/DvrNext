@@ -11,11 +11,15 @@
     Para usar: selecione "Sparxie" no combo de temas (Opções → Tema).
   -->
 
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceInclude Source="DesignTokens.axaml" />
+  </ResourceDictionary.MergedDictionaries>
+
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Dark">
       <!-- Base Mica escura: preto-profundo com toque de vinho -->
       <SolidColorBrush x:Key="DvrMicaBrush" Color="#140A0C" />
-      
+
       <!-- Accent principal: vermelho-ídolo vibrante (o vestido da Sparxie) -->
       <SolidColorBrush x:Key="DvrAccentBrush" Color="#E81E3A" />
       <!-- Texto sobre o accent: branco-pérola brilhante -->
@@ -28,38 +32,38 @@
       <SolidColorBrush x:Key="DvrOnMarkBrush" Color="#1A0506" />
       <!-- Accent suave para fundos de seleção/hover (18% opacity) -->
       <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#2EE81E3A" />
-      
+
       <!-- Textos -->
       <SolidColorBrush x:Key="DvrTextBrush" Color="#FFF5F0" />
       <SolidColorBrush x:Key="DvrTextSecondaryBrush" Color="#D4A8B0" />
-      
+
       <!-- Bordas e divisórias: rosa-branco sutil -->
       <SolidColorBrush x:Key="DvrBorderBrush" Color="#1AFFD0E0" />
       <SolidColorBrush x:Key="DvrSurfaceBrush" Color="#0DFFD0E0" />
       <SolidColorBrush x:Key="DvrPaneBrush" Color="#08FFD0E0" />
-      
+
       <!-- Fundos: noite de show com luces vermelhas -->
       <SolidColorBrush x:Key="DvrBackgroundBrush" Color="#1A080A" />
       <SolidColorBrush x:Key="DvrVideoBrush" Color="#0D0405" />
       <SolidColorBrush x:Key="DvrVideoBorderBrush" Color="#3A1A1E" />
       <SolidColorBrush x:Key="DvrOverlayTextBrush" Color="#FFF0F5" />
       <SolidColorBrush x:Key="DvrBackdropBrush" Color="#CC1A0406" />
-      
+
       <!-- Erros: vermelho-ídolo (mesmo tom do accent) -->
       <SolidColorBrush x:Key="DvrErrorBrush" Color="#FF4E6A" />
       <SolidColorBrush x:Key="DvrOnErrorBrush" Color="#1A0506" />
-      
+
       <!-- Linhas de lista/tabela -->
       <SolidColorBrush x:Key="DvrRowSelectedBrush" Color="#33E81E3A" />
       <SolidColorBrush x:Key="DvrRowEvenBrush" Color="#00FFD0E0" />
       <SolidColorBrush x:Key="DvrRowOddBrush" Color="#05FFD0E0" />
       <SolidColorBrush x:Key="DvrSidebarSelectedBrush" Color="#2EE81E3A" />
-      
+
       <!-- Tiles do Ao vivo -->
       <SolidColorBrush x:Key="DvrTileBorderBrush" Color="#3A1A1E" />
       <SolidColorBrush x:Key="DvrTileNumberBrush" Color="#8A6B72" />
       <SolidColorBrush x:Key="DvrTileBarBrush" Color="#B31A0406" />
-      
+
       <!-- Timeline -->
       <SolidColorBrush x:Key="DvrTimelineNameBackgroundBrush" Color="#140A0C" />
       <SolidColorBrush x:Key="DvrTimelineNameSelectedBrush" Color="#2A1416" />
@@ -70,39 +74,152 @@
       <SolidColorBrush x:Key="DvrTimelineNormalBrush" Color="#E81E3A" />
       <SolidColorBrush x:Key="DvrTimelineAlarmBrush" Color="#FF4E6A" />
       <SolidColorBrush x:Key="DvrTimelineMotionBrush" Color="#FFD600" />
-      
+
       <!-- Preview de câmeras -->
       <SolidColorBrush x:Key="DvrPreviewBackgroundBrush" Color="#1E0C0E" />
       <SolidColorBrush x:Key="DvrPreviewCellBrush" Color="#9A6A72" />
       <SolidColorBrush x:Key="DvrPreviewCellBorderBrush" Color="#3A1A1E" />
-      
+
       <!-- Bandeja e diálogos -->
       <SolidColorBrush x:Key="DvrTrayBrush" Color="#0AFFD0E0" />
       <SolidColorBrush x:Key="DvrDialogBrush" Color="#1E0C0E" />
       <SolidColorBrush x:Key="DvrHoverBrush" Color="#10FFD0E0" />
-      
+
       <!-- Naipes de baralho (para detalhes decorativos futuros) -->
       <SolidColorBrush x:Key="DvrSuitSpadeBrush" Color="#E81E3A" />
       <SolidColorBrush x:Key="DvrSuitHeartBrush" Color="#FF6EC7" />
       <SolidColorBrush x:Key="DvrSuitDiamondBrush" Color="#FFD0E0" />
       <SolidColorBrush x:Key="DvrSuitClubBrush" Color="#E81E3A" />
+
+      <!-- Overrides dos DesignTokens para o tema Sparxie Dark -->
+      <x:Double x:Key="ControlHeightLg">36</x:Double>
+      <x:Double x:Key="ControlHeightXl">40</x:Double>
+
+      <!-- Navegação (FluentAvalonia FANavigationView) no tom do tema, sem o cinza padrão do Fluent -->
+      <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="#1A080A" />
+      <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="#1E0C0E" />
+      <SolidColorBrush x:Key="NavigationViewTopPaneBackground" Color="#1E0C0E" />
+      <SolidColorBrush x:Key="NavigationViewContentBackground" Color="#00000000" />
+      <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="#00000000" />
+      <SolidColorBrush x:Key="NavigationViewItemBackground" Color="#00000000" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundPointerOver" Color="#14FFD0E0" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundPressed" Color="#26FFD0E0" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#2EE81E3A" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="#3DE81E3A" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPressed" Color="#4DE81E3A" />
+      <SolidColorBrush x:Key="NavigationViewItemForeground" Color="#FFF5F0" />
+      <SolidColorBrush x:Key="NavigationViewItemForegroundPointerOver" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="NavigationViewItemForegroundPressed" Color="#FFD0D0" />
+      <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#E81E3A" />
+      <SolidColorBrush x:Key="NavigationViewButtonBackgroundPointerOver" Color="#14FFD0E0" />
+      <SolidColorBrush x:Key="NavigationViewButtonBackgroundPressed" Color="#26FFD0E0" />
+      <SolidColorBrush x:Key="NavigationViewButtonForegroundPointerOver" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="NavigationViewButtonForegroundPressed" Color="#FFD0D0" />
     </ResourceDictionary>
 
+    <ResourceDictionary x:Key="Light">
+      <!-- Base clara com toque rosado -->
+      <SolidColorBrush x:Key="DvrMicaBrush" Color="#FFF0F2" />
+
+      <!-- Accent principal: vermelho-ídolo vibrante -->
+      <SolidColorBrush x:Key="DvrAccentBrush" Color="#E81E3A" />
+      <SolidColorBrush x:Key="DvrAccentTextBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="DvrBusyBrush" Color="#E81E3A" />
+      <SolidColorBrush x:Key="DvrOffBrush" Color="#B49098" />
+      <SolidColorBrush x:Key="DvrOnMarkBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="DvrAccentSoftBrush" Color="#2EE81E3A" />
+
+      <!-- Textos -->
+      <SolidColorBrush x:Key="DvrTextBrush" Color="#1A080A" />
+      <SolidColorBrush x:Key="DvrTextSecondaryBrush" Color="#5A3A3E" />
+
+      <!-- Bordas e divisórias -->
+      <SolidColorBrush x:Key="DvrBorderBrush" Color="#33E81E3A" />
+      <SolidColorBrush x:Key="DvrSurfaceBrush" Color="#FFF8F9" />
+      <SolidColorBrush x:Key="DvrPaneBrush" Color="#FFF0F2" />
+
+      <!-- Fundos -->
+      <SolidColorBrush x:Key="DvrBackgroundBrush" Color="#FAF0F1" />
+      <SolidColorBrush x:Key="DvrVideoBrush" Color="#1A080A" />
+      <SolidColorBrush x:Key="DvrVideoBorderBrush" Color="#E81E3A" />
+      <SolidColorBrush x:Key="DvrOverlayTextBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="DvrBackdropBrush" Color="#CC000000" />
+
+      <!-- Erros -->
+      <SolidColorBrush x:Key="DvrErrorBrush" Color="#E81E3A" />
+      <SolidColorBrush x:Key="DvrOnErrorBrush" Color="#FFFFFF" />
+
+      <!-- Linhas de lista/tabela -->
+      <SolidColorBrush x:Key="DvrRowSelectedBrush" Color="#2EE81E3A" />
+      <SolidColorBrush x:Key="DvrRowEvenBrush" Color="#00000000" />
+      <SolidColorBrush x:Key="DvrRowOddBrush" Color="#0AE81E3A" />
+      <SolidColorBrush x:Key="DvrSidebarSelectedBrush" Color="#2EE81E3A" />
+
+      <!-- Tiles do Ao vivo -->
+      <SolidColorBrush x:Key="DvrTileBorderBrush" Color="#33E81E3A" />
+      <SolidColorBrush x:Key="DvrTileNumberBrush" Color="#8A6B72" />
+      <SolidColorBrush x:Key="DvrTileBarBrush" Color="#B3E81E3A" />
+
+      <!-- Timeline -->
+      <SolidColorBrush x:Key="DvrTimelineNameBackgroundBrush" Color="#FFF0F2" />
+      <SolidColorBrush x:Key="DvrTimelineNameSelectedBrush" Color="#FFE0E4" />
+      <SolidColorBrush x:Key="DvrTimelineNameForegroundBrush" Color="#1A080A" />
+      <SolidColorBrush x:Key="DvrTimelineTrackBrush" Color="#F0E0E2" />
+      <SolidColorBrush x:Key="DvrTimelineTickBrush" Color="#B49098" />
+      <SolidColorBrush x:Key="DvrTimelineCursorBrush" Color="#E81E3A" />
+      <SolidColorBrush x:Key="DvrTimelineNormalBrush" Color="#E81E3A" />
+      <SolidColorBrush x:Key="DvrTimelineAlarmBrush" Color="#FF4E6A" />
+      <SolidColorBrush x:Key="DvrTimelineMotionBrush" Color="#E8A000" />
+
+      <!-- Preview de câmeras -->
+      <SolidColorBrush x:Key="DvrPreviewBackgroundBrush" Color="#F5E8EA" />
+      <SolidColorBrush x:Key="DvrPreviewCellBrush" Color="#D4A8B0" />
+      <SolidColorBrush x:Key="DvrPreviewCellBorderBrush" Color="#E81E3A" />
+
+      <!-- Bandeja e diálogos -->
+      <SolidColorBrush x:Key="DvrTrayBrush" Color="#FFF8F9" />
+      <SolidColorBrush x:Key="DvrDialogBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="DvrHoverBrush" Color="#FFE0E4" />
+
+      <!-- Naipes de baralho -->
+      <SolidColorBrush x:Key="DvrSuitSpadeBrush" Color="#E81E3A" />
+      <SolidColorBrush x:Key="DvrSuitHeartBrush" Color="#FF6EC7" />
+      <SolidColorBrush x:Key="DvrSuitDiamondBrush" Color="#E81E3A" />
+      <SolidColorBrush x:Key="DvrSuitClubBrush" Color="#E81E3A" />
+
+      <!-- Overrides dos DesignTokens para o tema Sparxie Light -->
+      <x:Double x:Key="ControlHeightLg">36</x:Double>
+      <x:Double x:Key="ControlHeightXl">40</x:Double>
+
+      <!-- Navegação (FluentAvalonia FANavigationView) no tom do tema claro -->
+      <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="#FAF0F1" />
+      <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="#FFF8F9" />
+      <SolidColorBrush x:Key="NavigationViewTopPaneBackground" Color="#FFF8F9" />
+      <SolidColorBrush x:Key="NavigationViewContentBackground" Color="#00000000" />
+      <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="#00000000" />
+      <SolidColorBrush x:Key="NavigationViewItemBackground" Color="#00000000" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundPointerOver" Color="#14E81E3A" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundPressed" Color="#26E81E3A" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#2EE81E3A" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="#3DE81E3A" />
+      <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPressed" Color="#4DE81E3A" />
+      <SolidColorBrush x:Key="NavigationViewItemForeground" Color="#1A080A" />
+      <SolidColorBrush x:Key="NavigationViewItemForegroundPointerOver" Color="#1A080A" />
+      <SolidColorBrush x:Key="NavigationViewItemForegroundPressed" Color="#1A080A" />
+      <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" Color="#1A080A" />
+      <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#E81E3A" />
+      <SolidColorBrush x:Key="NavigationViewButtonBackgroundPointerOver" Color="#14E81E3A" />
+      <SolidColorBrush x:Key="NavigationViewButtonBackgroundPressed" Color="#26E81E3A" />
+      <SolidColorBrush x:Key="NavigationViewButtonForegroundPointerOver" Color="#1A080A" />
+      <SolidColorBrush x:Key="NavigationViewButtonForegroundPressed" Color="#1A080A" />
+    </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
-  <!-- Medidas compartilhadas -->
-  <x:Double x:Key="DvrControlHeight">36</x:Double>
+  <!-- Medidas específicas do Sparxie (que não estão nos DesignTokens) -->
   <x:Double x:Key="DvrPageMaxWidth">1080</x:Double>
-  <Thickness x:Key="DvrPageMargin">24</Thickness>
-  <Thickness x:Key="DvrPanelMargin">16</Thickness>
-  <Thickness x:Key="DvrCardPadding">16</Thickness>
-  <Thickness x:Key="DvrDialogPadding">24</Thickness>
-  <Thickness x:Key="DvrHintIndent">28,0,0,0</Thickness>
-  <Thickness x:Key="DvrOutlineInset">1</Thickness>
-  <Thickness x:Key="DvrBelowToolbarCenter">88,72,0,0</Thickness>
+  <Thickness x:Key="DvrBelowToolbarCenter">56,72,0,0</Thickness>
   <Thickness x:Key="DvrBelowToolbarRight">0,72,32,24</Thickness>
   <Thickness x:Key="DvrTimelineLabels">126,0,8,0</Thickness>
-  <StreamGeometry x:Key="IconChevronDown">M4,7 L10,12 L16,7</StreamGeometry>
-  <StreamGeometry x:Key="IconChevronRight">M7,4 L12,10 L7,16</StreamGeometry>
 
 </ResourceDictionary>

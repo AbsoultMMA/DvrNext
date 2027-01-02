@@ -39,6 +39,9 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     private readonly bool _nv12;
     private readonly bool _skipLoopFilter;
     private readonly FileWindow? _file;
+    private readonly DecoderCache? _decoderCache;
+    private GpuFrameMode _frameMode;
+    private string? _decoderCacheKey;
     private FrameColor _color;
     private readonly TimeSpan? _firstFrameTimeout;
     private readonly TimeSpan? _frameTimeout;
@@ -79,7 +82,7 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     public double BitrateKbps => Volatile.Read(ref _bitrateKbps);
     public event Action<PlayerStartedInfo>? Started;
 
-    public RtspVideoPlayer(string ffmpegPath, string url, bool hardwareDecode, bool playback, long generation, bool rtspInput = true, string? hardwareAccelOverride = null, int maxWidth = 1280, int maxHeight = 720, TimeSpan? firstFrameTimeout = null, TimeSpan? frameTimeout = null, int maxFps = 0, bool largeSource = false, bool dropOnGpu = false, bool nv12 = false, bool skipLoopFilter = false, FileWindow? file = null)
+    public RtspVideoPlayer(string ffmpegPath, string url, bool hardwareDecode, bool playback, long generation, bool rtspInput = true, string? hardwareAccelOverride = null, int maxWidth = 1280, int maxHeight = 720, TimeSpan? firstFrameTimeout = null, TimeSpan? frameTimeout = null, int maxFps = 0, bool largeSource = false, bool dropOnGpu = false, bool nv12 = false, bool skipLoopFilter = false, FileWindow? file = null, DecoderCache? decoderCache = null)
     {
         _nv12 = nv12; _skipLoopFilter = skipLoopFilter; _file = file;
         _maxFps = maxFps; _largeSource = largeSource; _dropOnGpu = dropOnGpu;
@@ -94,6 +97,7 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
         _maxHeight = maxHeight;
         _firstFrameTimeout = firstFrameTimeout;
         _frameTimeout = frameTimeout;
+        _decoderCache = decoderCache;
     }
 
     public void Pause() => _paused = true;
@@ -102,9 +106,32 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     public async Task RunAsync(CancellationToken ct)
     {
         if (_disposed) throw new ObjectDisposedException(nameof(RtspVideoPlayer));
+
         // O primeiro uso testa os dispositivos; fora da thread chamadora para não travar a interface.
         IReadOnlyList<HardwareChoice> choices = _hardwareDecode
             ? await Task.Run(() => HardwareAcceleration.WorkingChoices(_ffmpegPath, _hardwareAccelOverride), ct).ConfigureAwait(false) : [];
+
+        // Tenta o cache antes de re-testar os dispositivos: só a escolha que já funcionou para esta GPU/FFmpeg/perfil.
+        if (_decoderCache is not null && choices.Count > 0)
+        {
+            var gpuSig = HardwareAcceleration.Label(choices[0]);
+            var profile = $"{(_playback ? "P" : "L")}|{(_largeSource ? "L" : "S")}|{(_nv12 ? "N" : "F")}|{(_dropOnGpu ? _maxFps : 0)}";
+            var key = DecoderCache.MakeKey(_ffmpegPath, gpuSig, _maxWidth, _maxHeight, profile);
+            _decoderCacheKey = key;
+            var cached = _decoderCache.Get(key);
+            if (cached is not null && choices.Contains(cached.Choice))
+            {
+                _hasNextChoice = false;
+                try { await RunProcessAsync(cached.Choice, cached.FrameMode, ct).ConfigureAwait(false); return; }
+                catch (OperationCanceledException) { throw; }
+                catch (VideoPipelineException) when (!ct.IsCancellationRequested && !_disposed)
+                {
+                    // Cache vencido na prática (driver atualizado, stream incompatível): descarta e cai no fluxo normal.
+                    _decoderCache.Invalidate(key);
+                }
+            }
+        }
+
         for (var i = 0; i < choices.Count; i++)
         {
             _hasNextChoice = i < choices.Count - 1;
@@ -160,7 +187,7 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
     private async Task RunProcessAsync(HardwareChoice? choice, GpuFrameMode mode, CancellationToken ct)
     {
         var hwaccel = choice?.Method;
-        _choice = choice; _gpuInUse = false; _gpuRefused = false;
+        _choice = choice; _frameMode = mode; _gpuInUse = false; _gpuRefused = false;
         _outputReady = new TaskCompletionSource<(int Width, int Height)>(TaskCreationOptions.RunContinuationsAsynchronously);
         _recentLines.Clear();
         _outputSection = false; _unsupportedCodec = false; _started = false;
@@ -424,6 +451,16 @@ public sealed class RtspVideoPlayer : IAsyncDisposable
             {
                 _started = true;
                 if (_gpuInUse && _choice is { } working) HardwareAcceleration.ReportWorking(working);
+
+                // Guarda a escolha que funcionou para a próxima conexão. Nada de sondar o processador aqui:
+                // comparar placa x CPU codifica amostras de vídeo e atrasaria o primeiro quadro (e o fluxo todo).
+                if (_decoderCache is not null && _decoderCacheKey is { } cacheKey && _choice is { } workingChoice && _gpuInUse)
+                {
+                    var ffmpegVer = File.Exists(_ffmpegPath) ? new FileInfo(_ffmpegPath).LastWriteTimeUtc.Ticks.ToString() : "";
+                    var cached = new CachedDecoderChoice(workingChoice, _frameMode, false, DateTime.UtcNow, ffmpegVer, HardwareAcceleration.Label(workingChoice));
+                    _decoderCache.Set(cacheKey, cached);
+                }
+
                 var info = new PlayerStartedInfo(
                     string.IsNullOrEmpty(_codec) ? "VÍDEO" : _codec.ToUpperInvariant(),
                     _sourceWidth > 0 ? _sourceWidth : width,

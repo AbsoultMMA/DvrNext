@@ -11,7 +11,7 @@ using DvrNext.Media;
 
 namespace DvrNext.App.ViewModels;
 
-public sealed record LiveStreamContext(DeviceSessionManager Manager, Func<long, string?> PasswordProvider, Func<string> FfmpegPath, Func<bool> GpuEnabled, int RtspPort = 554, LiveStreamPolicy? Policy = null, Func<long, ushort, bool>? IsRegistered = null);
+public sealed record LiveStreamContext(DeviceSessionManager Manager, Func<long, string?> PasswordProvider, Func<string> FfmpegPath, Func<bool> GpuEnabled, int RtspPort = 554, LiveStreamPolicy? Policy = null, Func<long, ushort, bool>? IsRegistered = null, DecoderCache? DecoderCache = null);
 
 public enum LiveSlotConnectionState { Connecting, Live, NoSignal }
 
@@ -310,7 +310,8 @@ public sealed partial class LiveSlotViewModel : ObservableObject, IDisposable
                         // O RtspVideoPlayer resolve o método (D3D11VA/VAAPI/CUDA/QSV) e tenta CPU de novo em caso de falha.
                         return new LiveSession(spec, proxy, new RtspVideoPlayer(_context.FfmpegPath(), proxy.Url, gpu && !spec.Cpu, playback: false, generation: generation, rtspInput: !device.Config.IsServer, maxWidth: spec.Width, maxHeight: spec.Height,
                             firstFrameTimeout: policy.FirstFrameTimeout, frameTimeout: policy.FrozenFrameTimeout, maxFps: spec.Fps,
-                            largeSource: spec.Main, dropOnGpu: !_decodedOnCpu, nv12: spec.Nv12, skipLoopFilter: spec.Rough));
+                            largeSource: spec.Main, dropOnGpu: !_decodedOnCpu, nv12: spec.Nv12, skipLoopFilter: spec.Rough,
+                            decoderCache: _context.DecoderCache));
                     }
                     void ShowInfo(LiveSession shown, PlayerStartedInfo info)
                     {

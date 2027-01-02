@@ -1,4 +1,4 @@
-param([string]$Runtime = "win-x64", [string]$Version = "0.55.0")
+param([string]$Runtime = "win-x64", [string]$Version = "0.56.0")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root

@@ -44,6 +44,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     private readonly Func<bool> _gpuEnabled;
     private readonly int _rtspPort;
     private readonly Func<(string Folder, TimeSpan Segment)> _computerArchive;
+    private readonly DecoderCache? _decoderCache;
 
     private List<Device> _devices = [];
     private bool _updatingChannels;
@@ -103,10 +104,10 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
     public bool CompactFrames { get; set; }
     [ObservableProperty] private IImage? _bitmap;
 
-    public PlaybackViewModel(Func<long, string?> passwordProvider, string ffmpegPath, string ffprobePath, Func<string, string?, Task<string?>> pickSave, Func<bool> gpuEnabled, Func<(string Folder, TimeSpan Segment)> computerArchive, int rtspPort = 554)
+    public PlaybackViewModel(Func<long, string?> passwordProvider, string ffmpegPath, string ffprobePath, Func<string, string?, Task<string?>> pickSave, Func<bool> gpuEnabled, Func<(string Folder, TimeSpan Segment)> computerArchive, int rtspPort = 554, DecoderCache? decoderCache = null)
     {
         _passwordProvider = passwordProvider; _ffmpegPath = ffmpegPath; _ffprobePath = ffprobePath; _pickSave = pickSave; _gpuEnabled = gpuEnabled;
-        _rtspPort = rtspPort; _computerArchive = computerArchive;
+        _rtspPort = rtspPort; _computerArchive = computerArchive; _decoderCache = decoderCache;
         var today = DateOnly.FromDateTime(DateTime.Today);
         Date = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         DateLabel = today.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
@@ -495,7 +496,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
             proxy = RtspSpeedProxy.Start(upstream, speed, search.Device.Config.Username, password);
             var start = search.Start.AtSecond(startSecond);
             var url = RtspUrls.Playback(proxy.LocalEndpoint, search.Channel, start, search.End);
-            player = new RtspVideoPlayer(_ffmpegPath, url, gpu, playback: true, generation: token, nv12: CompactFrames);
+            player = new RtspVideoPlayer(_ffmpegPath, url, gpu, playback: true, generation: token, nv12: CompactFrames, decoderCache: _decoderCache);
             if (startPaused) player.Pause();
             var created = player;
             var frames = created.Frames;
@@ -566,7 +567,7 @@ public sealed partial class PlaybackViewModel : ObservableObject, IAsyncDisposab
                 try
                 {
                     if (piece.File is null) relay = new ServerFileRelay(search.Device.Config, _passwordProvider(search.Device.Id) ?? throw new InvalidOperationException("Equipamento não encontrado no cadastro."), search.Channel, piece.Start);
-                    var current = player = new RtspVideoPlayer(_ffmpegPath, relay?.Url ?? piece.File!.Path, gpu, playback: true, generation: token, rtspInput: false, nv12: CompactFrames, file: window);
+                    var current = player = new RtspVideoPlayer(_ffmpegPath, relay?.Url ?? piece.File!.Path, gpu, playback: true, generation: token, rtspInput: false, nv12: CompactFrames, file: window, decoderCache: _decoderCache);
                     var first = !shown;
                     await UiDispatch.InvokeAsync(() =>
                     {

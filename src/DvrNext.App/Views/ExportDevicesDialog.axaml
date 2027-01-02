@@ -5,22 +5,22 @@
              x:DataType="vm:ExportDevicesViewModel"
              IsVisible="{Binding IsOpen}">
   <Grid Background="{DynamicResource DvrBackdropBrush}">
-    <Border Classes="dialog" Width="540" HorizontalAlignment="Center" VerticalAlignment="Center">
-      <StackPanel Spacing="16">
-        <TextBlock Text="Salvar cópia do cadastro" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
+    <Border Classes="dialog animated" Width="540" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel Spacing="{StaticResource Space4}">
+        <TextBlock Text="Salvar cópia do cadastro" FontSize="{StaticResource FontSize2xl}" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
         <TextBlock Text="Cria um arquivo com seus equipamentos e as senhas deles, protegido pela senha abaixo. Guarde em outro disco ou pen drive, ou importe na página do DvrNext Server." Classes="label" TextWrapping="Wrap" />
-        <StackPanel Spacing="4">
-        <TextBlock Text="Senha do arquivo" Classes="label" />
-        <TextBox Classes="field" Text="{Binding Password, Mode=TwoWay}" PasswordChar="●" PlaceholderText="8 letras ou mais" AutomationProperties.Name="Senha do arquivo exportado" />
+        <StackPanel Spacing="{StaticResource Space1}">
+          <TextBlock Text="Senha do arquivo" Classes="label" />
+          <TextBox Classes="field" Text="{Binding Password, Mode=TwoWay}" PasswordChar="●" PlaceholderText="8 letras ou mais" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Senha do arquivo exportado" />
         </StackPanel>
-        <StackPanel Spacing="4">
-        <TextBlock Text="Repita a senha" Classes="label" />
-        <TextBox Classes="field" Text="{Binding Repeat, Mode=TwoWay}" PasswordChar="●" AutomationProperties.Name="Repita a senha do arquivo" />
+        <StackPanel Spacing="{StaticResource Space1}">
+          <TextBlock Text="Repita a senha" Classes="label" />
+          <TextBox Classes="field" Text="{Binding Repeat, Mode=TwoWay}" PasswordChar="●" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Repita a senha do arquivo" />
         </StackPanel>
         <TextBlock Text="{Binding Error}" Classes="label" TextWrapping="Wrap" MinHeight="20" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-          <Button Classes="action" Content="Cancelar" Command="{Binding Owner.CancelExportDevicesCommand}" />
-          <Button Classes="action accent" Content="Salvar…" Command="{Binding Owner.ExportDevicesCommand}" IsEnabled="{Binding !Owner.Busy}" MinWidth="96" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{StaticResource Space2}">
+          <Button Classes="action animated" Content="Cancelar" Command="{Binding Owner.CancelExportDevicesCommand}" Height="{StaticResource ControlHeightLg}" />
+          <Button Classes="action accent animated" Content="Salvar…" Command="{Binding Owner.ExportDevicesCommand}" IsEnabled="{Binding !Owner.Busy}" MinWidth="96" Height="{StaticResource ControlHeightLg}" />
         </StackPanel>
       </StackPanel>
     </Border>

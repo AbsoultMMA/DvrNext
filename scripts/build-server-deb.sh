@@ -3,7 +3,7 @@
 # O pacote registra o serviço systemd e deixa o DvrNext Server iniciando sozinho no boot.
 set -euo pipefail
 
-VERSION="${1:-0.55.0}"
+VERSION="${1:-0.56.0}"
 RID="${2:-linux-x64}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PAYLOAD="$ROOT/dist/DvrNext-Server-$VERSION-$RID"

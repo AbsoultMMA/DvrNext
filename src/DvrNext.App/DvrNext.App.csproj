@@ -10,7 +10,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <Version>0.55.0</Version>
+    <Version>0.56.0</Version>
   </PropertyGroup>
   <!-- Pacote Linux já compilado para a máquina: abre mais rápido em PC antigo e ocupa mais disco. -->
   <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('linux'))">
@@ -20,6 +20,11 @@
     <AvaloniaResource Include="Assets\**" />
     <ProjectReference Include="..\DvrNext.Core\DvrNext.Core.csproj" />
     <ProjectReference Include="..\DvrNext.Media\DvrNext.Media.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="Themes\Animations.axaml" />
+    <AvaloniaResource Remove="Themes\Animations.axaml" />
+    <None Include="Themes\Animations.axaml" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.2" />

@@ -13,3 +13,5 @@ dist/
 TestResults/
 # Cache de ícones que o Windows criou aqui por engano
 %SystemDrive%/
+# Memória local do assistente (não faz parte do projeto)
+.dsh-meow/

@@ -6,6 +6,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FluentAvalonia.UI.Controls;
 using Microsoft.Data.Sqlite;
 using DvrNext.App.Services;
 using DvrNext.Core;
@@ -17,7 +18,7 @@ namespace DvrNext.App.ViewModels;
 /// <summary>Estado principal da janela: cadastro, navegação, mosaico ao vivo, preferências e diálogos.</summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDisposable
 {
-    public const string Version = "0.55.0";
+    public const string Version = "0.56.0";
     private readonly AppOptions _options;
     private readonly IFilePickerService _filePicker;
     private readonly StartupService _startup;
@@ -35,6 +36,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     private readonly CameraPhotoService _photoService;
     private CancellationTokenSource? _photoMessageCts;
     internal static TimeSpan PhotoMessageDuration { get; set; } = TimeSpan.FromSeconds(3);
+    private readonly DecoderCache _decoderCache = new();
     private readonly object _scanGate = new();
     private readonly Dictionary<long, ChannelScanState> _channelScans = [];
     private readonly Dictionary<(long Device, ushort Channel), ChannelProbeResult> _channelHealth = [];
@@ -111,6 +113,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     private Action? _toastAction;
     private Func<Task>? _toastAsyncAction;
     private bool _savingOptions;
+
+    /// <summary>Itens do menu de navegação (Fluent NavigationView).</summary>
+    public ObservableCollection<NavMenuItemViewModel> NavMenuItems { get; } = [];
+
+    /// <summary>Item selecionado no NavigationView.</summary>
+    [ObservableProperty] private NavMenuItemViewModel? _selectedNavItem;
 
     public bool IsInitialized { get; private set; }
     public string? InitializationError { get; private set; }
@@ -215,7 +223,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         _channelProbe = channelProbe ?? new RtspChannelProbe(GetPassword, () => _ffmpegPath, options.RtspPort);
         for (var i = 0; i < Layouts.Counts.Length; i++) LayoutPresets.Add(new LayoutPresetViewModel(i, ChooseLayout));
         LayoutPresets[1].IsSelected = true;
-        var context = new LiveStreamContext(_manager, GetPassword, () => _ffmpegPath, () => _gpuEnabled, _options.RtspPort, livePolicy, IsChannelRegistered);
+
+        // Inicializar itens do menu de navegação (Fluent NavigationView)
+        NavMenuItems.Add(new NavMenuItemViewModel("Ao vivo", "view", "Ver as câmeras agora (Ctrl+1)", FASymbol.Video));
+        NavMenuItems.Add(new NavMenuItemViewModel("Gravações", "playback", "Assistir e salvar o que já foi gravado (Ctrl+2)", FASymbol.Play));
+        NavMenuItems.Add(new NavMenuItemViewModel("Gravar", "recording", "Gravar as câmeras neste computador (Ctrl+3)", FASymbol.Video));
+        NavMenuItems.Add(new NavMenuItemViewModel("Câmeras", "devices", "Adicionar ou editar DVRs e câmeras (Ctrl+4)", FASymbol.Camera));
+        NavMenuItems.Add(new NavMenuItemViewModel("Ajustes", "options", "Aparência, inicialização e vídeo (Ctrl+5)", FASymbol.Settings));
+
+        var context = new LiveStreamContext(_manager, GetPassword, () => _ffmpegPath, () => _gpuEnabled, _options.RtspPort, livePolicy, IsChannelRegistered, _decoderCache);
         for (var i = 0; i < Layouts.Capacity; i++)
         {
             var slot = new LiveSlotViewModel(i, context);
@@ -226,7 +242,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         DeviceDialog = new DeviceFormViewModel(this);
         ImportDialog = new ImportDialogViewModel(this);
         ExportDevices = new ExportDevicesViewModel(this);
-        Playback = new PlaybackViewModel(GetPassword, _ffmpegPath, _ffprobePath, (name, path) => _filePicker.PickSaveMp4Async(name, path), () => _gpuEnabled, () => LocalRecording!.Archive, _options.RtspPort);
+        Playback = new PlaybackViewModel(GetPassword, _ffmpegPath, _ffprobePath, (name, path) => _filePicker.PickSaveMp4Async(name, path), () => _gpuEnabled, () => LocalRecording!.Archive, _options.RtspPort, _decoderCache);
         LocalRecording = new RecordingViewModel(_options.DatabasePath, _filePicker,
             new RecordingService(GetPassword, () => _ffmpegPath, _options.RtspPort, recordingPolicy, memoryPath: Path.ChangeExtension(_options.DatabasePath, ".gravacao.json")), NotifyRecording);
         LocalRecording.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(RecordingViewModel.IsActive)) UpdateSleepInhibition(); };
@@ -1681,6 +1697,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
     [RelayCommand] private void ShowRecording() => SetPage("recording");
     [RelayCommand] private void ShowOptions() => SetPage("options");
 
+    partial void OnSelectedNavItemChanged(NavMenuItemViewModel? value)
+    {
+        if (value?.Tag is string tag)
+        {
+            SetPage(tag);
+        }
+    }
+
     // ---------- Diálogo de dispositivo / exclusão / importação ----------
 
     [RelayCommand]
@@ -1988,6 +2012,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IAsyncDispos
         await FlushPendingWritesAsync().ConfigureAwait(false);
         foreach (var slot in Slots) { slot.PropertyChanged -= OnSlotPropertyChanged; slot.Dispose(); }
         _sleepInhibitor.Dispose();
+        _decoderCache.Dispose();
         await LocalRecording.DisposeAsync().ConfigureAwait(false);
         await _manager.DisposeAsync().ConfigureAwait(false);
         await Playback.DisposeAsync().ConfigureAwait(false);

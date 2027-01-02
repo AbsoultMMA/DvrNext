@@ -3,9 +3,17 @@
 O DvrNext segue [SemVer](https://semver.org/lang/pt-BR/) (`MAJOR.MINOR.PATCH`). A versão fica em
 `src/DvrNext.App/DvrNext.App.csproj` e em `MainWindowViewModel.Version`; cada release recebe uma tag `vX.Y.Z`.
 
-## Não lançado — 2026-12-26/30
+## 0.56.0 — 2027-01-02
 
-Revisão de código e robustez sobre a 0.55.0, sem mudar o número da versão nem o formato do banco.
+Revisão de código, interface renovada e correções de decodificação sobre a 0.55.0; o formato do banco não mudou.
+
+### Interface e desempenho no app
+- **Menu lateral em FluentAvalonia**: a navegação passou a usar `NavigationView` com ícones, painel expansível (56/280 px), recolhimento automático de painéis laterais e conteúdo que acompanha a abertura do menu. Removidos o botão de configurações duplicado e a versão cortada no rodapé do menu.
+- **Marca Sparxie vetorial**: novo controle `BrandMark` desenha a marca (anel vermelho, losangos rosa e trevo dourado) em qualquer tamanho, nítido em qualquer escala.
+- **Tokens de design e animações**: `DesignTokens.axaml` centraliza espaçamentos, tipografia, raios, alturas de controle, sombras e durações; `SparxieTheme.axaml` ganhou variante clara e cores próprias para o menu FluentAvalonia. Painéis (conteúdo, escolha de layout, telas salvas, confirmação de exclusão e aviso) aparecem com transição suave de opacidade.
+- **Ajustes de posição**: overlays e linha do tempo alinhados ao trilho compacto de 56 px; diálogos de layout e telas salvas abrem visíveis e centralizados; correções de espaçamento com zoom e fontes do Windows em várias telas e diálogos.
+- **Decodificador lembrado por câmera**: a escolha entre GPU e CPU (e o modo de quadros) fica em cache por aparelho, resolução e perfil; a primeira imagem não espera mais o teste comparativo de CPU.
+- **Testes**: 440/440 no Windows (Release), incluindo os fluxos de interface, reprodução, gravação e atualização.
 
 ### Núcleo e dados
 - **Migração de banco atômica**: a cópia da origem e o backup do destino vão para arquivos temporários e só são promovidos depois de completos; uma falha no meio não apaga mais o cadastro existente.

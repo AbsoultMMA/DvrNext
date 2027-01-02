@@ -1,9 +1,11 @@
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Rendering;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.ComponentModel;
@@ -19,7 +21,7 @@ public partial class MainWindow : Window
     private const double MinPanelWidth = 160;
     private const double MaxPanelWidth = 460;
     private const double SplitterWidth = 4;
-    private DispatcherTimer? _timer;
+    private FrameScheduler? _frameScheduler;
     private readonly DispatcherTimer _tvHintTimer;
     private readonly DispatcherTimer _tvCursorTimer;
     private readonly Cursor _arrowCursor = new(StandardCursorType.Arrow);
@@ -41,6 +43,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SetupFadeTransitions();
         SetupKeyboard();
         DataContextChanged += OnDataContextChanged;
         Opened += OnWindowOpened;
@@ -52,11 +55,60 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         AddHandler(PointerMovedEvent, OnWindowPointerMoved, RoutingStrategies.Tunnel);
         PaneSplitter.DragCompleted += OnPaneSplitterDragCompleted;
+        NavView.ItemInvoked += OnNavItemInvoked;
+        NavView.PropertyChanged += OnNavPanePropertyChanged;
+        SizeChanged += (_, _) => UpdatePaneInset();
         _tvHintTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         _tvHintTimer.Tick += (_, _) => { _tvHintTimer.Stop(); if (_vm?.IsTvMode == true) TvHint.IsVisible = false; };
         _tvCursorTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _tvCursorTimer.Tick += (_, _) => { _tvCursorTimer.Stop(); if (_vm?.IsTvMode == true) Cursor = _hiddenCursor; };
-        Closed += (_, _) => { Screens.Changed -= OnScreensChanged; CloseSecondScreen(); StopTimer(); _tvHintTimer.Stop(); _tvCursorTimer.Stop(); };
+        Closed += (_, _) => { Screens.Changed -= OnScreensChanged; CloseSecondScreen(); StopFrameScheduler(); _tvHintTimer.Stop(); _tvCursorTimer.Stop(); };
+    }
+
+    /// <summary>
+    /// Transições de opacidade aplicadas por código: páginas e diálogos surgem com um fade curto em vez de piscar.
+    /// (As transições declaradas em Style.Setter não são aceitas pelo compilador XAML do Avalonia.)
+    /// </summary>
+    private void SetupFadeTransitions()
+    {
+        var duration = TimeSpan.FromMilliseconds(180);
+        foreach (var control in new Animatable[] { ContentRoot, LayoutChooserDialog, ViewsDialog, DeleteDialogBox, PhotoToast })
+        {
+            control.Transitions = new Transitions
+            {
+                new DoubleTransition { Property = Visual.OpacityProperty, Duration = duration },
+            };
+        }
+    }
+
+    private static void PlayFadeIn(Visual control)
+    {
+        control.Opacity = 0;
+        Dispatcher.UIThread.Post(() => control.Opacity = 1, DispatcherPriority.Background);
+    }
+
+    private void OnNavItemInvoked(object? sender, FluentAvalonia.UI.Controls.FANavigationViewItemInvokedEventArgs e)
+    {
+        // Selection is handled by SelectedItem binding; this is a no-op placeholder.
+    }
+
+    private void OnNavPanePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property.Name is "IsPaneOpen" or "PaneDisplayMode" or "OpenPaneLength" or "CompactPaneLength")
+            UpdatePaneInset();
+    }
+
+    /// <summary>
+    /// O FANavigationView em modo compacto desenha a gaveta aberta POR CIMA do conteúdo, cobrindo o painel lateral,
+    /// a barra de status e o botão Gravar. Empurramos o conteúdo pela largura excedente (OpenPaneLength - CompactPaneLength)
+    /// enquanto a gaveta está aberta; em janela estreita ou no modo TV ela volta a sobrepor.
+    /// </summary>
+    private void UpdatePaneInset()
+    {
+        var overflow = NavView.IsPaneOpen ? Math.Max(0, NavView.OpenPaneLength - NavView.CompactPaneLength) : 0;
+        if (_vm?.IsTvMode == true || Bounds.Width < 1000) overflow = 0;
+        var want = new Thickness(overflow, 0, 0, 0);
+        if (ContentRoot.Margin != want) ContentRoot.Margin = want;
     }
 
     /// <summary>
@@ -93,6 +145,12 @@ public partial class MainWindow : Window
         if (e.PropertyName == nameof(MainWindowViewModel.IsSecondScreenOpen)) ApplySecondScreen();
         if (e.PropertyName == nameof(MainWindowViewModel.LayoutSize)) { EnsureTiles(_vm?.LayoutSize ?? 0); _second?.SyncTiles(); }
         if (e.PropertyName == nameof(MainWindowViewModel.HasSecondScreen)) FitToolbar();
+        if (_vm is null) return;
+        if (e.PropertyName == nameof(MainWindowViewModel.Page) && _opened) PlayFadeIn(ContentRoot);
+        if (e.PropertyName == nameof(MainWindowViewModel.IsLayoutChooserOpen) && _vm.IsLayoutChooserOpen) PlayFadeIn(LayoutChooserDialog);
+        if (e.PropertyName == nameof(MainWindowViewModel.IsViewsOpen) && _vm.IsViewsOpen) PlayFadeIn(ViewsDialog);
+        if (e.PropertyName == nameof(MainWindowViewModel.DeleteDialogOpen) && _vm.DeleteDialogOpen) PlayFadeIn(DeleteDialogBox);
+        if (e.PropertyName == nameof(MainWindowViewModel.IsPhotoMessageVisible) && _vm.IsPhotoMessageVisible) PlayFadeIn(PhotoToast);
     }
 
     /// <summary>Cria só as posições do formato em uso: as demais nunca aparecem com 4 câmeras e custavam até ~1,4 s ao abrir.</summary>
@@ -107,15 +165,14 @@ public partial class MainWindow : Window
     private void OnWindowOpened(object? sender, EventArgs e)
     {
         _opened = true;
-        StopTimer();
+        StopFrameScheduler();
         ApplyTvMode(forceFullScreen: true);
         Screens.Changed -= OnScreensChanged;
         Screens.Changed += OnScreensChanged;
         _vm?.SetScreenCount(Screens.ScreenCount);
         _vm?.SetWindowMinimized(WindowState == WindowState.Minimized);
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
-        _timer.Tick += OnTimerTick;
-        _timer.Start();
+        _frameScheduler = new FrameScheduler(OnFrameTick, maxFps: 60);
+        _frameScheduler.Start();
     }
 
     /// <summary>Com a janela estreita, tira os textos que o ícone e a dica já explicam, para nenhum botão ficar cortado.</summary>
@@ -160,20 +217,17 @@ public partial class MainWindow : Window
 
     private void ReportLiveArea(Size size) => _vm?.SetLiveArea(size.Width * RenderScaling, size.Height * RenderScaling);
 
-    private void StopTimer()
+    private void StopFrameScheduler()
     {
-        if (_timer is null) return;
-        _timer.Stop();
-        _timer.Tick -= OnTimerTick;
-        _timer = null;
+        _frameScheduler?.Dispose();
+        _frameScheduler = null;
     }
 
-    private void OnTimerTick(object? sender, EventArgs e)
+    private void OnFrameTick()
     {
         var vm = _vm;
         if (vm is null) return;
         if (Environment.TickCount64 - _loadCheckedAt >= 5000) { _loadCheckedAt = Environment.TickCount64; vm.CheckLoad(); }
-        if (_timer is { } timer && timer.Interval != vm.DrawInterval) timer.Interval = vm.DrawInterval;
         // Só as superfícies com quadro novo são redesenhadas; fora da Visualização ou minimizado, nada é copiado.
         // O quadro é copiado uma vez só e serve às duas telas.
         var main = vm.ShouldDrawLive;
@@ -414,6 +468,7 @@ public partial class MainWindow : Window
             Cursor = _arrowCursor;
             ApplyPanelVisibility();
         }
+        UpdatePaneInset();
     }
 
     private void ShowTvHint()

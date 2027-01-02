@@ -4,21 +4,21 @@
              x:Class="DvrNext.App.Views.CalendarView"
              x:DataType="vm:CalendarViewModel"
              Width="250">
-  <Border Background="{DynamicResource DvrDialogBrush}" BorderBrush="{DynamicResource DvrBorderBrush}" BorderThickness="1" CornerRadius="8" BoxShadow="0 8 24 0 #30000000" Padding="12">
-    <StackPanel Spacing="4">
+  <Border Background="{DynamicResource DvrDialogBrush}" BorderBrush="{DynamicResource DvrBorderBrush}" BorderThickness="1" CornerRadius="{StaticResource CornerRadiusMd}" Padding="{StaticResource Padding3}">
+    <StackPanel Spacing="{StaticResource Space1}">
       <Grid ColumnDefinitions="28,*,28">
-        <Button Grid.Column="0" Classes="calendarNav" Command="{Binding PreviousCommand}" Content="‹" FontSize="16" Foreground="{DynamicResource DvrTextBrush}" AutomationProperties.Name="Mês anterior" />
-        <TextBlock Grid.Column="1" Text="{Binding Title}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
-        <Button Grid.Column="2" Classes="calendarNav" Command="{Binding NextCommand}" Content="›" FontSize="16" Foreground="{DynamicResource DvrTextBrush}" AutomationProperties.Name="Próximo mês" />
+        <Button Grid.Column="0" Classes="calendarNav animated" Command="{Binding PreviousCommand}" Content="‹" FontSize="{StaticResource FontSizeXl}" Foreground="{DynamicResource DvrTextBrush}" AutomationProperties.Name="Mês anterior" Height="{StaticResource ControlHeightLg}" Width="{StaticResource ControlHeightLg}" />
+        <TextBlock Grid.Column="1" Text="{Binding Title}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="{StaticResource FontSizeBase}" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
+        <Button Grid.Column="2" Classes="calendarNav animated" Command="{Binding NextCommand}" Content="›" FontSize="{StaticResource FontSizeXl}" Foreground="{DynamicResource DvrTextBrush}" AutomationProperties.Name="Próximo mês" Height="{StaticResource ControlHeightLg}" Width="{StaticResource ControlHeightLg}" />
       </Grid>
       <UniformGrid Columns="7">
-        <TextBlock Text="D" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
-        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
-        <TextBlock Text="T" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
-        <TextBlock Text="Q" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
-        <TextBlock Text="Q" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
-        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
-        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="D" HorizontalAlignment="Center" FontSize="{StaticResource FontSizeXs}" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="{StaticResource FontSizeXs}" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="T" HorizontalAlignment="Center" FontSize="{StaticResource FontSizeXs}" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="Q" HorizontalAlignment="Center" FontSize="{StaticResource FontSizeXs}" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="Q" HorizontalAlignment="Center" FontSize="{StaticResource FontSizeXs}" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="{StaticResource FontSizeXs}" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
+        <TextBlock Text="S" HorizontalAlignment="Center" FontSize="{StaticResource FontSizeXs}" Foreground="{DynamicResource DvrTextSecondaryBrush}" />
       </UniformGrid>
       <ItemsControl ItemsSource="{Binding Days}">
         <ItemsControl.ItemsPanel>
@@ -28,16 +28,18 @@
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:CalendarDayViewModel">
-            <Button Classes="day"
+            <Button Classes="day animated"
                     Classes.selected="{Binding Selected}"
                     Classes.today="{Binding Today}"
                     Content="{Binding Text}"
                     Command="{Binding SelectCommand}"
-                    IsEnabled="{Binding !IsEmpty}" />
+                    IsEnabled="{Binding !IsEmpty}"
+                    Height="{StaticResource ControlHeightSm}" />
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
-      <Button Content="Hoje" Command="{Binding TodayCommand}" HorizontalAlignment="Stretch" Height="32" MinHeight="32" Padding="0" Margin="0,4,0,0" FontSize="12" />
+      <Button Content="Hoje" Command="{Binding TodayCommand}" HorizontalAlignment="Stretch" Height="{StaticResource ControlHeightLg}" MinHeight="{StaticResource ControlHeightLg}" Padding="{StaticResource PaddingNone}" Margin="{StaticResource MarginT1}" FontSize="{StaticResource FontSizeSm}" />
     </StackPanel>
   </Border>
 </UserControl>
+

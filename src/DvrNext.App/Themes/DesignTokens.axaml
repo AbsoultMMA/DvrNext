@@ -1,0 +1,257 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+  <!--
+    Design Tokens — DvrNext / Sparxie
+    Centraliza espaçamentos, tipografia, raios, sombras e durações.
+    Todas as telas e controles usam estes nomes; mudar aqui propaga em todo o app.
+  -->
+
+  <!-- ===== ESPAÇAMENTO (base 4px) ===== -->
+  <x:Double x:Key="Space1">4</x:Double>
+  <x:Double x:Key="Space2">8</x:Double>
+  <x:Double x:Key="Space3">12</x:Double>
+  <x:Double x:Key="Space4">16</x:Double>
+  <x:Double x:Key="Space5">20</x:Double>
+  <x:Double x:Key="Space6">24</x:Double>
+  <x:Double x:Key="Space8">32</x:Double>
+  <x:Double x:Key="Space10">40</x:Double>
+  <x:Double x:Key="Space12">48</x:Double>
+  <x:Double x:Key="Space16">64</x:Double>
+
+  <!-- Thickness reutilizáveis -->
+  <Thickness x:Key="Thickness1">4</Thickness>
+  <Thickness x:Key="Thickness2">8</Thickness>
+  <Thickness x:Key="Thickness3">12</Thickness>
+  <Thickness x:Key="Thickness4">16</Thickness>
+  <Thickness x:Key="Thickness6">24</Thickness>
+  <Thickness x:Key="Thickness8">32</Thickness>
+  <Thickness x:Key="ThicknessH2">0,8,0,8</Thickness>
+  <Thickness x:Key="ThicknessH4">0,16,0,16</Thickness>
+  <Thickness x:Key="ThicknessV2">8,0,8,0</Thickness>
+  <Thickness x:Key="ThicknessV4">16,0,16,0</Thickness>
+
+  <!-- Thickness compostos com espaçamentos (para Margin/Padding) -->
+  <Thickness x:Key="MarginT1">0,4,0,0</Thickness>
+  <Thickness x:Key="MarginT2">0,8,0,0</Thickness>
+  <Thickness x:Key="MarginT3">0,12,0,0</Thickness>
+  <Thickness x:Key="MarginT4">0,16,0,0</Thickness>
+  <Thickness x:Key="MarginB1">0,0,0,4</Thickness>
+  <Thickness x:Key="MarginB2">0,0,0,8</Thickness>
+  <Thickness x:Key="MarginB3">0,0,0,12</Thickness>
+  <Thickness x:Key="MarginB4">0,0,0,16</Thickness>
+  <Thickness x:Key="MarginL1">4,0,0,0</Thickness>
+  <Thickness x:Key="MarginL2">8,0,0,0</Thickness>
+  <Thickness x:Key="MarginL3">12,0,0,0</Thickness>
+  <Thickness x:Key="MarginL4">16,0,0,0</Thickness>
+  <Thickness x:Key="MarginR1">0,0,4,0</Thickness>
+  <Thickness x:Key="MarginR2">0,0,8,0</Thickness>
+  <Thickness x:Key="MarginR3">0,0,12,0</Thickness>
+  <Thickness x:Key="MarginR4">0,0,16,0</Thickness>
+  <Thickness x:Key="MarginTB1">0,4,0,4</Thickness>
+  <Thickness x:Key="MarginTB2">0,8,0,8</Thickness>
+  <Thickness x:Key="MarginLR1">4,0,4,0</Thickness>
+  <Thickness x:Key="MarginLR2">8,0,8,0</Thickness>
+  <Thickness x:Key="MarginTL1">0,4,4,0</Thickness>
+  <Thickness x:Key="MarginTL2">0,8,8,0</Thickness>
+  <Thickness x:Key="MarginTR1">0,4,0,4</Thickness>
+  <Thickness x:Key="MarginTR2">0,8,0,8</Thickness>
+  <Thickness x:Key="MarginBL1">4,0,0,4</Thickness>
+  <Thickness x:Key="MarginBL2">8,0,0,8</Thickness>
+  <Thickness x:Key="MarginBR1">0,0,4,4</Thickness>
+  <Thickness x:Key="MarginBR2">0,0,8,8</Thickness>
+  <Thickness x:Key="MarginAll1">4</Thickness>
+  <Thickness x:Key="MarginAll2">8</Thickness>
+  <Thickness x:Key="MarginAll3">12</Thickness>
+  <Thickness x:Key="MarginAll4">16</Thickness>
+  <Thickness x:Key="MarginAll5">20</Thickness>
+  <Thickness x:Key="MarginAll6">24</Thickness>
+  <Thickness x:Key="MarginL4R3">16,0,12,0</Thickness>
+  <Thickness x:Key="PaddingNone">0</Thickness>
+  <Thickness x:Key="Padding1">4</Thickness>
+  <Thickness x:Key="Padding2">8</Thickness>
+  <Thickness x:Key="Padding3">12</Thickness>
+  <Thickness x:Key="Padding4">16</Thickness>
+  <Thickness x:Key="PaddingH1">4,0</Thickness>
+  <Thickness x:Key="PaddingH2">8,0</Thickness>
+  <Thickness x:Key="PaddingH3">12,0</Thickness>
+  <Thickness x:Key="PaddingH4">16,0</Thickness>
+  <Thickness x:Key="PaddingV1">0,4</Thickness>
+  <Thickness x:Key="PaddingV2">0,8</Thickness>
+  <Thickness x:Key="PaddingV3">0,12</Thickness>
+  <Thickness x:Key="PaddingV4">0,16</Thickness>
+
+  <!-- Padding compostos H+V (left,top,right,bottom) -->
+  <Thickness x:Key="PaddingH1V1">4,4,4,4</Thickness>
+  <Thickness x:Key="PaddingH1V2">4,8,4,8</Thickness>
+  <Thickness x:Key="PaddingH1V3">4,12,4,12</Thickness>
+  <Thickness x:Key="PaddingH2V1">8,4,8,4</Thickness>
+  <Thickness x:Key="PaddingH2V2">8,8,8,8</Thickness>
+  <Thickness x:Key="PaddingH2V3">8,12,8,12</Thickness>
+  <Thickness x:Key="PaddingH3V1">12,4,12,4</Thickness>
+  <Thickness x:Key="PaddingH3V2">12,8,12,8</Thickness>
+  <Thickness x:Key="PaddingH3V3">12,12,12,12</Thickness>
+  <Thickness x:Key="PaddingH4V1">16,4,16,4</Thickness>
+  <Thickness x:Key="PaddingH4V2">16,8,16,8</Thickness>
+  <Thickness x:Key="PaddingH4V3">16,12,16,12</Thickness>
+  <Thickness x:Key="PaddingH6">24,0</Thickness>
+  <Thickness x:Key="PaddingXs">2</Thickness>
+
+  <!-- Tokens extras de margem (combinações usadas nas telas) -->
+  <Thickness x:Key="MarginNone">0</Thickness>
+  <Thickness x:Key="MarginH2">8,0</Thickness>
+  <Thickness x:Key="MarginL6">24,0,0,0</Thickness>
+  <Thickness x:Key="MarginT2NegR12">0,8,-12,0</Thickness>
+  <Thickness x:Key="MarginT4NegR16">0,16,-16,0</Thickness>
+  <Thickness x:Key="MarginNegR12">0,0,-12,0</Thickness>
+  <Thickness x:Key="MarginNegR16">0,0,-16,0</Thickness>
+  <Thickness x:Key="MarginT3B2">0,12,0,8</Thickness>
+  <Thickness x:Key="MarginT4B2">0,16,0,8</Thickness>
+  <Thickness x:Key="MarginToastNeg">0,-8,-8,-8</Thickness>
+
+  <!-- Margens de página/painel -->
+  <Thickness x:Key="PageMargin">24</Thickness>
+  <Thickness x:Key="PanelMargin">16</Thickness>
+  <Thickness x:Key="CardPadding">16</Thickness>
+  <Thickness x:Key="DialogPadding">24</Thickness>
+  <Thickness x:Key="HintIndent">28,0,0,0</Thickness>
+  <Thickness x:Key="OutlineInset">1</Thickness>
+
+  <!-- ===== TIPOGRAFIA ===== -->
+  <FontFamily x:Key="FontFamilyUI">Segoe UI Variable Text, Segoe UI, Inter, Noto Sans, DejaVu Sans</FontFamily>
+  <FontFamily x:Key="FontFamilyMono">JetBrains Mono, DejaVu Sans Mono, Consolas, monospace</FontFamily>
+  <FontFamily x:Key="FontFamilyDisplay">Segoe UI Variable Display, Segoe UI, Inter, Noto Sans</FontFamily>
+
+  <x:Double x:Key="FontSizeXxs">8</x:Double>
+  <x:Double x:Key="FontSizeXs">10</x:Double>
+  <x:Double x:Key="FontSizeSm">11</x:Double>
+  <x:Double x:Key="FontSizeBase">12</x:Double>
+  <x:Double x:Key="FontSizeMd">13</x:Double>
+  <x:Double x:Key="FontSizeLg">14</x:Double>
+  <x:Double x:Key="FontSizeXl">15</x:Double>
+  <x:Double x:Key="FontSize2xl">16</x:Double>
+  <x:Double x:Key="FontSize3xl">18</x:Double>
+  <x:Double x:Key="FontSize4xl">20</x:Double>
+  <x:Double x:Key="FontSize5xl">22</x:Double>
+  <x:Double x:Key="FontSize6xl">28</x:Double>
+
+  <x:Double x:Key="LineHeightTight">1.25</x:Double>
+  <x:Double x:Key="LineHeightNormal">1.5</x:Double>
+  <x:Double x:Key="LineHeightRelaxed">1.625</x:Double>
+
+  <FontWeight x:Key="FontWeightNormal">Regular</FontWeight>
+  <FontWeight x:Key="FontWeightMedium">Medium</FontWeight>
+  <FontWeight x:Key="FontWeightSemiBold">SemiBold</FontWeight>
+  <FontWeight x:Key="FontWeightBold">Bold</FontWeight>
+
+  <!-- ===== RAIOS DE CANTO ===== -->
+  <x:Double x:Key="RadiusNone">0</x:Double>
+  <x:Double x:Key="RadiusXs">2</x:Double>
+  <x:Double x:Key="RadiusSm">4</x:Double>
+  <x:Double x:Key="RadiusMd">6</x:Double>
+  <x:Double x:Key="RadiusLg">8</x:Double>
+  <x:Double x:Key="RadiusXl">10</x:Double>
+  <x:Double x:Key="Radius2xl">12</x:Double>
+  <x:Double x:Key="RadiusFull">9999</x:Double>
+
+  <CornerRadius x:Key="CornerRadiusXs">2</CornerRadius>
+  <CornerRadius x:Key="CornerRadiusSm">4</CornerRadius>
+  <CornerRadius x:Key="CornerRadiusMd">6</CornerRadius>
+  <CornerRadius x:Key="CornerRadiusLg">8</CornerRadius>
+  <CornerRadius x:Key="CornerRadiusXl">10</CornerRadius>
+  <CornerRadius x:Key="CornerRadius2xl">12</CornerRadius>
+  <CornerRadius x:Key="CornerRadiusFull">9999</CornerRadius>
+
+  <!-- ===== SOMBRAS ===== -->
+  <BoxShadows x:Key="ShadowNone">none</BoxShadows>
+  <BoxShadows x:Key="ShadowXs">0 1 2 0 #14000000</BoxShadows>
+  <BoxShadows x:Key="ShadowSm">0 2 4 0 #14000000</BoxShadows>
+  <BoxShadows x:Key="ShadowMd">0 4 8 0 #14000000</BoxShadows>
+  <BoxShadows x:Key="ShadowLg">0 8 24 0 #30000000</BoxShadows>
+  <BoxShadows x:Key="ShadowXl">0 16 40 0 #40000000</BoxShadows>
+  <BoxShadows x:Key="ShadowInner">inset 0 1 2 0 #10000000</BoxShadows>
+
+  <!-- ===== DURAÇÕES DE ANIMAÇÃO ===== -->
+  <x:Double x:Key="DurationInstant">0</x:Double>
+  <x:Double x:Key="DurationFast">80</x:Double>
+  <x:Double x:Key="DurationNormal">150</x:Double>
+  <x:Double x:Key="DurationSlow">250</x:Double>
+  <x:Double x:Key="DurationSlower">350</x:Double>
+  <x:Double x:Key="DurationPage">400</x:Double>
+
+  <!-- Easings -->
+  <KeySpline x:Key="EaseStandard">0.4, 0.0, 0.2, 1</KeySpline>
+  <KeySpline x:Key="EaseAccelerate">0.4, 0.0, 1, 1</KeySpline>
+  <KeySpline x:Key="EaseDecelerate">0, 0, 0.2, 1</KeySpline>
+
+  <!-- ===== Z-INDEX LAYERS ===== -->
+  <x:Int32 x:Key="ZBase">0</x:Int32>
+  <x:Int32 x:Key="ZRaised">1</x:Int32>
+  <x:Int32 x:Key="ZDropdown">100</x:Int32>
+  <x:Int32 x:Key="ZSticky">200</x:Int32>
+  <x:Int32 x:Key="ZOverlay">300</x:Int32>
+  <x:Int32 x:Key="ZModal">400</x:Int32>
+  <x:Int32 x:Key="ZToast">500</x:Int32>
+  <x:Int32 x:Key="ZTooltip">600</x:Int32>
+
+  <!-- ===== CONTROL HEIGHTS ===== -->
+  <x:Double x:Key="ControlHeightSm">28</x:Double>
+  <x:Double x:Key="ControlHeightMd">32</x:Double>
+  <x:Double x:Key="ControlHeightLg">36</x:Double>
+  <x:Double x:Key="ControlHeightXl">40</x:Double>
+  <x:Double x:Key="ControlHeightXxl">44</x:Double>
+  <x:Double x:Key="ControlHeight3xl">48</x:Double>
+  <x:Double x:Key="ControlHeight4xl">56</x:Double>
+
+  <!-- GridLength reutilizáveis -->
+  <GridLength x:Key="GridLengthAuto">Auto</GridLength>
+  <GridLength x:Key="GridLengthStar">1*</GridLength>
+  <GridLength x:Key="GridLength2Star">2*</GridLength>
+  <GridLength x:Key="GridLength3Star">3*</GridLength>
+  <GridLength x:Key="GridLength4">4</GridLength>
+  <GridLength x:Key="GridLength8">8</GridLength>
+  <GridLength x:Key="GridLength12">12</GridLength>
+  <GridLength x:Key="GridLength16">16</GridLength>
+  <GridLength x:Key="GridLength24">24</GridLength>
+  <GridLength x:Key="GridLength32">32</GridLength>
+  <GridLength x:Key="GridLength40">40</GridLength>
+  <GridLength x:Key="GridLength48">48</GridLength>
+
+  <!-- ===== BREAKPOINTS (para responsive) ===== -->
+  <x:Double x:Key="BreakpointSm">480</x:Double>
+  <x:Double x:Key="BreakpointMd">768</x:Double>
+  <x:Double x:Key="BreakpointLg">1024</x:Double>
+  <x:Double x:Key="BreakpointXl">1280</x:Double>
+  <x:Double x:Key="Breakpoint2xl">1536</x:Double>
+
+  <!-- ===== ICONES COMPARTILHADOS ===== -->
+  <StreamGeometry x:Key="IconChevronDown">M4,7 L10,12 L16,7</StreamGeometry>
+  <StreamGeometry x:Key="IconChevronRight">M7,4 L12,10 L7,16</StreamGeometry>
+  <StreamGeometry x:Key="IconChevronLeft">M9,4 L13,10 L9,16</StreamGeometry>
+  <StreamGeometry x:Key="IconChevronUp">M4,12 L10,7 L16,12</StreamGeometry>
+  <StreamGeometry x:Key="IconClose">M6.5,6.5 L17.5,17.5 M17.5,6.5 L6.5,17.5</StreamGeometry>
+  <StreamGeometry x:Key="IconAdd">M12,5 V19 M5,12 H19</StreamGeometry>
+  <StreamGeometry x:Key="IconSearch">M10.5,10.5 A5.5,5.5 0 1 1 5,5 A5.5,5.5 0 0 1 10.5,10.5 Z M15.5,15.5 L21,21</StreamGeometry>
+  <StreamGeometry x:Key="IconSettings">M3,7 H12.6 M17.8,7 H21 M3,17 H6.2 M11.4,17 H21 M12.6,7 A2.6,2.6 0 1 1 17.8,7 A2.6,2.6 0 1 1 12.6,7 Z M6.2,17 A2.6,2.6 0 1 1 11.4,17 A2.6,2.6 0 1 1 6.2,17 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconHome">M5.5,15.5 L12,9 L18.5,15.5 M12,15.5 V9</StreamGeometry>
+  <StreamGeometry x:Key="IconPlay">M7,5 L19,12 L7,19 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconPause">M7,5 H11 V19 H7 Z M13,5 H17 V19 H13 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconRecord">M8,8 A4,4 0 1 1 16,8 A4,4 0 1 1 8,8 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconExpand">M14,4 H18 A2,2 0 0 1 20,6 V10 M20,4.6 L14,10.2 M10,20 H6 A2,2 0 0 1 4,18 V14 M4,19.4 L10,13.8</StreamGeometry>
+  <StreamGeometry x:Key="IconCollapse">M10,4 H6 A2,2 0 0 0 4,6 V10 M4,5.4 L10,10.6 M20,14 H14 A2,2 0 0 0 12,16 V20 M12,14.6 L6,10.6</StreamGeometry>
+  <StreamGeometry x:Key="IconPhoto">M4.8,7.5 H7 L8.3,5.4 A1.8,1.8 0 0 1 9.8,4.5 H14.2 A1.8,1.8 0 0 1 15.7,5.4 L17,7.5 H19.2 A2.3,2.3 0 0 1 21.5,9.8 V17.2 A2.3,2.3 0 0 1 19.2,19.5 H4.8 A2.3,2.3 0 0 1 2.5,17.2 V9.8 A2.3,2.3 0 0 1 4.8,7.5 Z M8.6,13.3 A3.4,3.4 0 1 1 15.4,13.3 A3.4,3.4 0 1 1 8.6,13.3 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconTrash">M7,5 H17 M10,5 V3 A1,1 0 0 1 11,2 H13 A1,1 0 0 1 14,3 V5 M7,5 V19 A2,2 0 0 0 9,21 H15 A2,2 0 0 0 17,19 V5</StreamGeometry>
+  <StreamGeometry x:Key="IconEdit">M12,4 L15,7 L5,17 L2,20 L4,17 Z M17,2 L21,6 L11,16 L7,12 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconEye">M12,5 A7,7 0 1 1 12,19 A7,7 0 1 1 12,5 Z M12,9 A3,3 0 1 0 12,15 A3,3 0 1 0 12,9 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconEyeOff">M12,5 A7,7 0 1 1 12,19 M12,9 A3,3 0 1 0 12,15 M5,5 L19,19</StreamGeometry>
+  <StreamGeometry x:Key="IconVolume">M7,15 V9 L13,15 Z M15,11 A5,5 0 0 1 15,13 M17,9 A7,7 0 0 1 17,15</StreamGeometry>
+  <StreamGeometry x:Key="IconVolumeMute">M7,15 V9 L13,15 Z M15,9 L19,13 M19,9 L15,13</StreamGeometry>
+  <StreamGeometry x:Key="IconFullscreen">M5,5 H9 V5 M5,5 V9 M15,5 H19 V5 M15,5 V9 M5,15 H9 V19 M5,15 V19 M15,15 H19 V15 M15,15 V19</StreamGeometry>
+  <StreamGeometry x:Key="IconLayout">M5,5 H9 V9 H5 Z M11,5 H15 V9 H11 Z M5,11 H9 V15 H5 Z M11,11 H15 V15 H11 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconCalendar">M7,3 H17 A2,2 0 0 1 19,5 V19 A2,2 0 0 1 17,21 H7 A2,2 0 0 1 5,19 V5 A2,2 0 0 1 7,3 Z M7,9 H17 M5,9 H19</StreamGeometry>
+  <StreamGeometry x:Key="IconDevice">M5.1,7 H18.9 A2.6,2.6 0 0 1 21.5,9.6 V14.9 A2.6,2.6 0 0 1 18.9,17.5 H5.1 A2.6,2.6 0 0 1 2.5,14.9 V9.6 A2.6,2.6 0 0 1 5.1,7 Z M6.3,12.2 H6.4 M9.4,12.2 H9.5 M13.5,12.2 H18</StreamGeometry>
+  <StreamGeometry x:Key="IconRecordings">M6.2,4.5 H17.8 A3.2,3.2 0 0 1 21,7.7 V16.3 A3.2,3.2 0 0 1 17.8,19.5 H6.2 A3.2,3.2 0 0 1 3,16.3 V7.7 A3.2,3.2 0 0 1 6.2,4.5 Z M10.2,9 L15,12 L10.2,15 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconAlert">M12,3 L2,19 H22 Z M12,9 V14 M12,16 V16.5</StreamGeometry>
+
+</ResourceDictionary>

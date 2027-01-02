@@ -2,7 +2,7 @@
 # Gera o pacote do DvrNext Server para Linux x64 em dist/. Funciona no Linux e no Git Bash do Windows.
 set -euo pipefail
 
-VERSION="${1:-0.55.0}"
+VERSION="${1:-0.56.0}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 NAME="DvrNext-Server-$VERSION-linux-x64"

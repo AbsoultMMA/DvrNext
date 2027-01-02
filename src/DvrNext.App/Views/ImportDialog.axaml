@@ -5,18 +5,18 @@
              x:DataType="vm:ImportDialogViewModel"
              IsVisible="{Binding IsOpen}">
   <Grid Background="{DynamicResource DvrBackdropBrush}">
-    <Border Classes="dialog" Width="540" HorizontalAlignment="Center" VerticalAlignment="Center">
-      <StackPanel Spacing="16">
-        <TextBlock Text="Importar equipamentos" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
+    <Border Classes="dialog animated" Width="540" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel Spacing="{StaticResource Space4}">
+        <TextBlock Text="Importar equipamentos" FontSize="{StaticResource FontSize2xl}" FontWeight="SemiBold" Foreground="{DynamicResource DvrTextBrush}" />
         <TextBlock Text="{Binding Path}" Classes="label" TextWrapping="Wrap" />
-        <StackPanel Spacing="4">
-        <TextBlock Text="Senha do arquivo" Classes="label" />
-        <TextBox Classes="field" Text="{Binding Password, Mode=TwoWay}" PasswordChar="●" PlaceholderText="A senha escolhida ao criar o arquivo" AutomationProperties.Name="Senha do arquivo" />
+        <StackPanel Spacing="{StaticResource Space1}">
+          <TextBlock Text="Senha do arquivo" Classes="label" />
+          <TextBox Classes="field" Text="{Binding Password, Mode=TwoWay}" PasswordChar="●" PlaceholderText="A senha escolhida ao criar o arquivo" Height="{StaticResource ControlHeightLg}" AutomationProperties.Name="Senha do arquivo" />
         </StackPanel>
         <TextBlock Text="{Binding Owner.Status}" Classes="label" TextWrapping="Wrap" MinHeight="32" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-          <Button Classes="action" Content="Cancelar" Command="{Binding Owner.CancelImportCommand}" />
-          <Button Classes="action accent" Content="Importar" Command="{Binding Owner.ImportCommand}" IsEnabled="{Binding !Owner.Busy}" MinWidth="96" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{StaticResource Space2}">
+          <Button Classes="action animated" Content="Cancelar" Command="{Binding Owner.CancelImportCommand}" Height="{StaticResource ControlHeightLg}" />
+          <Button Classes="action accent animated" Content="Importar" Command="{Binding Owner.ImportCommand}" IsEnabled="{Binding !Owner.Busy}" MinWidth="96" Height="{StaticResource ControlHeightLg}" />
         </StackPanel>
       </StackPanel>
     </Border>

@@ -5,7 +5,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-VERSION="${DVRNEXT_VERSION:-0.55.0}"
+VERSION="${DVRNEXT_VERSION:-0.56.0}"
 RID="${DVRNEXT_RID:-linux-x64}"
 LIB="$HOME/.local/lib/dvrnext"
 BIN_DIR="$HOME/.local/bin"
